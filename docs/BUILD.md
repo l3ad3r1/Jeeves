@@ -244,6 +244,21 @@ stub is left there for this purpose). Then:
 # Output: app/build/outputs/apk/release/app-release.apk
 ```
 
+### Archive every release as a hot-fix base
+
+Hot-fix patches ([TINKER-HOTFIX.md](TINKER-HOTFIX.md)) can only target a release whose build
+artifacts (APK, R8 `mapping.txt`, aapt2 resource-id table) were archived from the exact build that
+was published. Build releases through the archiver, which runs the same signed `assembleRelease`
+(signer must be `99255c31…`) and then files everything under `tinker-archive/<TINKER_ID>/`:
+
+```powershell
+.\tools\tinker\jeeves-tinker.ps1 archive-base     # Windows
+tools/tinker/jeeves-tinker.sh archive-base          # Linux/macOS
+```
+
+A CI-signed release (`.github/workflows/release.yml`) is not archived and therefore cannot
+receive patches.
+
 ---
 
 ## 6. Troubleshooting
@@ -256,7 +271,7 @@ stub is left there for this purpose). Then:
 | Cloud calls fail with `401 Unauthorized`                      | API key missing or wrong                                           | Check `Settings → Cloud LLM → API key` or `hermes.local.properties`          |
 | Cloud calls fail with `Connection refused` on emulator        | Emulator can't reach your host                                     | Use `10.0.2.2` instead of `localhost` in the base URL                        |
 | `OnDeviceLlmProvider` always returns canned replies           | Expected — Phase 1 mock                                            | See "Plugging in a real on-device LLM" above                                  |
-| WorkManager crashes on launch                                 | `HiltWorkerFactory` not wired                                      | `HermesApp` must implement `Configuration.Provider` (it does in this repo)   |
+| WorkManager crashes on launch                                 | `HiltWorkerFactory` not wired                                      | `HermesAppStartup` initializes WorkManager explicitly (the Tinker shell is the Application; see TINKER-HOTFIX.md) |
 
 ---
 

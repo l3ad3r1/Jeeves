@@ -59,6 +59,11 @@ coroutines = "1.10.2"
 # Logging
 timber = "5.0.1"
 
+# Tinker hot-fix runtime (docs/TINKER-HOTFIX.md). Runtime only: the Tinker Gradle
+# plugin needs the Transform API AGP 8/9 removed, so patches are produced by
+# tools/tinker (tinker-patch-lib, same version) instead.
+tinker = "1.9.15.2"
+
 # Testing
 junit = "4.13.2"
 junitExt = "1.2.1"
@@ -70,6 +75,10 @@ robolectric = "4.13"
 archCoreTesting = "2.2.0"
 
 [libraries]
+# Tinker (hot-fix runtime)
+tinker-android-lib = { group = "com.tencent.tinker", name = "tinker-android-lib", version.ref = "tinker" }
+tinker-android-loader = { group = "com.tencent.tinker", name = "tinker-android-loader", version.ref = "tinker" }
+
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 material-color-utilities = { group = "com.materialkolor", name = "material-color-utilities", version.ref = "materialKolor" }

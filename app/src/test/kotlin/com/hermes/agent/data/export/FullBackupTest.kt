@@ -258,6 +258,16 @@ class FullBackupTest {
     }
 
     @Test
+    fun `hot-fix state is never backed up`() {
+        File(context.filesDir, "hotfix").mkdirs()
+        File(context.filesDir, "hotfix/state.json").writeText("{}")
+
+        val summary = ByteArrayOutputStream().let { out -> runBlocking { manager().backup(out, password) } }
+
+        assertFalse(summary.entries.any { it.contains("hotfix/") })
+    }
+
+    @Test
     fun `the tailscale sign-in comes back on the same phone`() {
         File(context.filesDir, "tailnet").mkdirs()
         File(context.filesDir, "tailnet/tailscaled.state").writeText("node-key")

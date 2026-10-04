@@ -63,6 +63,7 @@ object FullBackupFormat {
         "profileInstalled", // a marker Android writes
         "models", // downloaded models: gigabytes, and downloaded again from the catalog
         PENDING_DIR, // a restore in progress
+        "hotfix", // hot-fix state of this install and build (data/hotfix/HotfixPlatform), never another's
     )
 
     /**

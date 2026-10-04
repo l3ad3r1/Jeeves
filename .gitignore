@@ -73,3 +73,4 @@ temp_release_notes.md
 
 # SPIKE: gomobile output, built by tsnet-bridge/build.sh
 app/libs/*.aar
+tinker-archive/
