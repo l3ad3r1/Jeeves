@@ -1,5 +1,34 @@
 # Jeeves — Progress
 
+## 2026-10-04 — feature evolution + Tinker hot-fixes ported from Hermes
+
+Ported Hermes-Agent-Android PR #20 (merge `e9a681c`): the feature-evolution app glue
+(Room v24 `MIGRATION_23_24`, `data/evolution/*`, workers, `di/EvolutionModule`,
+`ui/evolution/EvolutionScreen`, weekly analysis off by default) and Tinker hot-fix
+patches (Java loader shell, `HermesApplicationLike`/`HermesAppStartup` split, `data/hotfix/*`
+with `PatchGate`, OTA "Apply fix", `tools/tinker/jeeves-tinker.{sh,ps1}`, CI smoke patch).
+agent-core pinned to `255be76`. Jeeves-specific: `jeeves.*` Gradle properties,
+`jeeves-patch` release assets, Jeeves' own start-up kept (alarm re-arm, note indexing,
+features), WorkManager initialized before members injection, hot-fix state excluded from
+full backups, and `JeevesOverrideGuard` (modules may not shadow `create_note`/`set_alarm`).
+See docs/FEATURE-EVOLUTION.md, docs/TINKER-HOTFIX.md ("Ported from Hermes") and
+docs/ANTIGRAVITY-EVOLUTION-TINKER-HANDOFF.md.
+
+**VERIFIED:** GitHub Actions `ci.yml` run 37174593135 on `3fc094d` (success) — all modules compiled, debug APK
+assembled, the Robolectric suite (incl. the new hot-fix, evolution and 23→24 migration
+tests), and the unsigned Tinker patch smoke check (two debug builds diffed by
+tinker-patch-lib, `HERMES_PATCH_VERSION` present). `tools/preflight.sh` was not run
+locally (no Android SDK download in that session); CI ran the same Gradle tasks.
+
+- [ ] UNVERIFIED: starting under the Tinker shell on a device (Hilt, WorkManager, Butler
+  alarms incl. after reboot and after a restore, Jotter sync)
+- [ ] UNVERIFIED: building, publishing and applying a signed patch; crash rollback; remove
+- [ ] UNVERIFIED: the release/R8 patch path and `jeeves-tinker.ps1` on Windows
+- [ ] UNVERIFIED: feature evolution on a device (analysis, bot runs, module install,
+  override auto-revert, repair-issue filing) and the 23→24 upgrade of a real database
+- [ ] Follow-up: add `create_note`/`set_alarm` to agent-core `ToolOverridePolicy.DENYLIST`
+- [ ] Follow-up: commit `app/schemas/.../24.json` from the first local build
+
 ## 2026-09-27 — code-review low findings (37–62)
 
 All low findings fixed (see `../code-review-2026-09-27.md`, "Low follow-up"): prompt

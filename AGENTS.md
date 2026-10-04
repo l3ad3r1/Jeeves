@@ -62,6 +62,13 @@ tuition payment.
   values.
 - Never delete user data paths or migrations without an explicit instruction.
 - Never mark a roadmap milestone or audit finding "done" — only the review pass does.
+- **Code loading:** dex/native code is loaded ONLY via Tinker patches that pass Tinker's
+  own checks, `data/hotfix/PatchGate` (every entry signed by the installed app's
+  certificate, TINKER_ID equal to the installed base, SHA-256 from the release's
+  `jeeves-patch.json`) and `tinker/HermesPatchListener`. Never load code produced on the
+  device, by a model or by a bot; never add another `DexClassLoader`/`System.load` path.
+  Patches are built only by `tools/tinker` on the PC from merged code
+  (docs/TINKER-HOTFIX.md).
 
 ## Build & verify commands
 
@@ -107,5 +114,22 @@ A red CI on your commit means you stop feature work and fix it first.
   `NoteRepository`/RAG index, never raw SQL.
 - TTS: `TtsEngine` is NOT a Hilt binding (92 MB synchronous load) — always go through
   `ButlerSpeech`.
+- Hot-fix (docs/TINKER-HOTFIX.md): the manifest Application is the Java loader shell
+  `tinker/loader/HermesTinkerApplication` (unpatchable; may reference only loader classes).
+  Start-up lives in `HermesAppStartup`, run from `tinker/HermesApplicationLike`; `HermesApp`
+  is only the `@HiltAndroidApp` codegen root (never instantiated) — never cast the
+  Application to it, and do not make anything a `Configuration.Provider`: WorkManager is
+  initialized explicitly in `HermesAppStartup.start`. Do NOT use the Tinker Gradle plugin
+  (needs removed AGP APIs). Every release must be archived with
+  `tools/tinker/jeeves-tinker.ps1 archive-base`; patch builds use
+  `-Pjeeves.tinker.base=<archive>`.
+- Feature evolution (docs/FEATURE-EVOLUTION.md): the engine is agent-core `:core:plugin`
+  `data.plugin.evolution`; the app keeps only glue (`data/evolution/*`, Room v24
+  `MIGRATION_23_24`, `di/EvolutionModule`, `ui/evolution/EvolutionScreen`). Builder/reviewer
+  bots are desktop-gateway profiles. Approved modules install via
+  `ScriptPluginRepository.installLocal` (SHA-256 pinned) and hot-reload; `overrides` may
+  shadow only `ToolOverridePolicy`-allowed built-ins (plus `JeevesOverrideGuard`) and
+  auto-revert after 3 failures. App changes go through `RepairReporter` → draft PR → human
+  merge → PC-built Tinker patch.
 - The ~89 MB TTS models are gitignored but required at `feature/butler/src/main/assets/tts/`
   to package a runnable APK.
