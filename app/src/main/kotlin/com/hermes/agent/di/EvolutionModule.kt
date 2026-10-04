@@ -83,7 +83,7 @@ object EvolutionModule {
         smokeRunner = smokeRunner,
         sanitizer = AppEvidenceSanitizer,
         events = notifier,
-        existingTool = { registry.builtInDescriptor(it) },
+        existingTool = { JeevesOverrideGuard.forOverridePolicy(registry.builtInDescriptor(it)) },
     )
 
     @Provides
@@ -111,7 +111,9 @@ object EvolutionModule {
         dao: ScriptPluginDao,
         installer: EvolutionModuleInstaller,
     ): ToolOverrideController = ToolOverrideController(
-        registry = registry,
+        // The controller re-checks ToolOverridePolicy at wiring time against the registered tool;
+        // it must see the Jeeves-protected built-ins as confirmation-requiring too.
+        registry = JeevesOverrideGuard.guardedRegistry(registry),
         repository = repository,
         dao = dao,
         listener = installer,
