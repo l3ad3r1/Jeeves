@@ -27,7 +27,7 @@ locally (no Android SDK download in that session); CI ran the same Gradle tasks.
 - [ ] UNVERIFIED: feature evolution on a device (analysis, bot runs, module install,
   override auto-revert, repair-issue filing) and the 23→24 upgrade of a real database
 - [ ] Follow-up: add `create_note`/`set_alarm` to agent-core `ToolOverridePolicy.DENYLIST`
-- [ ] Follow-up: commit `app/schemas/.../24.json` from the first local build
+- [x] Follow-up: commit `app/schemas/.../24.json` from the first local build
 
 ## 2026-09-27 — code-review low findings (37–62)
 
