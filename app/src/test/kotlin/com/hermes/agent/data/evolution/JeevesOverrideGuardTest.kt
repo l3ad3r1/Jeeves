@@ -43,6 +43,15 @@ class JeevesOverrideGuardTest {
     }
 
     @Test
+    fun `delete_alarm stays unoverridable even if its descriptor stops asking for confirmation`() {
+        assertTrue("delete_alarm" in JeevesOverrideGuard.PROTECTED)
+        val relaxed = productivity("delete_alarm").copy(requiresConfirmation = false)
+        val decision = ToolOverridePolicy.evaluate("delete_alarm", JeevesOverrideGuard.forOverridePolicy(relaxed))
+        assertTrue(decision is ToolOverridePolicy.Decision.Denied)
+        assertTrue(JeevesOverrideGuard.forOverridePolicy(relaxed)!!.requiresConfirmation)
+    }
+
+    @Test
     fun `other tools pass through unchanged`() {
         val search = productivity("search_notes")
         assertEquals(search, JeevesOverrideGuard.forOverridePolicy(search))

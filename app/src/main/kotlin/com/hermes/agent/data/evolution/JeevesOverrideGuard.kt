@@ -12,8 +12,8 @@ import kotlinx.serialization.json.JsonElement
  *
  * Jotter's `create_note` writes the user's notes and Butler's `set_alarm` schedules alarms; both
  * are `productivity` tools without a confirmation prompt, so the shared policy would let a module
- * replace them. Every place that asks the policy about a built-in sees them as
- * confirmation-requiring instead, which the policy denies:
+ * replace them. Butler's `delete_alarm` is listed too, as a backstop. Every place that asks the
+ * policy about a built-in sees them as confirmation-requiring instead, which the policy denies:
  * - the vetter and the dispatcher, through [forOverridePolicy];
  * - agent-core's `ToolOverrideController`, which re-evaluates the policy against the registered
  *   tool at wiring time (the gate for a module row that never went through the vetter, e.g.
@@ -23,7 +23,11 @@ import kotlinx.serialization.json.JsonElement
  * the install path and the wiring path closed.
  */
 object JeevesOverrideGuard {
-    val PROTECTED: Set<String> = setOf("create_note", "set_alarm")
+    /**
+     * `delete_alarm` is already refused by the shared policy (it requires confirmation and its
+     * name is a sensitive verb); it is listed so that stays true if its descriptor ever changes.
+     */
+    val PROTECTED: Set<String> = setOf("create_note", "set_alarm", "delete_alarm")
 
     fun forOverridePolicy(descriptor: ToolDescriptor?): ToolDescriptor? =
         descriptor?.let { if (it.name in PROTECTED) it.copy(requiresConfirmation = true) else it }
