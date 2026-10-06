@@ -10,7 +10,7 @@ Keystore.
 
 [![Latest release](https://img.shields.io/github/v/release/l3ad3r1/Jeeves)](https://github.com/l3ad3r1/Jeeves/releases)
 
-**Current version: 1.1.4** · Android 10+ (API 29) · arm64-v8a · signed APKs on the
+**Current version: 1.1.5** · Android 10+ (API 29) · arm64-v8a · signed APKs on the
 [releases page](https://github.com/l3ad3r1/Jeeves/releases) (signing certificate
 SHA-256 starts `99255c31`).
 
@@ -282,8 +282,10 @@ start, you can remove one yourself, and removed or rolled-back patches are remem
 
 Releases from **1.1.4** are built to be patchable: `-dontobfuscate`, R8 class merging off
 (a larger APK), and tooling that refuses a patch whose loader classes or manifest differ
-from the base. This path is verified on a device for Hermes; for Jeeves it is built and
-unit-tested but **not yet run on a device**. See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
+from the base. Verified on a device with a Galaxy S24 Ultra release build: offered, downloaded,
+applied on restart, and removed again. Updates and patches come from the public
+[Jeeves-releases](https://github.com/l3ad3r1/Jeeves-releases) repo, because the source repo is private.
+See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 
 ---
 
@@ -357,7 +359,7 @@ always go through `ButlerSpeech`.
 3. **A deeper merge.** Jotter and Butler still feel like guests: notes the agent can truly
    reason over, and alarms it can manage conversationally, are where this app earns its
    shape.
-4. **Hot-fix on a device for Jeeves** — verify the patch path end to end, as on Hermes.
+4. **Crash-guard rollback of a bad patch on Jeeves** — apply and remove are verified on a device; a patch that crashes at start has only been verified on Hermes.
 
 Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and lands in
 both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -353,8 +353,10 @@ in `package_meta.txt`, `tools/tinker/patch-cli`, the signing files (`hermes.loca
 - **Not verified:** loading a patch on a device (no device was available), resource patching on
   Android 15/16, the release (R8) path end to end, and the PowerShell script on Windows (parsed,
   not run). On Hermes' release build a signed patch was offered, loaded and rolled back
-  by the crash guard on a device (see "R8 and loader classes"); Jeeves has the same code and R8 setup
-  and has not been run on a device. Before a real fix, dry-run on the release you are about to ship:
+  by the crash guard on a device (see "R8 and loader classes"). Jeeves 1.1.5 on a release build: a
+  signed patch was offered, downloaded, prepared, loaded after the restart (the Save bar label changed),
+  removed, and not offered again after removal; a crash-guard rollback has not been run on Jeeves.
+  Before a real fix, dry-run on the release you are about to ship:
   archive its base, build a trivial patch, apply it, confirm it starts cleanly.
 
 ## R8 and release builds (1.1.4)
@@ -367,3 +369,11 @@ Costs about 6% APK size. `jeeves-tinker` also refuses a patch whose loader class
 base (R8-aware checks). Releases before 1.1.4 cannot be patched; 1.1.4 is the first that can.
 The hot-fix block list is keyed by base TINKER_ID, so a removed patch no longer hides the next release's #1.
 Details and the device test history: the Hermes repo's `docs/TINKER-HOTFIX.md`.
+
+### Update channel (Jeeves)
+
+The Jeeves source repo is private and the app checks for updates without credentials, so releases from
+1.1.5 are published to the public repo `l3ad3r1/Jeeves-releases` (`jeeves.updateRepo` in
+`gradle.properties`). Publish patches there by setting `GH_REPO=l3ad3r1/Jeeves-releases` before
+`jeeves-tinker publish`. Jeeves 1.1.4 and earlier look at the private repo and can never receive an
+update or patch: install 1.1.5 by hand once.
