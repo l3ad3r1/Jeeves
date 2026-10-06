@@ -6,12 +6,19 @@ morning-alarm butler and a Markdown notebook, routes each turn to the best
 available model (cloud-first, on-device GGUF fallback), and keeps every secret
 in the Android Keystore.
 
-> **Status — v1.0.3 (2026-09-08).** Signed release APKs are attached to each
+> **Status — v1.1.4 (2026-10-06).** Signed release APKs are attached to each
 > [GitHub release](https://github.com/l3ad3r1/Jeeves/releases). Jeeves shares its
 > engine with the public **Hermes** app through the
 > [`agent-core`](https://github.com/l3ad3r1/agent-core) library (pinned per build
 > in `agent-core.ref`); it keeps its own `com.jeeves.app` identity, branding, and
 > release signing so it installs alongside a standalone Hermes.
+>
+> Since 1.0.3: full encrypted **backup and restore** and **cloud backup to a
+> private GitHub repo**, the **Bots hub** with a hybrid Chief of Bots, the agent
+> can delete Sassy Butler alarms (with approval), Kokoro on-device voice, a
+> **feature-evolution** loop that proposes improvements from how you use the app,
+> and **hot-fix patches** delivered without a reinstall. 1.1.4 is the first
+> Jeeves release built so those patches can be applied.
 
 ---
 
@@ -24,10 +31,11 @@ rather have one icon than three.
 
 Current priorities:
 
-1. **On-device inference that is pleasant to use.** The last two releases were
-   almost entirely this — KV prefix reuse, a separate KV lane for background work,
-   and one model slot per role so a tool call stops evicting the chat model.
-2. **Retrieval that survives a restart** — real MiniLM embeddings are wired, but
+1. **On-device inference that is pleasant to use.** KV prefix reuse, a separate
+   KV lane for background work, and one model slot per role so a tool call stops
+   evicting the chat model.
+2. **Your data survives your phone.** Full backups, daily cloud backup, and
+   hot-fix patches instead of reinstalls. Retrieval is next — real MiniLM embeddings are wired, but
    the model is not downloaded and the index is in-memory (see
    [docs/BUGS.md](docs/BUGS.md)).
 3. **Deeper merge.** Jotter and Butler still feel like guests. Notes that the
@@ -71,6 +79,12 @@ lands in both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
   and nudges with quiet hours.
 - **Home Assistant** — read/control with a per-category approval model, plus an
   embedded dashboard (token-seeded WebView + optional Home-screen tile).
+- **Bots hub** — chat with and manage on-device personas, desktop bots on your PC
+  gateway, and the hybrid Chief of Bots (PC agent plus on-device model in one
+  thread; the phone answers if the PC is unreachable).
+- **PC gateway & Tailscale** — talk to a desktop agent over LAN or an embedded
+  Tailscale node, with a relay fallback; the local API server fails closed
+  without a key.
 - **Security** — provider keys/tokens AES-256-GCM under a non-exportable Keystore
   key, TLS enforced, OAuth `state` verified, plugin sandbox with an
   uncatchable instruction deadline, in-app security-audit panel.
@@ -83,8 +97,27 @@ lands in both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Self-improvement** — Jeeves reflects on how its skills and agents performed on
   your device and proposes changes; every change is approved by you and version-
   tracked for rollback.
-- **Local backups** — memory, skills and config to an encrypted archive on your
-  device; credentials live in a passphrase-protected `secrets.json` inside it.
+- **Backup & restore** — **Full Backup** (Settings → Advanced) puts the whole
+  app — database, settings, keys, preferences, workspace — into one
+  password-encrypted file; restore is verified first and applied on next launch.
+  **Cloud backup** uploads it to a private GitHub repo you choose, one folder per
+  device, with an optional daily upload (newest ten kept).
+- **Butler from chat** — the agent can set and delete Sassy Butler alarms; deleting
+  asks for approval first. Daybook keeps working while permissions are requested.
+- **Kokoro voice** — a bundled on-device voice model (the APK is about 130 MB
+  because of it).
+- **Feature evolution** — from your usage Jeeves proposes improvements; a desktop
+  bot builds an approved one and another reviews it, and you read the code and
+  permissions before anything installs. Kotlin changes ship as hot-fix patches.
+  See [docs/FEATURE-EVOLUTION.md](docs/FEATURE-EVOLUTION.md).
+- **Hot-fix patches** — small signed patches (Tencent Tinker) fix a bug in a
+  shipped release without a reinstall. Settings → About → Updates downloads,
+  verifies and stages a patch; nothing restarts until you tap, and a crash guard
+  removes a patch that crashes the app three times right after start. Removed or
+  rolled-back patches are remembered per release. Releases from 1.1.4 are built to
+  be patchable (no obfuscation, no class merging); that path is verified on
+  Hermes and not yet tested on a device for Jeeves.
+  See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 ---
 
 ## Getting started
