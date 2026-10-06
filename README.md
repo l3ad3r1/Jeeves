@@ -282,10 +282,15 @@ start, you can remove one yourself, and removed or rolled-back patches are remem
 
 Releases from **1.1.4** are built to be patchable: `-dontobfuscate`, R8 class merging off
 (a larger APK), and tooling that refuses a patch whose loader classes or manifest differ
-from the base. Verified on a device with a Galaxy S24 Ultra release build: offered, downloaded,
-applied on restart, removed again, and rolled back by the crash guard when a bad patch crashed it at start. Updates and patches come from the public
-[Jeeves-releases](https://github.com/l3ad3r1/Jeeves-releases) repo, because the source repo is private.
-See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
+from the base. Only **1.1.5 and later can receive** patches: the source repo is private, so
+updates and patches are published to the public
+[Jeeves-releases](https://github.com/l3ad3r1/Jeeves-releases) repo, which earlier builds do not
+check.
+
+**Verified on a device** (Galaxy S24 Ultra, the signed 1.1.5 release): a patch was offered,
+downloaded, prepared, applied on restart (a visible label changed) and removed again, and a
+removed patch was not offered again; a patch that crashed at start was rolled back by the crash
+guard after three crashes. See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 
 ---
 
