@@ -355,7 +355,11 @@ in `package_meta.txt`, `tools/tinker/patch-cli`, the signing files (`hermes.loca
   not run). On Hermes' release build a signed patch was offered, loaded and rolled back
   by the crash guard on a device (see "R8 and loader classes"). Jeeves 1.1.5 on a release build: a
   signed patch was offered, downloaded, prepared, loaded after the restart (the Save bar label changed),
-  removed, and not offered again after removal; a crash-guard rollback has not been run on Jeeves.
+  removed, and not offered again after removal. A patch that throws in `MainActivity.onCreate` crashed 3 times
+  right after start and was then rolled back by the crash guard ("Fix #2 was removed after Jeeves crashed 3
+  times right after start"); the next start ran normally and the fix was not offered again. Note for test
+  patches: a crash that makes the rest of a method unreachable lets R8 shrink the dex, which changes the
+  loader classes and the patch tool correctly refuses it; use a crash R8 cannot fold (a runtime condition).
   Before a real fix, dry-run on the release you are about to ship:
   archive its base, build a trivial patch, apply it, confirm it starts cleanly.
 

@@ -283,7 +283,7 @@ start, you can remove one yourself, and removed or rolled-back patches are remem
 Releases from **1.1.4** are built to be patchable: `-dontobfuscate`, R8 class merging off
 (a larger APK), and tooling that refuses a patch whose loader classes or manifest differ
 from the base. Verified on a device with a Galaxy S24 Ultra release build: offered, downloaded,
-applied on restart, and removed again. Updates and patches come from the public
+applied on restart, removed again, and rolled back by the crash guard when a bad patch crashed it at start. Updates and patches come from the public
 [Jeeves-releases](https://github.com/l3ad3r1/Jeeves-releases) repo, because the source repo is private.
 See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 
@@ -359,7 +359,7 @@ always go through `ButlerSpeech`.
 3. **A deeper merge.** Jotter and Butler still feel like guests: notes the agent can truly
    reason over, and alarms it can manage conversationally, are where this app earns its
    shape.
-4. **Crash-guard rollback of a bad patch on Jeeves** — apply and remove are verified on a device; a patch that crashes at start has only been verified on Hermes.
+4. **More device coverage for hot-fix** — apply, remove and crash-guard rollback are verified on a Galaxy S24 Ultra release build; resource patches and other Android versions are not.
 
 Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and lands in
 both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
