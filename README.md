@@ -8,10 +8,10 @@ network — acts on your phone and home through an explicit approval model, and 
 set your alarms and read your notes. Every key and token is sealed in the Android
 Keystore.
 
-[![Latest release](https://img.shields.io/github/v/release/l3ad3r1/Jeeves)](https://github.com/l3ad3r1/Jeeves/releases)
+[![Latest release](https://img.shields.io/github/v/release/l3ad3r1/Jeeves-releases)](https://github.com/l3ad3r1/Jeeves-releases/releases)
 
 **Current version: 1.1.5** · Android 10+ (API 29) · arm64-v8a · signed APKs on the
-[releases page](https://github.com/l3ad3r1/Jeeves/releases) (signing certificate
+[releases page](https://github.com/l3ad3r1/Jeeves-releases/releases) (signing certificate
 SHA-256 starts `99255c31`).
 
 Jeeves is built from three apps:
@@ -66,7 +66,7 @@ installs alongside a standalone Hermes.
 ## Install
 
 1. Download `jeeves-vX.Y.Z.apk` from the
-   [latest release](https://github.com/l3ad3r1/Jeeves/releases/latest) and install it.
+   [latest release](https://github.com/l3ad3r1/Jeeves-releases/releases/latest) and install it.
    It updates over any earlier release signed with the same key. The APK is about
    130 MB because it bundles the Kokoro voice model.
 2. Grant permissions as prompted. Jeeves asks only when a feature needs one;
