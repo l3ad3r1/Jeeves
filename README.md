@@ -1,171 +1,373 @@
 # Jeeves — AI Assistant & Butler
 
-**Jeeves** is an Android super-app: a proactive productivity suite and a
-conversational agent in one APK. It merges the Hermes agent engine with a
-morning-alarm butler and a Markdown notebook, routes each turn to the best
-available model (cloud-first, on-device GGUF fallback), and keeps every secret
-in the Android Keystore.
+**One icon instead of three.** Jeeves is an Android super-app that puts a
+privacy-first AI agent, a sassy morning-alarm butler and a Markdown notebook in a
+single APK. The agent routes every turn to the best model available — cloud
+providers first, a local `llama.cpp` model as the fallback that works with no
+network — acts on your phone and home through an explicit approval model, and can
+set your alarms and read your notes. Every key and token is sealed in the Android
+Keystore.
 
-> **Status — v1.1.4 (2026-10-06).** Signed release APKs are attached to each
-> [GitHub release](https://github.com/l3ad3r1/Jeeves/releases). Jeeves shares its
-> engine with the public **Hermes** app through the
-> [`agent-core`](https://github.com/l3ad3r1/agent-core) library (pinned per build
-> in `agent-core.ref`); it keeps its own `com.jeeves.app` identity, branding, and
-> release signing so it installs alongside a standalone Hermes.
->
-> Since 1.0.3: full encrypted **backup and restore** and **cloud backup to a
-> private GitHub repo**, the **Bots hub** with a hybrid Chief of Bots, the agent
-> can delete Sassy Butler alarms (with approval), Kokoro on-device voice, a
-> **feature-evolution** loop that proposes improvements from how you use the app,
-> and **hot-fix patches** delivered without a reinstall. 1.1.4 is the first
-> Jeeves release built so those patches can be applied.
+[![Latest release](https://img.shields.io/github/v/release/l3ad3r1/Jeeves)](https://github.com/l3ad3r1/Jeeves/releases)
 
----
+**Current version: 1.1.4** · Android 10+ (API 29) · arm64-v8a · signed APKs on the
+[releases page](https://github.com/l3ad3r1/Jeeves/releases) (signing certificate
+SHA-256 starts `99255c31`).
 
-## Direction
+Jeeves is built from three apps:
 
-Jeeves and [Hermes](https://github.com/l3ad3r1/Hermes-Agent-Android) are two
-products on one engine. Hermes is the focused agent; Jeeves is the everything-app
-— the same agent plus a notebook and a morning-alarm butler, for people who would
-rather have one icon than three.
+| Part | What it is | Lineage |
+|---|---|---|
+| **Agent** | The Hermes agent engine: routing, tools, memory, bots, gateways, backup | [Hermes](https://github.com/l3ad3r1/Hermes-Agent-Android) via the shared [`agent-core`](https://github.com/l3ad3r1/agent-core) library (pinned in `agent-core.ref`) |
+| **Sassy Butler** | An intelligent, voiced alarm clock | `l3ad3r1/Sassy-Butler-Alarm` |
+| **Jotter** | Markdown notes with GitHub sync and plugins | `l3ad3r1/Octo-Jotter` |
 
-Current priorities:
-
-1. **On-device inference that is pleasant to use.** KV prefix reuse, a separate
-   KV lane for background work, and one model slot per role so a tool call stops
-   evicting the chat model.
-2. **Your data survives your phone.** Full backups, daily cloud backup, and
-   hot-fix patches instead of reinstalls. Retrieval is next — real MiniLM embeddings are wired, but
-   the model is not downloaded and the index is in-memory (see
-   [docs/BUGS.md](docs/BUGS.md)).
-3. **Deeper merge.** Jotter and Butler still feel like guests. Notes that the
-   agent can actually reason over, and alarms it can set conversationally, are
-   where this app earns its shape.
-
-Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and
-lands in both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
+Jeeves keeps its own `com.jeeves.app` identity, branding and release signing, so it
+installs alongside a standalone Hermes.
 
 ---
 
-## What's in the app
+## Contents
 
-### Agent core (shared with Hermes)
-- **Model routing** — `HybridLlmRouter` ranks configured cloud providers by
-  quality/cost/latency, fails over in order, then falls back to an on-device
-  Llama 3.2 1B (or any `.gguf` you supply) via a pinned `llama.cpp` submodule.
-- **On-device prefill** — each turn reuses the longest token prefix already in
-  the KV cache instead of re-prefilling the system block, and background work
-  (the conversation brief) runs on a second KV lane so it cannot evict the
-  conversation's cached prefix.
-- **Hands-free voice** — the composer microphone runs a voice session on tap:
-  Jeeves listens, answers aloud, then listens again. Long-press is plain
-  dictation, for speaking a message without being answered out loud.
-- **Multi-agent orchestration** — five roles (Conversational, Productivity,
-  Research, Device control, Creative), plan-then-execute with a per-step
-  tool-call loop; deterministic phone commands skip the LLM.
-- **~50 tools** behind two gates (per-role grants + a runtime allow/confirm/deny
-  policy): calendar, alarms, communication, media, navigation, device settings,
-  camera, Home Assistant, web search/fetch, file read/write/patch, shell + Termux
-  (biometric-gated), accessibility screen automation, Kanban, memory, skills,
-  delegation.
-- **Memory & RAG** — sliding-window + long-term semantic store (vector + BM25),
-  daily fact consolidation while charging, document indexing.
-- **Plugins** — in-app JavaScript plugins (`ScriptPluginEngine`, Room-backed),
-  first-party native plugins, and SHA-256-pinned community modules over HTTPS.
-- **Gateways** — Telegram, Discord, Signal, WhatsApp, webhooks, and a local API
-  server other apps on your network can call.
-- **Proactivity** — background heartbeat runs standing orders on a schedule,
-  ambient presence beacon (labelled places only, coordinate discarded), digest
-  and nudges with quiet hours.
-- **Home Assistant** — read/control with a per-category approval model, plus an
-  embedded dashboard (token-seeded WebView + optional Home-screen tile).
-- **Bots hub** — chat with and manage on-device personas, desktop bots on your PC
-  gateway, and the hybrid Chief of Bots (PC agent plus on-device model in one
-  thread; the phone answers if the PC is unreachable).
-- **PC gateway & Tailscale** — talk to a desktop agent over LAN or an embedded
-  Tailscale node, with a relay fallback; the local API server fails closed
-  without a key.
-- **Security** — provider keys/tokens AES-256-GCM under a non-exportable Keystore
-  key, TLS enforced, OAuth `state` verified, plugin sandbox with an
-  uncatchable instruction deadline, in-app security-audit panel.
+- [Highlights](#highlights)
+- [Install](#install)
+- [The butler](#the-butler)
+- [Jotter notes](#jotter-notes)
+- [The agent](#the-agent)
+- [Safety and approvals](#safety-and-approvals)
+- [Your data: backup, restore, hot-fix](#your-data-backup-restore-hot-fix)
+- [Building from source](#building-from-source)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Roadmap](#roadmap)
+- [Attribution](#attribution)
 
-### Jeeves features
-- **Sassy Butler** — an intelligent alarm clock: daily briefing on wake, honorifics
-  (Sir / Madam / Boss), sass that scales with your snoozes, weather + calendar.
-- **Jotter** — Markdown notes, to-dos, and long-form documents that Jeeves pulls
-  into context automatically.
-- **Self-improvement** — Jeeves reflects on how its skills and agents performed on
-  your device and proposes changes; every change is approved by you and version-
-  tracked for rollback.
-- **Backup & restore** — **Full Backup** (Settings → Advanced) puts the whole
-  app — database, settings, keys, preferences, workspace — into one
-  password-encrypted file; restore is verified first and applied on next launch.
-  **Cloud backup** uploads it to a private GitHub repo you choose, one folder per
-  device, with an optional daily upload (newest ten kept).
-- **Butler from chat** — the agent can set and delete Sassy Butler alarms; deleting
-  asks for approval first. Daybook keeps working while permissions are requested.
-- **Kokoro voice** — a bundled on-device voice model (the APK is about 130 MB
-  because of it).
-- **Feature evolution** — from your usage Jeeves proposes improvements; a desktop
-  bot builds an approved one and another reviews it, and you read the code and
-  permissions before anything installs. Kotlin changes ship as hot-fix patches.
-  See [docs/FEATURE-EVOLUTION.md](docs/FEATURE-EVOLUTION.md).
-- **Hot-fix patches** — small signed patches (Tencent Tinker) fix a bug in a
-  shipped release without a reinstall. Settings → About → Updates downloads,
-  verifies and stages a patch; nothing restarts until you tap, and a crash guard
-  removes a patch that crashes the app three times right after start. Removed or
-  rolled-back patches are remembered per release. Releases from 1.1.4 are built to
-  be patchable (no obfuscation, no class merging); that path is verified on
-  Hermes and not yet tested on a device for Jeeves.
-  See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 ---
 
-## Getting started
+## Highlights
 
-1. Install the latest APK from [Releases](https://github.com/l3ad3r1/Jeeves/releases).
-2. Grant permissions as prompted — Jeeves asks only when a feature needs one, and
+- **A butler that wakes you up and briefs you,** with honorifics, sass that grows
+  with every snooze, weather and calendar, spoken by an on-device voice.
+- **Notes the agent can use.** Markdown notes and to-dos pulled into context
+  automatically; the agent can create and search them, and set or delete your alarms
+  by talking to it.
+- **Works with or without the cloud.** Any OpenAI-compatible provider, ranked and
+  failed over, then an on-device GGUF model with prefix reuse and one slot per role.
+- **About 50 tools,** five cooperating agents, a Bots hub, Home Assistant, a PC
+  gateway over LAN or Tailscale, and messaging gateways.
+- **It improves itself, with you in the loop:** Jeeves proposes improvements from how
+  you use it; a bot builds an approved one, another reviews it, you read the code.
+- **Backups you own:** a password-encrypted full backup and a daily upload to a private
+  GitHub repo.
+- **Hot-fix patches** fix a shipped release without a reinstall.
+
+---
+
+## Install
+
+1. Download `jeeves-vX.Y.Z.apk` from the
+   [latest release](https://github.com/l3ad3r1/Jeeves/releases/latest) and install it.
+   It updates over any earlier release signed with the same key. The APK is about
+   130 MB because it bundles the Kokoro voice model.
+2. Grant permissions as prompted. Jeeves asks only when a feature needs one;
    **Settings → Device & security → About, permissions & security** shows every
    permission as a live toggle.
-3. **Settings → Assistant → Providers** — add your LLM provider and API key
-   (entered in-app, encrypted).
+3. **Settings → Assistant → Providers** — add your provider and API key (OpenAI,
+   OpenRouter, Nous, Gemini, Groq, DeepSeek or any OpenAI-compatible `/v1` endpoint).
+   Keys are typed in the app and stored encrypted. Or download an on-device model from
+   the in-app catalog, or point Jeeves at your own `.gguf`.
 4. Set your morning alarm from **Sassy Butler** on the Home screen.
+5. Optional: connect a PC gateway, Home Assistant or a messaging gateway, link Jotter to
+   GitHub, or restore a backup during first-run setup.
+
+---
+
+## The butler
+
+**Sassy Butler** is an alarm clock with a personality.
+
+- **Daily briefing on wake:** the butler greets you and reads your day — weather and
+  calendar events — composed fresh and pre-generated ahead of time so the alarm is
+  never waiting on a network call.
+- **Honorifics:** it addresses you as Sir, Madam or Boss.
+- **Sass that scales:** the more you snooze, the sharper it gets. You choose the *sass
+  level* and the *snooze duration*.
+- **Spoken on-device:** a bundled Kokoro voice model plus a voice catalogue and
+  downloader for more voices; phoneme-based speech, a foreground alarm service, and an
+  alarm screen that takes over when it fires.
+- **Reliable:** alarms are re-armed after a reboot or a restore.
+- **Talk to it:** the agent has `set_alarm` and `delete_alarm` tools, so "wake me at 6:30
+  tomorrow" or "cancel my Monday alarm" works from chat. Deleting asks for your
+  approval first.
+
+---
+
+## Jotter notes
+
+**Jotter** is a Markdown notebook that the agent can read.
+
+- **Markdown notes, to-dos and long-form documents,** with tags, folders and drafts.
+- **GitHub sync:** notes sync as Gists or to a repository you pick, in the background.
+- **App lock,** themes, and a database backup that is part of Jeeves' full backup.
+- **Plugins:** community plugins installable from a registry — declarative themes and
+  script plugins — plus a debug log screen.
+- **Note AI:** summarise and refine notes through the same router as the rest of the app.
+- **Agent access:** the agent creates and searches notes (`create_note`,
+  `search_notes`) and pulls relevant ones into context automatically. Notes are reached
+  through the repository and the retrieval index, never raw SQL, and Jotter's database
+  stays separate from the agent's.
+- A quick-jot widget puts a new note one tap away.
+
+---
+
+## The agent
+
+The agent is the Hermes engine, so everything Hermes does, Jeeves does.
+
+### Models and routing
+
+- **Hybrid router.** `HybridLlmRouter` ranks every configured provider by quality, cost
+  and latency, fails over in order, and only then uses the on-device model. A *primary /
+  specialist* split sends simple turns to a fast model and reasoning-heavy turns to a
+  stronger one. Routing aliases let a prompt ask for depth (`ultrabrain`) or speed
+  (`quick`).
+- **Error handling.** Failures are classified — retry, fail over or surface — so a bad
+  key or TLS error is shown instead of marched across every provider, and an empty
+  completion triggers failover instead of a blank bubble. Reasoning models get a
+  10-minute read timeout.
+- **Provider caching.** Prompts carry the tool schema only and the system prompt is
+  split so the stable half can hit prompt caching; about 18 rarely used tools sit behind
+  a tool-search bridge, cutting request payloads by roughly 42%.
+- **PC relay** for turns that should run on a model on your own PC.
+- **Reasoning effort** (minimal to high) is set from the composer.
+
+### On-device inference
+
+- A pinned `llama.cpp` submodule (arm64, CMake/NDK) runs Llama 3.2 1B, Qwen 2.5 or any
+  `.gguf` you supply.
+- **KV prefix reuse** reuses the longest token prefix already cached; recall sits after
+  the history and the history window drops in quanta so the prefix holds still.
+- **Two KV lanes** keep background work (the conversation brief) from evicting the chat
+  prefix, at no extra memory.
+- **One model slot per role** keeps the tool-calling model (FunctionGemma 270M, with
+  confidence scoring) resident beside the chat model, gated on available RAM.
+- Prefill on a long thread is about 9x faster than it was; a chat turn with a tool call
+  reused 741 of 778 tokens with zero reloads on a Galaxy S24 Ultra.
+
+### Agents, tools and skills
+
+- **Five roles** — Conversational, Productivity, Research, Device control, Creative —
+  with plan-then-execute and a per-step tool-call loop. Deterministic phone commands are
+  parsed locally and skip the model.
+- **About 50 tools:** calendar, alarms, to-dos, notes, bookmarks, contacts, calls and
+  messages, media, navigation, device settings and control, camera, notifications, web
+  search and fetch, a WebView browser, file read / write / patch / search with
+  checkpoints, shell and Termux, vision, image generation, text-to-speech and
+  transcription, Home Assistant, Kanban, scheduler and standing orders, webhooks, memory,
+  session search, skills, delegation, desktop-bot control — plus the butler and Jotter
+  tools above.
+- **Screen automation** through an accessibility service (analyse, tap, swipe, type,
+  launch apps), always interactive.
+- **Skills** the agent matches, creates and improves, vetted before use and size-limited;
+  install more from a SHA-256-pinned hub.
+- **Delegate** background tasks, **CRON routines** (5-field expressions), a **heartbeat**
+  for standing orders, and **MCP servers and connectors**.
+- **Kanban** tickets with an evidence state (prepared, running, verified).
+- **Learning and ledger:** a user model and learned facts you can edit, and a persisted
+  *What Jeeves did* ledger of every tool run.
+- **A/B benchmark** to compare two models on one prompt with live time-to-first-token
+  and tokens/s.
+
+### Feature evolution
+
+Jeeves improves itself from how it is used. It mines your usage for places it falls short,
+proposes improvements, has a desktop **builder** bot make each approved one and a
+**reviewer** bot check it, and tests it on the phone in a scratch sandbox. You read the
+exact code, permissions and test results before anything installs. Script modules
+hot-load; changes that need Kotlin go through a draft pull request and a human merge and
+arrive as a hot-fix patch. Modules may not shadow `create_note` or `set_alarm`.
+Nothing is built or installed without your approval. See
+[docs/FEATURE-EVOLUTION.md](docs/FEATURE-EVOLUTION.md).
+
+### Memory and retrieval
+
+Sliding window plus a long-term semantic store (hybrid vector + BM25) with separate
+spaces for saved memory and documents, daily consolidation while charging, an index
+rebuilt from the database after a restart or restore, document indexing, and FTS5 session
+search. Embeddings come from on-device all-MiniLM-L6-v2 when the model files are present,
+otherwise hash vectors (see [docs/BUGS.md](docs/BUGS.md)).
+
+### Bots hub
+
+Chat with and manage every bot in one place: **L**ocal on-device personas, **D**esktop bots
+on your PC gateway (with availability badges), and the **C**hief of Bots — one thread
+backed by your PC's default agent and the on-device model, answered by the phone if the PC
+is unreachable. Creating, listing and removing bots is handled by the app behind the
+usual Allow/Deny prompt, and the Chief can discover the bots already on your PC.
+
+### Connectivity
+
+- **PC gateway** over LAN or an embedded **Tailscale** node.
+- **Local API server:** an OpenAI-compatible endpoint other apps and machines on your
+  network can call; bearer-token only, it fails closed with no key.
+- **AI Post Office** tile for conversations the courier files from other agents.
+- **Messaging gateways:** Telegram, Discord, Signal and WhatsApp bridges and webhooks.
+- **Home Assistant:** read and control entities with per-category approvals (locks,
+  covers and alarm panels always ask) and an embedded dashboard you can pin as a tile.
+- **Companion apps:** one-tap F-Droid installs of Termux and Shizuku.
+
+### Proactivity, voice and interface
+
+- **Proactivity:** a heartbeat that runs standing orders (skipping under Battery Saver),
+  an ambient presence beacon for your own labelled places (coordinate discarded), a daily
+  digest, nudges and commitment follow-ups with quiet hours and a ping budget, and
+  notification triage.
+- **Voice:** speech input and text-to-speech, hands-free Talk mode with barge-in. In the
+  composer the microphone taps into a hands-free session and long-presses into dictation;
+  send only sends or stops. Jeeves can be set as the device assistant.
+- **Plugins:** in-app JavaScript plugins in a sandbox with an uncatchable instruction
+  deadline, first-party native plugins, and SHA-256-pinned community modules.
+- **Interface:** Jetpack Compose and Material 3, OLED-monochrome theme, a two-row composer,
+  auto-titled conversations, five-group Settings, Home dashboard with briefing and
+  quick-jot widgets, a Quick Settings tile, usage and log screens, crash reports,
+  accessibility strings, and English, Spanish, French, German, Japanese and Simplified
+  Chinese.
+
+---
+
+## Safety and approvals
+
+- Deterministic phone actions are parsed locally before any model runs.
+- **Two gates:** per-role grants decide which tools a role sees; a runtime policy (allow /
+  confirm / deny by origin) decides whether a call runs.
+- Auto-approval is opt-in under **Settings → Assistant → Actions & approvals**. Screen
+  automation, app launching, shell and Termux stay interactive; shell and Termux need
+  biometrics or the device PIN every time. Deleting an alarm and clicking in the browser
+  ask first.
+- **Secrets:** AES-256-GCM under a non-exportable Keystore key, TLS enforced, OAuth `state`
+  verified, output redaction fails closed, SSH needs a verified host-key fingerprint.
+- External input (shared text, notifications) only pre-fills the composer.
+- **Code loading:** the only code loaded after install is a hot-fix patch that passes
+  Tinker's signature check, Jeeves' own patch gate and a listener check. Code produced on
+  the device, by a model or by a bot is never loaded.
+- An in-app security-audit panel summarises the above.
+
+---
+
+## Your data: backup, restore, hot-fix
+
+### Backup and restore
+
+- **Backup & Restore** (Settings → Advanced) exports selected parts — memory, skills,
+  config, chat history, Bots setup, cloud API keys.
+- **Full Backup** takes the app's whole storage — databases (including Jotter's), settings,
+  keys and tokens, preferences, private files and the workspace — into one file encrypted
+  with a password you choose (AES-GCM, PBKDF2). Restore is verified first and applied on
+  the next launch; a wrong password or damaged file changes nothing, and the old database
+  is kept. Credentials carry over to a new install, re-sealed under its Keystore.
+- **Cloud backup** (Settings → Advanced) uploads a full backup to a private GitHub repo you
+  choose, under `backups/jeeves/<device>/`, one folder per device, with an optional daily
+  upload that keeps the newest ten. It is encrypted on the phone before it leaves. The
+  Tailscale sign-in belongs to one device and is not carried across; after a restore Jeeves
+  asks for permissions once. Hot-fix state is not included in backups.
+
+### Hot-fix patches
+
+Jeeves uses [Tencent Tinker](https://github.com/Tencent/tinker) to fix a shipped release
+without a reinstall. Settings → About → Updates downloads a patch from the release
+channel, checks its signature, size and base build, and stages it; **nothing restarts until
+you tap**. A crash guard removes a patch that crashes the app three times right after
+start, you can remove one yourself, and removed or rolled-back patches are remembered
+**per release**.
+
+Releases from **1.1.4** are built to be patchable: `-dontobfuscate`, R8 class merging off
+(a larger APK), and tooling that refuses a patch whose loader classes or manifest differ
+from the base. This path is verified on a device for Hermes; for Jeeves it is built and
+unit-tested but **not yet run on a device**. See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
+
+---
 
 ## Building from source
 
 ```bash
 git submodule update --init            # pinned llama.cpp
 ./gradlew :app:assembleDebug           # debug APK
-
-# Release build needs the Vulkan + MinGW toolchain on PATH
-# (JAVA_HOME=JBR, ANDROID_HOME, VULKAN_SDK, mingw64/bin) or the
-# vulkan-shaders-gen host tool fails.
-./gradlew :app:assembleRelease
+./gradlew :app:testDebugUnitTest       # unit tests (Robolectric)
+./gradlew :app:assembleRelease         # signed release (see below)
 ```
+
+A release build needs `JAVA_HOME` (JetBrains Runtime), `ANDROID_HOME`, `VULKAN_SDK` and
+`mingw64/bin` on `PATH`, or the `vulkan-shaders-gen` host tool fails. Signing values are in
+the gitignored `hermes.local.properties`; versions are the `jeeves.*` values in
+`gradle.properties`. Archive every release with `tools/tinker/jeeves-tinker.ps1
+archive-base` so it can be patched later.
 
 | Toolchain | |
 |---|---|
 | Gradle / AGP / Kotlin / KSP | 9.6.1 / 9.1.1 / 2.2.10 / 2.3.5 |
 | JDK | 21 (JetBrains Runtime) |
 | minSdk / targetSdk | 29 / 36 |
+| UI / DI / DB | Compose + Material 3 / Hilt / Room (schema v24) |
 | Native | `llama.cpp` submodule, arm64-v8a |
 
-The code namespace stays `com.hermes.agent`; only the `applicationId` is
-`com.jeeves.app`.
+The code namespace stays `com.hermes.agent`; only the `applicationId` is `com.jeeves.app`.
 
-## Advanced usage
+---
 
-- **CRON routines** — schedule background agent tasks with 5-field CRON expressions
-  (Settings → Connections & automation → CRON routines).
-- **Delegate** — one-shot background agent tasks via WorkManager, results on Home.
-- **A/B benchmark** — compare two models on one prompt with live TTFT / tok-s.
+## Repository layout
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and
-[docs/BUGS.md](docs/BUGS.md) for the design and known issues.
+```
+app/                  # the agent app (namespace com.hermes.agent, applicationId com.jeeves.app)
+feature/butler/       # Sassy Butler (com.sassybutler.alarm): alarms, briefing, voices, tools
+feature/jotter/       # Jotter (com.l3ad3r1.octojotter): notes, GitHub sync, plugins, tools
+core/                 # app-level settings and theme modules
+tools/tinker/         # hot-fix patch CLI and scripts (archive-base, build-patch, publish)
+tsnet-bridge/         # embedded Tailscale node
+docs/                 # architecture, build, bugs, hot-fix, feature evolution
+```
+
+Feature modules reach the agent through Hilt bridges and keep their original packages.
+The butler's text-to-speech engine is not a Hilt binding (it is a 92 MB synchronous load):
+always go through `ButlerSpeech`.
+
+---
+
+## Documentation
+
+| | |
+|---|---|
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layered design |
+| [MODULES.md](docs/MODULES.md) | Package reference |
+| [BUILD.md](docs/BUILD.md) | Toolchain, signing, release |
+| [BUGS.md](docs/BUGS.md) | Known issues and limits |
+| [TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md) | Hot-fix patches end to end |
+| [FEATURE-EVOLUTION.md](docs/FEATURE-EVOLUTION.md) | How the app proposes improvements |
+| [SUPER_APP_ROADMAP.md](docs/SUPER_APP_ROADMAP.md) | The merge plan |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
+| [PROGRESS.md](PROGRESS.md) | Verified and unverified work, newest first |
+
+---
+
+## Roadmap
+
+1. **On-device inference that stays pleasant** — OpenCL offload for Adreno is wired but off
+   by default and not yet built or run.
+2. **Retrieval that survives a restart** — a persistent vector index and a download for the
+   MiniLM embedder.
+3. **A deeper merge.** Jotter and Butler still feel like guests: notes the agent can truly
+   reason over, and alarms it can manage conversationally, are where this app earns its
+   shape.
+4. **Hot-fix on a device for Jeeves** — verify the patch path end to end, as on Hermes.
+
+Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and lands in
+both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
 
 ## Attribution
 
 Shares the `agent-core` engine with [Hermes](https://github.com/l3ad3r1/Hermes-Agent-Android),
 conceptually aligned with [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent)
-(no source taken). Butler alarm lineage: `l3ad3r1/Sassy-Butler-Alarm`; Jotter
-lineage: `l3ad3r1/Octo-Jotter`. Direction: **l3ad3r1**. Build/test assistance:
-**OpenAI Codex** and **Claude**.
+(no source taken). Hot-fix patching uses [Tencent Tinker](https://github.com/Tencent/tinker).
+Butler alarm lineage: `l3ad3r1/Sassy-Butler-Alarm`; Jotter lineage: `l3ad3r1/Octo-Jotter`.
+Direction: **l3ad3r1**. Build and test assistance: **OpenAI Codex** and **Claude**.
