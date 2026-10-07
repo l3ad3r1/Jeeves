@@ -290,7 +290,8 @@ check.
 **Verified on a device** (Galaxy S24 Ultra, the signed 1.1.5 release): a patch was offered,
 downloaded, prepared, applied on restart (a visible label changed) and removed again, and a
 removed patch was not offered again; a patch that crashed at start was rolled back by the crash
-guard after three crashes. See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
+guard after three crashes; and a string-resource patch (the Settings title) was applied and
+removed. See [docs/TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md).
 
 ---
 
@@ -364,7 +365,7 @@ always go through `ButlerSpeech`.
 3. **A deeper merge.** Jotter and Butler still feel like guests: notes the agent can truly
    reason over, and alarms it can manage conversationally, are where this app earns its
    shape.
-4. **More device coverage for hot-fix** — apply, remove and crash-guard rollback are verified on a Galaxy S24 Ultra release build; resource patches and other Android versions are not.
+4. **More device coverage for hot-fix** — apply, remove, crash-guard rollback and string-resource patches are verified on a Galaxy S24 Ultra release build; layout and drawable patches and other Android versions are not.
 
 Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and lands in
 both apps; see [CONTRIBUTING.md](CONTRIBUTING.md).
