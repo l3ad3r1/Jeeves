@@ -100,7 +100,7 @@ class MemoryRepositoryImpl @Inject constructor(
             if (vectorStore.count() == 0) {
                 return@withContext keywordFallback(query, limit)
             }
-            val queryVec = runCatching { embeddingService.embed(query) }
+            val queryVec = runCatching { embeddingService.embedQuery(query) }
                 .onFailure { Timber.tag("MemoryRepo").w(it, "query embed failed") }
                 .getOrNull()
                 ?: return@withContext keywordFallback(query, limit)

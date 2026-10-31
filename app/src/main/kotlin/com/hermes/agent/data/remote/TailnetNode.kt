@@ -47,6 +47,7 @@ class TailnetNode @Inject constructor(
 
     /** Start the node. Returns immediately; [status] then reports NeedsLogin or Running. */
     fun start(hostname: String = defaultHostname()) {
+        if (!SUPPORTED) return
         val stateDir = java.io.File(context.filesDir, "tailnet").absolutePath
         Tsbridge.start(stateDir, hostname, AndroidInterfaces)
         prefs.edit().putBoolean(KEY_AUTOSTART, true).apply()
@@ -54,7 +55,7 @@ class TailnetNode @Inject constructor(
 
     fun stop() {
         cached = null
-        Tsbridge.stop()
+        if (SUPPORTED) Tsbridge.stop()
         prefs.edit().putBoolean(KEY_AUTOSTART, false).apply()
     }
 
@@ -67,7 +68,22 @@ class TailnetNode @Inject constructor(
         if (prefs.getBoolean(KEY_AUTOSTART, false) && !status().running) start()
     }
 
+    /**
+     * For background work that needs the tailnet right after the process starts: brings the node
+     * up if the user left it on and waits until it is running, at most [timeoutMs]. True when it
+     * is running. A node the user switched off stays off.
+     */
+    suspend fun awaitRunning(timeoutMs: Long = 30_000): Boolean {
+        if (!SUPPORTED || !prefs.getBoolean(KEY_AUTOSTART, false)) return status().running
+        startIfEnabled()
+        return kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            while (!status().running) kotlinx.coroutines.delay(1_000)
+            true
+        } ?: false
+    }
+
     fun status(): TailnetStatus {
+        if (!SUPPORTED) return TailnetStatus(running = false, state = "Unsupported", error = UNSUPPORTED)
         val obj = runCatching { json.parseToJsonElement(Tsbridge.status()).jsonObject }.getOrElse {
             return TailnetStatus(running = false, state = "Stopped", error = it.message)
         }
@@ -82,7 +98,7 @@ class TailnetNode @Inject constructor(
         )
     }
 
-    fun logs(): String = Tsbridge.logs()
+    fun logs(): String = if (SUPPORTED) Tsbridge.logs() else UNSUPPORTED
 
     /**
      * Return [client] routed through the running node, or [client] itself when the node is
@@ -90,6 +106,7 @@ class TailnetNode @Inject constructor(
      * token is attached preemptively rather than waiting for a 407.
      */
     fun wrap(client: OkHttpClient): OkHttpClient {
+        if (!SUPPORTED) return client
         val address = runCatching { Tsbridge.proxyAddr() }.getOrElse {
             Timber.tag(TAG).w(it, "tailnet proxy unavailable")
             ""
@@ -132,7 +149,7 @@ class TailnetNode @Inject constructor(
     /** Adds this run's proxy credential to tailnet-bound requests only; see [wrap]. */
     val tailnetProxyAuth = Interceptor { chain ->
         val request = chain.request()
-        val token = if (isTailnetHost(request.url.host) && proxyAddress() != null) {
+        val token = if (SUPPORTED && isTailnetHost(request.url.host) && proxyAddress() != null) {
             runCatching { Tsbridge.proxyToken() }.getOrDefault("")
         } else {
             ""
@@ -144,6 +161,7 @@ class TailnetNode @Inject constructor(
     }
 
     private fun proxyAddress(): InetSocketAddress? {
+        if (!SUPPORTED) return null
         val address = runCatching { Tsbridge.proxyAddr() }.getOrDefault("")
         val port = address.substringAfterLast(':').toIntOrNull() ?: return null
         return InetSocketAddress.createUnresolved(address.substringBeforeLast(':'), port)
@@ -156,6 +174,17 @@ class TailnetNode @Inject constructor(
         private const val TAG = "TailnetNode"
         private const val KEY_AUTOSTART = "autostart"
         private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+        /**
+         * False when this arm64 app runs on an x86 device through ARM translation (an emulator's
+         * libndk_translation). The bridge's Go runtime crashes the whole process there as soon as
+         * it loads, before any Kotlin can catch it, so the node is never touched on such devices.
+         */
+        private val SUPPORTED: Boolean by lazy {
+            // Null off-device (JVM unit tests), where no node can run either.
+            android.os.Build.SUPPORTED_ABIS?.firstOrNull()?.startsWith("arm") == true
+        }
+        private const val UNSUPPORTED = "The built-in tailnet node needs an ARM device; it is off here."
 
         /** A MagicDNS name or an address in Tailscale's 100.64.0.0/10 range. No DNS lookup. */
         fun isTailnetHost(host: String?): Boolean {

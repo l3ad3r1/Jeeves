@@ -43,7 +43,7 @@ internal object AgentToolAccess {
                 "todo", "voice", "clarify", "delegate", "media_generation", "documents", "kanban",
                 "bookmarks", "mood", "home_assistant", "vision", "files", "mcp", "tool_search",
                 "skills_hub", "usage_insights", "camera", "notifications_read", "notifications_post",
-                "standing_orders", "presence", "desktop_bots",
+                "standing_orders", "presence", "desktop_bots", "appearance",
             ),
             // Belt and braces: excludedCapabilities is checked before anything
             // else, so app automation stays out of a conversational turn even if

@@ -104,6 +104,11 @@ fun EvolutionScreen(
 
             SettingsCard(
                 weekly = settings.weeklyAnalysis,
+                autonomous = settings.autonomous,
+                exportEvalCases = settings.exportEvalCases,
+                lastEvalExport = settings.lastEvalExportAt.takeIf { it > 0 }?.let { at ->
+                    "${formatDate(at)} — ${settings.lastEvalExportResult}"
+                },
                 builder = settings.builderProfile,
                 reviewer = settings.reviewerProfile,
                 profiles = profiles,
@@ -113,6 +118,9 @@ fun EvolutionScreen(
                 },
                 busy = ui.busy != null,
                 onWeekly = viewModel::setWeekly,
+                onAutonomous = viewModel::setAutonomous,
+                onExportEvalCases = viewModel::setExportEvalCases,
+                onExportNow = viewModel::exportEvalCasesNow,
                 onBuilder = viewModel::setBuilder,
                 onReviewer = viewModel::setReviewer,
                 onAnalyze = viewModel::analyzeNow,
@@ -188,6 +196,9 @@ private fun StatusBanner(ui: EvolutionViewModel.UiState, onDismiss: () -> Unit) 
 @Composable
 private fun SettingsCard(
     weekly: Boolean,
+    autonomous: Boolean,
+    exportEvalCases: Boolean,
+    lastEvalExport: String?,
     builder: String,
     reviewer: String,
     profiles: List<String>,
@@ -195,6 +206,9 @@ private fun SettingsCard(
     lastAnalysis: String?,
     busy: Boolean,
     onWeekly: (Boolean) -> Unit,
+    onAutonomous: (Boolean) -> Unit,
+    onExportEvalCases: (Boolean) -> Unit,
+    onExportNow: () -> Unit,
     onBuilder: (String) -> Unit,
     onReviewer: (String) -> Unit,
     onAnalyze: () -> Unit,
@@ -206,17 +220,49 @@ private fun SettingsCard(
                     Text("Weekly analysis", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "While charging and idle. Sends anonymised usage evidence to your cloud model; " +
-                            "proposes only — nothing changes without your approval.",
+                            "proposes improvements; they wait for your approval unless autonomous mode is on.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(checked = weekly, onCheckedChange = onWeekly)
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Autonomous mode", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Approves its own proposals (up to 3 a week), has the bots build them and installs " +
+                            "modules that pass every check. Every change can be rolled back below, and " +
+                            "turning this off stops it at once.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = autonomous, onCheckedChange = onAutonomous)
+            }
             lastAnalysis?.let {
                 Text("Last analysis: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Button(onClick = onAnalyze, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Analyze now") }
+
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Send test cases to my PC", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Daily, while charging on Wi-Fi. Moments where Jeeves fell short, with personal data " +
+                            "removed, go to the evolution lab on your PC through your Hermes relay, so improvements " +
+                            "can be measured. Only a relay on your own tailnet is used.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = exportEvalCases, onCheckedChange = onExportEvalCases)
+            }
+            lastEvalExport?.let {
+                Text("Last export: $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(onClick = onExportNow, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Send test cases now") }
 
             HorizontalDivider()
             Text("Bots", style = MaterialTheme.typography.titleMedium)

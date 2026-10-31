@@ -199,6 +199,71 @@ class ChatViewModelTest {
         )
     }
 
+    private fun rateLimitedSetup(): Triple<ChatViewModel, ChatRepository, MutableSharedFlow<OrchestratorEvent>> {
+        val eventFlow = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) } returns eventFlow
+        return Triple(buildViewModel("conv-1", chatRepo), chatRepo, eventFlow)
+    }
+
+    @Test
+    fun `a rate limit with a reset time shows the retry card instead of a toast`() = runTest {
+        val (vm, _, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+
+        val at = System.currentTimeMillis() + 60_000
+        events.emit(OrchestratorEvent.Failed("Groq is rate-limited until 3:05 PM (in about 1 min).", at))
+        advanceUntilIdle()
+
+        val card = vm.uiState.value.rateLimitRetry
+        assertNotNull("expected the retry card", card)
+        assertEquals(at, card!!.retryAtMillis)
+        assertNull("no toast as well as the card", vm.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `retry at the reset time sends the same message again`() = runTest {
+        val (vm, chatRepo, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+        events.emit(OrchestratorEvent.Failed("rate-limited", System.currentTimeMillis() + 60_000))
+        advanceUntilIdle()
+
+        vm.scheduleRetry()
+        // runCurrent, not advanceUntilIdle: that would skip straight through the wait.
+        testScheduler.runCurrent()
+        assertTrue("card shows the retry is queued", vm.uiState.value.rateLimitRetry?.scheduled == true)
+        io.mockk.verify(exactly = 1) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+
+        testScheduler.advanceTimeBy(62_000)
+        testScheduler.runCurrent()
+        io.mockk.verify(exactly = 2) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+        assertNull("card cleared once the retry went out", vm.uiState.value.rateLimitRetry)
+    }
+
+    @Test
+    fun `cancelling a queued retry stops it`() = runTest {
+        val (vm, chatRepo, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+        events.emit(OrchestratorEvent.Failed("rate-limited", System.currentTimeMillis() + 60_000))
+        advanceUntilIdle()
+
+        vm.scheduleRetry()
+        // runCurrent, not advanceUntilIdle: that would skip straight through the wait.
+        testScheduler.runCurrent()
+        vm.cancelScheduledRetry()
+        testScheduler.advanceTimeBy(120_000)
+        testScheduler.runCurrent()
+
+        io.mockk.verify(exactly = 1) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+        assertTrue(vm.uiState.value.rateLimitRetry?.scheduled == false)
+    }
+
     @Test
     fun `empty message is ignored`() = runTest {
         val chatRepo = mockk<ChatRepository>(relaxed = true)

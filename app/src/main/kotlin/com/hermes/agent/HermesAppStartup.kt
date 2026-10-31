@@ -8,6 +8,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.hermes.agent.work.EmbeddingModelDownloadWorker
 import com.hermes.agent.work.MemoryConsolidationWorker
 import com.hermes.agent.work.OtaUpdateWorker
 import com.hermes.agent.work.SkillImprovementWorker
@@ -248,6 +249,7 @@ class HermesAppStartup private constructor(private val app: Application) {
         memoryPressureMonitor.start()
         warmUpSettingsAndNotifyFeatures()
         scheduleMemoryConsolidation()
+        EmbeddingModelDownloadWorker.schedule(app)
         scheduleSkillImprovement()
         scheduleOtaUpdateCheck()
         scheduleFeatureEvolution()
@@ -257,7 +259,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     private fun scheduleFeatureEvolution() {
         applicationScope.launch {
             runCatching {
-                featureEvolutionSchedulerProvider.get().applyWeekly(evolutionSettingsProvider.get().current().weeklyAnalysis)
+                val s = evolutionSettingsProvider.get().current()
+                featureEvolutionSchedulerProvider.get().applyWeekly(s.weeklyAnalysis)
+                featureEvolutionSchedulerProvider.get().applyEvalExport(s.exportEvalCases)
             }.onFailure { Timber.tag("FeatureEvolution").w(it, "could not schedule the weekly analysis") }
         }
     }

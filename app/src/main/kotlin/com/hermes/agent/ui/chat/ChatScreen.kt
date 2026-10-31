@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
@@ -188,6 +189,23 @@ fun ChatScreen(
                             .navigationBarsPadding()
                             .imePadding(),
                     ) {
+                        val subagents by viewModel.subagents.collectAsState()
+                        if (subagents.isNotEmpty()) {
+                            SubagentsCard(
+                                runs = subagents,
+                                onSteer = { id, note -> viewModel.steerSubagent(id, note) },
+                                onStop = { id -> viewModel.stopSubagent(id) },
+                            )
+                        }
+                        uiState.rateLimitRetry?.let { retry ->
+                            RateLimitRetryCard(
+                                retry = retry,
+                                onRetryNow = viewModel::retryNow,
+                                onRetryLater = viewModel::scheduleRetry,
+                                onCancelScheduled = viewModel::cancelScheduledRetry,
+                                onDismiss = viewModel::dismissRateLimitRetry,
+                            )
+                        }
                         uiState.pendingClarification?.let { req ->
                             ClarificationCard(
                                 request = req,
@@ -464,6 +482,154 @@ private fun PlanDrawer(
  * route through [ChatViewModel.answerClarification], not the normal input bar,
  * so we don't start a second turn while one is mid-flight.
  */
+/**
+ * Subagents `delegate` is running, shown live above the composer (upstream hermes-agent: "see and
+ * steer your subagents live"): each one's task, elapsed time and latest activity, a box to steer
+ * it and a button to stop it. Stopping one hands its partial work back to the parent turn.
+ */
+@Composable
+private fun SubagentsCard(
+    runs: List<com.hermes.agent.data.tools.SubagentMonitor.Run>,
+    onSteer: (String, String) -> Unit,
+    onStop: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(runs.isNotEmpty()) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    androidx.compose.material3.Surface(
+        color = scheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                text = if (runs.size == 1) "1 subagent working" else "${runs.size} subagents working",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GeistMono,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            runs.forEach { run ->
+                var note by remember(run.id) { mutableStateOf("") }
+                val seconds = ((now - run.startedAtMillis) / 1_000).coerceAtLeast(0)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = run.goal,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "%d:%02d".format(seconds / 60, seconds % 60),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GeistMono,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                run.lines.takeLast(3).forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = GeistMono,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Steer this subagent…") },
+                        singleLine = true,
+                        enabled = !run.stopping,
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            onSteer(run.id, note)
+                            note = ""
+                        },
+                        enabled = note.isNotBlank() && !run.stopping,
+                    ) { Text("Steer") }
+                    androidx.compose.material3.TextButton(
+                        onClick = { onStop(run.id) },
+                        enabled = !run.stopping,
+                    ) { Text(if (run.stopping) "Stopping…" else "Stop") }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shown above the input bar when the last turn failed on a rate limit that said when it lifts
+ * (upstream hermes-agent's actionable error cards). Offers to send the turn again now, or at the
+ * reset time while this chat stays open.
+ */
+@Composable
+private fun RateLimitRetryCard(
+    retry: RateLimitRetry,
+    onRetryNow: () -> Unit,
+    onRetryLater: () -> Unit,
+    onCancelScheduled: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val clock = remember(retry.retryAtMillis) {
+        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .format(java.time.Instant.ofEpochMilli(retry.retryAtMillis).atZone(java.time.ZoneId.systemDefault()))
+    }
+    androidx.compose.material3.Surface(
+        color = scheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                text = if (retry.scheduled) "Retrying at $clock" else "Rate limit reached",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GeistMono,
+                color = scheme.onSecondaryContainer.copy(alpha = 0.7f),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = retry.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSecondaryContainer,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (retry.scheduled) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onCancelScheduled,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Cancel retry") }
+                } else {
+                    androidx.compose.material3.Button(
+                        onClick = onRetryLater,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Retry at $clock") }
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onRetryNow,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Retry now") }
+                }
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ClarificationCard(
     request: ClarificationRequest,

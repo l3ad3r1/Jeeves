@@ -46,6 +46,8 @@ data class ChatUiState(
      *  user. The UI renders the question (+ optional choices) above the input
      *  bar; answering resumes the suspended tool. */
     val pendingClarification: ClarificationRequest? = null,
+    /** A rate limit stopped the last turn and said when it lifts; offered as a retry card. */
+    val rateLimitRetry: RateLimitRetry? = null,
     /** The agent's current `todo` plan, shown to the user as a live checklist.
      *  Empty when the agent hasn't created one. */
     val todos: List<TodoItem> = emptyList(),
@@ -125,3 +127,10 @@ sealed class ChatListItem {
         val toolCalls: List<ToolCallSummary>,
     ) : ChatListItem()
 }
+
+/** The last turn hit a rate limit that lifts at [retryAtMillis]; [scheduled] once a retry is queued for then. */
+data class RateLimitRetry(
+    val message: String,
+    val retryAtMillis: Long,
+    val scheduled: Boolean = false,
+)

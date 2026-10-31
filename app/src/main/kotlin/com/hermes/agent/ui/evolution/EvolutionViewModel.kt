@@ -127,6 +127,22 @@ class EvolutionViewModel @Inject constructor(
         scheduler.applyWeekly(enabled)
     }
 
+    fun setExportEvalCases(enabled: Boolean) {
+        settings.setExportEvalCases(enabled)
+        scheduler.applyEvalExport(enabled)
+    }
+
+    /** Runs as background work, so switching apps does not kill it; "Last export" updates when done. */
+    fun exportEvalCasesNow() = work(null) {
+        scheduler.exportEvalCasesNow()
+        "Sending in the background. \"Last export\" below updates when it finishes."
+    }
+
+    fun setAutonomous(enabled: Boolean) {
+        settings.setAutonomous(enabled)
+        if (enabled) scheduler.applyWeekly(true)
+    }
+
     fun setBuilder(profile: String) = settings.setBuilderProfile(profile)
     fun setReviewer(profile: String) = settings.setReviewerProfile(profile)
 

@@ -591,6 +591,22 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
         LOGv("token: `%s`\t -> `%d`", common_token_to_piece(slot.context, id).c_str(), id);
     }
 
+    // Gemma-family models are trained with <bos> first and degrade badly without it: a 270M
+    // tool caller answered "I cannot control the flashlight" instead of calling the tool, with
+    // the same prompt that produced the right call once <bos> was present. The tokenize above
+    // runs with add_special=false so a template's own markers are not doubled, which also means
+    // a template that leaves BOS to the tokenizer (Gemma's) never gets one. Add it when the vocab
+    // wants it and the text does not already start with it, so Llama (whose template spells
+    // <|begin_of_text|> out) and Qwen (no BOS) are unchanged.
+    {
+        const llama_vocab *vocab = llama_model_get_vocab(slot.model);
+        const llama_token bos = llama_vocab_bos(vocab);
+        if (llama_vocab_get_add_bos(vocab) && bos != LLAMA_TOKEN_NULL &&
+            (system_tokens.empty() || system_tokens.front() != bos)) {
+            system_tokens.insert(system_tokens.begin(), bos);
+        }
+    }
+
     // Handle context overflow
     const int max_batch_size = LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM;
     if ((int) system_tokens.size() > max_batch_size) {

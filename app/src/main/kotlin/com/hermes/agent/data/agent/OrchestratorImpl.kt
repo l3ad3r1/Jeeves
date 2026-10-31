@@ -1,5 +1,6 @@
 package com.hermes.agent.data.agent
 
+import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.RoutingDecision
@@ -504,7 +505,7 @@ class OrchestratorImpl @Inject constructor(
                 val message = error.message ?: "The plan step failed unexpectedly."
                 executionPlanRepository.markStepFinished(step.id, StepStatus.FAILED, message)
                 send(OrchestratorEvent.StepFinished(step.id, success = false))
-                send(OrchestratorEvent.Failed(withCompletedWork(message, completedWork)))
+                send(OrchestratorEvent.Failed(withCompletedWork(message, completedWork), error.rateLimitRetryAtMillis()))
                 return@channelFlow
             }
 

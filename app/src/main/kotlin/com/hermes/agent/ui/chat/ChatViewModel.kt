@@ -1,5 +1,6 @@
 package com.hermes.agent.ui.chat
 
+import kotlinx.coroutines.delay
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -56,7 +57,18 @@ class ChatViewModel @Inject constructor(
     private val executionPlanRepository: ExecutionPlanRepository,
     private val ultraSkillInterceptor: com.hermes.agent.domain.agent.UltraSkillInterceptor,
     private val sessionRepository: com.hermes.agent.data.repository.SessionRepository,
+    private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
+        com.hermes.agent.data.tools.SubagentMonitor(),
 ) : ViewModel() {
+
+    /** Subagents `delegate` is running for this turn, for the live card above the composer. */
+    val subagents: kotlinx.coroutines.flow.StateFlow<List<com.hermes.agent.data.tools.SubagentMonitor.Run>> =
+        subagentMonitor.runs
+
+    fun steerSubagent(id: String, note: String): Boolean = subagentMonitor.steer(id, note)
+
+    /** Stop one subagent; the parent turn carries on with what it had found so far. */
+    fun stopSubagent(id: String): Boolean = subagentMonitor.stop(id)
 
     val conversationId: String = checkNotNull(savedStateHandle["conversationId"])
 
@@ -209,6 +221,7 @@ class ChatViewModel @Inject constructor(
                 activeModel = ephemeral.activeModel,
                 isOnDevice = ephemeral.streamingIsOnDevice,
                 pendingClarification = ephemeral.pendingClarification,
+                rateLimitRetry = ephemeral.rateLimitRetry,
             )
         }.combine(_voiceChatActive) { state, active ->
             state.copy(voiceChatActive = active)
@@ -326,6 +339,9 @@ class ChatViewModel @Inject constructor(
     ) {
         val trimmed = content.trim()
         if ((trimmed.isEmpty() && attachmentUri.isNullOrBlank()) || _ephemeral.value.isSending) return
+        lastSent = Triple(trimmed, attachmentUri, attachmentMimeType)
+        retryJob?.cancel()
+        retryJob = null
 
         sendJob?.cancel()
         _ephemeral.value = ChatEphemeralState(
@@ -512,8 +528,11 @@ class ChatViewModel @Inject constructor(
             }
             is OrchestratorEvent.Failed -> {
                 Timber.tag("ChatVM").w("orchestration failed: %s", event.message)
+                val retryAt = event.retryAtMillis?.takeIf { lastSent != null }
                 _ephemeral.value = ChatEphemeralState(
-                    errorMessage = event.message,
+                    // A rate limit with a known reset gets the retry card instead of a toast.
+                    errorMessage = if (retryAt == null) event.message else null,
+                    rateLimitRetry = retryAt?.let { RateLimitRetry(event.message, it) },
                 )
                 // Hand the turn back rather than leaving voice chat dead after a
                 // failed reply.
@@ -531,9 +550,56 @@ class ChatViewModel @Inject constructor(
         (chatRepository as? RemoteChatRepository)?.stopActiveRun()
         sendJob?.cancel()
         sendJob = null
+        retryJob?.cancel()
+        retryJob = null
         _ephemeral.value = ChatEphemeralState()
         // Stop ends the reply, not hands-free mode: listen for the next turn.
         if (_voiceChatActive.value) listenForNextTurn()
+    }
+
+    /** What the last [sendMessage] sent, so a rate-limited turn can be sent again. */
+    private var lastSent: Triple<String, String?, String?>? = null
+    private var retryJob: Job? = null
+
+    /** Send the rate-limited turn again now. */
+    fun retryNow() {
+        val (text, uri, mime) = lastSent ?: return
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value = ChatEphemeralState()
+        sendMessage(text, uri, mime)
+    }
+
+    /**
+     * Send the rate-limited turn again when the limit lifts. Runs while this chat is open; leaving
+     * the chat or pressing Stop drops it (upstream: "usage-limit cards ... can schedule a retry").
+     */
+    fun scheduleRetry() {
+        val card = _ephemeral.value.rateLimitRetry ?: return
+        val (text, uri, mime) = lastSent ?: return
+        _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = card.copy(scheduled = true))
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            // A second past the stated reset, so the first request is not refused again.
+            delay((card.retryAtMillis - System.currentTimeMillis()).coerceAtLeast(0) + 1_000)
+            retryJob = null
+            _ephemeral.value = ChatEphemeralState()
+            sendMessage(text, uri, mime)
+        }
+    }
+
+    fun cancelScheduledRetry() {
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value.rateLimitRetry?.let { card ->
+            _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = card.copy(scheduled = false))
+        }
+    }
+
+    fun dismissRateLimitRetry() {
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = null)
     }
 
     /** Answer the agent's pending `clarify` question, resuming the tool. */
@@ -778,4 +844,5 @@ private data class ChatEphemeralState(
     val toolCalls: List<ToolCallSummary> = emptyList(),
     val activeModel: String = "",
     val pendingClarification: ClarificationRequest? = null,
+    val rateLimitRetry: RateLimitRetry? = null,
 )

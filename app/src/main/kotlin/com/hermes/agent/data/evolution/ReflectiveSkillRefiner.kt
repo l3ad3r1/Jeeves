@@ -66,6 +66,14 @@ class ReflectiveSkillRefiner @Inject constructor(
         val skill = skillRepository.getByName(skillName)
             ?: return@withContext Outcome.Failed("Skill '$skillName' not found.")
 
+        // The model's rewrite replaces the whole body, so it has to be shown the whole skill.
+        // (It was cut at 4,000 characters; the rest of a longer skill was silently dropped.)
+        if (skill.content.length > MAX_REFINE_CHARS) {
+            return@withContext Outcome.NoChange(
+                "This skill is too long (${skill.content.length} characters) to refine without cutting part of it.",
+            )
+        }
+
         val traces = traceCollector.collectFor(skillName, skill.content)
         if (traces.isEmpty()) {
             return@withContext Outcome.NoChange(
@@ -219,7 +227,7 @@ class ReflectiveSkillRefiner @Inject constructor(
         appendLine(description)
         appendLine()
         appendLine("CURRENT SKILL:")
-        appendLine(skillContent.take(4000))
+        appendLine(skillContent)
         appendLine()
         appendLine("REAL USAGE TRACES (how this skill was actually used on-device):")
         traces.forEachIndexed { i, t ->
@@ -230,6 +238,9 @@ class ReflectiveSkillRefiner @Inject constructor(
     }
 
     companion object {
+        /** Longest skill shown to the refiner in full; the cloud models it routes to take far more. */
+        private const val MAX_REFINE_CHARS = 24_000
+
         private val SYSTEM = """
             You are a skill editor for the Jeeves AI agent. You are given a SKILL.md
             document, its one-line description, and real traces of how it was used on

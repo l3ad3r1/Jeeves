@@ -1,5 +1,7 @@
 package com.hermes.agent.data.repository
 
+import com.hermes.agent.data.llm.ContextWindowPlanner
+import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.domain.llm.LlmStreamChunk
@@ -220,8 +222,12 @@ class ChatRepositoryImpl @Inject constructor(
             conversationId,
             limit = COMPRESSION_SCAN_MESSAGES,
         )
-        val recent = scanned.takeLast(CONTEXT_WINDOW_MESSAGES)
-        val older = scanned.dropLast(CONTEXT_WINDOW_MESSAGES)
+        // By size, not count: twenty pasted documents are not twenty one-liners.
+        val (older, recent) = ContextWindowPlanner.split(
+            scanned,
+            tokensOf = { ContextWindowPlanner.estimateTokens(it.tokens, it.content) },
+            maxMessages = CONTEXT_WINDOW_MESSAGES,
+        )
         val brief = compressor.brief(
             conversationId,
             older.map { LlmMessage(role = it.role.wireName, content = it.content) },
@@ -303,7 +309,7 @@ class ChatRepositoryImpl @Inject constructor(
     }
         .catch { t ->
             Timber.tag("ChatRepo").w(t, "sendMessageOrchestrated failed")
-            emit(OrchestratorEvent.Failed(t.message ?: "unknown error"))
+            emit(OrchestratorEvent.Failed(t.message ?: "unknown error", t.rateLimitRetryAtMillis()))
         }
         .flowOn(dispatchers.io)
     override fun summarizeConversation(conversationId: String) {

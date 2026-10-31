@@ -56,6 +56,7 @@ object JeevesSettings {
     const val FONT_IBM_PLEX = "ibm_plex"
     const val FONT_OUTFIT = "outfit"
     const val KEY_COLOR_PRESET = "color_preset"
+    const val KEY_FAVORITE_MODELS = "favorite_models"
     val FONT_FAMILIES: Set<String> = setOf(FONT_GEIST, FONT_SYSTEM, FONT_SERIF, FONT_MONO, FONT_RUBIK, FONT_IBM_PLEX, FONT_OUTFIT)
     const val DEFAULT_FONT_SCALE_PERCENT = 100
     const val MIN_FONT_SCALE_PERCENT = 85
@@ -161,6 +162,13 @@ object JeevesSettings {
 
     fun setColorPreset(context: Context, key: String) =
         prefs(context).edit().putString(KEY_COLOR_PRESET, key).apply()
+
+    /** Models starred in a provider's model picker, as "providerId|model". */
+    fun favoriteModels(context: Context): Set<String> =
+        prefs(context).getStringSet(KEY_FAVORITE_MODELS, emptySet()).orEmpty().toSet()
+
+    fun setFavoriteModels(context: Context, models: Set<String>) =
+        prefs(context).edit().putStringSet(KEY_FAVORITE_MODELS, models).apply()
 
     fun colorPresetFlow(context: Context): Flow<String> = prefFlow(context) { p ->
         p.getString(KEY_COLOR_PRESET, "") ?: ""

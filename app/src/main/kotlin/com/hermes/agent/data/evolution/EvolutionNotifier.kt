@@ -109,7 +109,7 @@ class EvolutionNotifier @Inject constructor(
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setContentTitle(title)
-            .setContentText("Refined from how you actually used them. Tap to review.")
+            .setContentText("Refined from how you actually used them. Tap to review; Refine skills → History restores any earlier version.")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
                     "Jeeves refined ${skillNames.joinToString(", ")} based on your recent " +

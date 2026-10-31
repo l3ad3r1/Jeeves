@@ -1,5 +1,7 @@
 package com.hermes.agent.ui.settings
 
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -422,6 +424,8 @@ private fun ProviderCredentialCard(
             )
 
             ProviderModelDropdown(
+                providerId = profile.id,
+                baseUrl = profile.baseUrl,
                 selectedModel = profile.model,
                 state = modelState,
                 onSelect = onModelChange,
@@ -541,6 +545,8 @@ private fun ModelProbeSection(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderModelDropdown(
+    providerId: String,
+    baseUrl: String,
     selectedModel: String,
     state: ModelDiscoveryUiState,
     onSelect: (String) -> Unit,
@@ -548,6 +554,12 @@ private fun ProviderModelDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val models = (state as? ModelDiscoveryUiState.Ready)?.models.orEmpty()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var favorites by remember { mutableStateOf(com.jeeves.core.settings.JeevesSettings.favoriteModels(context)) }
+    // Starred models first, otherwise in the order the provider ranked them.
+    val ordered = remember(models, favorites) { models.sortedByDescending { "$providerId|$it" in favorites } }
+    // How much of this provider's rate limit is left, when it reports one (upstream: "17% left · resets 3:00 PM").
+    val quota = remember(baseUrl, state) { com.hermes.agent.data.llm.ProviderQuota.forBaseUrl(baseUrl) }
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (models.isNotEmpty()) expanded = it },
@@ -564,7 +576,8 @@ private fun ProviderModelDropdown(
                         ModelDiscoveryUiState.Loading -> "Loading available models…"
                         ModelDiscoveryUiState.Empty -> "No chat models were returned by this provider."
                         is ModelDiscoveryUiState.Error -> state.message
-                        is ModelDiscoveryUiState.Ready -> "${state.models.size} available · best choice preselected"
+                        is ModelDiscoveryUiState.Ready -> "${state.models.size} available · best choice preselected" +
+                            (quota?.let { " · " + it.label() } ?: "")
                     },
                 )
             },
@@ -581,9 +594,26 @@ private fun ProviderModelDropdown(
                 .menuAnchor(),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            models.forEach { model ->
+            ordered.forEach { model ->
+                val key = "$providerId|$model"
+                val starred = key in favorites
                 DropdownMenuItem(
                     text = { Text(model) },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = {
+                            favorites = if (starred) favorites - key else favorites + key
+                            com.jeeves.core.settings.JeevesSettings.setFavoriteModels(context, favorites)
+                        }) {
+                            androidx.compose.material3.Icon(
+                                imageVector = if (starred) {
+                                    androidx.compose.material.icons.Icons.Filled.Star
+                                } else {
+                                    androidx.compose.material.icons.Icons.Outlined.StarBorder
+                                },
+                                contentDescription = if (starred) "Unstar $model" else "Star $model",
+                            )
+                        }
+                    },
                     onClick = {
                         onSelect(model)
                         expanded = false

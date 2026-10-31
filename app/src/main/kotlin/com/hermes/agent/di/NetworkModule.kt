@@ -63,6 +63,8 @@ object NetworkModule {
             // so a cloud provider can point at a PC on the tailnet. Other hosts are unaffected.
             .proxySelector(tailnet.tailnetProxySelector)
             .addInterceptor(tailnet.tailnetProxyAuth)
+            // Remembers each provider's rate-limit headers for the model picker's quota chip.
+            .addNetworkInterceptor(com.hermes.agent.data.llm.ProviderQuotaInterceptor())
             .certificatePinner(pinningConfig.pinner)
             .connectTimeout(15, TimeUnit.SECONDS)
             // Reasoning models (o1/o3, DeepSeek R1, Nemotron reasoning, Claude

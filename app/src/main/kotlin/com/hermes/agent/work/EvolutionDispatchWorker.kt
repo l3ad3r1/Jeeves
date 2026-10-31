@@ -38,6 +38,7 @@ class EvolutionDispatchWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val dispatcher: EvolutionDispatcher,
     private val settings: EvolutionSettings,
+    private val autopilot: com.hermes.agent.data.evolution.EvolutionAutopilot,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -47,6 +48,7 @@ class EvolutionDispatchWorker @AssistedInject constructor(
         try {
             val outcome = dispatcher.dispatch(id, s.builderProfile, s.reviewerProfile)
             Timber.tag(TAG).i("proposal %s: %s", id, outcome::class.simpleName)
+            autopilot.afterBuild(id)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

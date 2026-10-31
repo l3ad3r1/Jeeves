@@ -14,7 +14,8 @@ import timber.log.Timber
 /**
  * Weekly usage analysis (charging + idle + network, scheduled by
  * [com.hermes.agent.data.evolution.FeatureEvolutionScheduler] when the user
- * turned it on). Only proposes: every proposal waits for approval.
+ * turned it on). Proposes; each proposal waits for approval unless autonomous mode is on,
+ * in which case the autopilot approves it (within its weekly cap) and starts the build.
  *
  * Fail-soft like the other self-improvement workers: always [Result.success],
  * so a missing cloud key or a bad model reply never becomes a retry storm.
@@ -25,6 +26,7 @@ class FeatureEvolutionWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val analyzer: FeatureEvolutionAnalyzer,
     private val settings: EvolutionSettings,
+    private val autopilot: com.hermes.agent.data.evolution.EvolutionAutopilot,
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
@@ -33,6 +35,7 @@ class FeatureEvolutionWorker @AssistedInject constructor(
             val outcome = analyzer.analyze(notify = true)
             settings.recordAnalysis(System.currentTimeMillis(), describe(outcome))
             Timber.tag(TAG).i("weekly analysis: %s", describe(outcome))
+            if (outcome is FeatureEvolutionAnalyzer.Outcome.Created) autopilot.afterAnalysis(outcome.proposals)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {

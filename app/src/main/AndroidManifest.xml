@@ -281,6 +281,15 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- ONNX Runtime 1.31 adds its own telemetry provider, which loads the 33 MB native library
+             on the main thread at every process start, before any of this app's code. Jeeves only
+             needs ONNX for the embedder and the Butler voice, which load it lazily. Under ARM
+             translation (an x86_64 emulator) that eager load segfaults and Jeeves never starts. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
         <!-- WorkManager is initialized by HermesAppStartup with the HiltWorkerFactory -->
         <provider
             android:name="androidx.startup.InitializationProvider"
