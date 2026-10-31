@@ -101,6 +101,36 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch { _branchPoints.value = branchStore.load(conversationId) }
     }
 
+    private val followUps = FollowUpQueue()
+
+    /** Messages sent while a reply was streaming, in the order they will go out. */
+    val queuedMessages: StateFlow<List<QueuedMessage>> = followUps.items
+
+    /** True after Stop or a failed turn: the queue waits for [sendQueuedNow]. */
+    val queuePaused: StateFlow<Boolean> = followUps.paused
+
+    init {
+        // Send the next queued message each time a turn ends (sending -> not sending).
+        viewModelScope.launch {
+            var wasSending = false
+            _ephemeral.collect { state ->
+                if (wasSending && !state.isSending) {
+                    val failed = state.errorMessage != null || state.rateLimitRetry != null
+                    followUps.onTurnEnded(failed)?.let { sendMessage(it.text) }
+                }
+                wasSending = state.isSending
+            }
+        }
+    }
+
+    fun removeQueued(id: String) = followUps.remove(id)
+
+    /** Resume a paused queue: send the oldest message now, the rest after each reply. */
+    fun sendQueuedNow() {
+        followUps.resume()
+        if (!_ephemeral.value.isSending) followUps.takeNext()?.let { sendMessage(it.text) }
+    }
+
     /**
      * Editing or re-running a turn removes it and everything after it. Before that happens, keep
      * what is about to go as a branch, so the earlier version of the conversation can be brought back.
@@ -338,7 +368,13 @@ class ChatViewModel @Inject constructor(
         attachmentMimeType: String? = null,
     ) {
         val trimmed = content.trim()
-        if ((trimmed.isEmpty() && attachmentUri.isNullOrBlank()) || _ephemeral.value.isSending) return
+        if (trimmed.isEmpty() && attachmentUri.isNullOrBlank()) return
+        if (_ephemeral.value.isSending) {
+            // A follow-up typed during a reply waits its turn instead of vanishing. Attachments
+            // are not queued; the input bar keeps that draft instead of submitting it.
+            if (attachmentUri.isNullOrBlank()) followUps.add(trimmed)
+            return
+        }
         lastSent = Triple(trimmed, attachmentUri, attachmentMimeType)
         retryJob?.cancel()
         retryJob = null
@@ -544,6 +580,8 @@ class ChatViewModel @Inject constructor(
     }
 
     fun cancel() {
+        // Stop ends this reply; queued follow-ups wait until the user resumes them.
+        followUps.pause()
         clarificationBus.cancel()
         // Remote (thin-client) mode: cancelling the local stream alone would
         // leave the run executing (and spending) on the PC - stop it there too.

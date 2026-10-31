@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardReturn
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -107,6 +108,12 @@ fun ChatInputBar(
     placeholder: String? = null,
     /** Shares this conversation; /export is offered only where this is set. */
     onExportConversation: (() -> Unit)? = null,
+    /**
+     * True where the receiver queues a message sent mid-reply (the Jeeves chat). Elsewhere a
+     * send during a reply is not submitted at all, so the draft stays in the field rather than
+     * being cleared and dropped.
+     */
+    queueWhileSending: Boolean = false,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var text by remember(prefillText) { mutableStateOf(prefillText) }
@@ -125,6 +132,8 @@ fun ChatInputBar(
 
     fun submit() {
         val message = text.trim()
+        // Mid-reply only plain text can be queued; anything else keeps its draft.
+        if (isSending && (!queueWhileSending || attachedImageUri != null)) return
         if (message.isNotEmpty() || attachedImageUri != null) {
             val uriStr = attachedImageUri?.toString()
             val mime = attachedImageUri?.let { context.contentResolver.getType(it) }
@@ -407,6 +416,26 @@ fun ChatInputBar(
                 // now; with nothing to send this does nothing.
                 val hasText = text.isNotBlank()
                 val canSend = hasText || attachedImageUri != null
+                // Mid-reply with something typed: a queue button joins Stop, so the follow-up
+                // waits for this reply instead of replacing it.
+                if (isSending && queueWhileSending && hasText && attachedImageUri == null) {
+                    Surface(
+                        onClick = ::submit,
+                        modifier = Modifier.size(40.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.AddToQueue,
+                                contentDescription = "Queue after this reply",
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.size(6.dp))
+                }
                 val actionColor = when {
                     isSending -> Color(0xFFE5484D) // red stop while Jeeves is replying
                     canSend -> MaterialTheme.colorScheme.primary

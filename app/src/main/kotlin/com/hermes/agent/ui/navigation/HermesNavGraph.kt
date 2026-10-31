@@ -232,6 +232,14 @@ fun HermesNavGraph(
                     onOpenConversation = { id ->
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
+                    onOpenProfile = openProfile,
+                    onOpenActivity = {
+                        navController.navigate(TopLevelDestination.ACTIVITY.route) {
+                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable(TopLevelDestination.HOME.route) {

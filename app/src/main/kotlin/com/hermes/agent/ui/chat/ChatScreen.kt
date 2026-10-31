@@ -60,6 +60,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -97,6 +101,10 @@ fun ChatScreen(
     onNewChat: () -> Unit,
     /** Open another conversation, e.g. the one produced by a fork. */
     onOpenConversation: (String) -> Unit = {},
+    /** Set on the Talk tab: adds the profile (Settings) button to the bar. */
+    onOpenProfile: (() -> Unit)? = null,
+    /** Set on the Talk tab: Jeeves' face in the bar shows its state and opens Activity. */
+    onOpenActivity: (() -> Unit)? = null,
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -174,6 +182,13 @@ fun ChatScreen(
                     } else null,
                     terminalActive = chatTab == 1,
                     onToggleTerminal = { chatTab = if (chatTab == 1) 0 else 1 },
+                    onOpenProfile = onOpenProfile,
+                    onOpenActivity = onOpenActivity,
+                    statusMood = when {
+                        uiState.isListening || uiState.voiceChatActive -> com.hermes.agent.ui.home.HermesPersona.Mood.LISTENING
+                        uiState.isSending -> com.hermes.agent.ui.home.HermesPersona.Mood.THINKING
+                        else -> com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL
+                    },
                 )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -212,8 +227,19 @@ fun ChatScreen(
                                 onAnswer = viewModel::answerClarification,
                             )
                         }
+                        val queued by viewModel.queuedMessages.collectAsStateWithLifecycle()
+                        val queuePaused by viewModel.queuePaused.collectAsStateWithLifecycle()
+                        if (queued.isNotEmpty()) {
+                            QueuedMessagesCard(
+                                queued = queued,
+                                paused = queuePaused,
+                                onRemove = viewModel::removeQueued,
+                                onSendNow = viewModel::sendQueuedNow,
+                            )
+                        }
                         val exportContext = androidx.compose.ui.platform.LocalContext.current
                         ChatInputBar(
+                            queueWhileSending = true,
                             isSending = uiState.isSending,
                             isListening = uiState.isListening,
                             onSend = viewModel::sendMessage,
@@ -313,6 +339,9 @@ private fun ReferenceChatTopBar(
     onOpenPlan: (() -> Unit)?,
     terminalActive: Boolean,
     onToggleTerminal: () -> Unit,
+    onOpenProfile: (() -> Unit)? = null,
+    onOpenActivity: (() -> Unit)? = null,
+    statusMood: com.hermes.agent.ui.home.HermesPersona.Mood = com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL,
 ) {
     Row(
         modifier = Modifier
@@ -322,6 +351,20 @@ private fun ReferenceChatTopBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onOpenActivity != null) {
+            // Jeeves' face is its status: thinking while it works, listening in voice; tap for Activity.
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "Open Activity", onClick = onOpenActivity)
+                    .semantics { contentDescription = "Jeeves status" },
+                contentAlignment = Alignment.Center,
+            ) {
+                com.hermes.agent.ui.bloub.HermesBot(mood = statusMood, size = 48.dp)
+            }
+            Spacer(Modifier.size(6.dp))
+        }
         Surface(
             onClick = onOpenPlan ?: onOpenChats,
             modifier = Modifier.weight(1f),
@@ -376,6 +419,14 @@ private fun ReferenceChatTopBar(
                     active = false,
                     onClick = onNewChat,
                 )
+                if (onOpenProfile != null) {
+                    TopBarActionIcon(
+                        icon = Icons.Outlined.AccountCircle,
+                        description = "Settings",
+                        active = false,
+                        onClick = onOpenProfile,
+                    )
+                }
             }
         }
     }
@@ -1005,3 +1056,46 @@ private fun TerminalPanel() {
     }
 }
 
+
+/** Follow-ups typed during a reply, in send order. Paused after Stop or a failed turn. */
+@Composable
+private fun QueuedMessagesCard(
+    queued: List<QueuedMessage>,
+    paused: Boolean,
+    onRemove: (String) -> Unit,
+    onSendNow: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (paused) "Queued — paused" else "Queued — sends after this reply",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (paused) {
+                    TextButton(onClick = onSendNow) { Text("Send queued") }
+                }
+            }
+            queued.forEach { q ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = q.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = { onRemove(q.id) }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove queued message", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        }
+    }
+}

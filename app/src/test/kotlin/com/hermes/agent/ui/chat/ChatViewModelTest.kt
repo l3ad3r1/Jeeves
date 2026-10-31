@@ -18,6 +18,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import com.hermes.agent.domain.repository.ExecutionPlanRepository
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -446,5 +447,62 @@ class ChatViewModelTest {
 
         assertNull("starting a new turn is not an error", vm.uiState.value.errorMessage)
         assertTrue("expected the new turn to be sending", vm.uiState.value.isSending)
+    }
+
+    @Test
+    fun `a message sent mid-reply is queued, then sent when the reply completes`() = runTest {
+        val conversationId = "conv-1"
+        val first = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val second = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, "first", any()) } returns first
+        every { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) } returns second
+
+        val vm = buildViewModel(conversationId, chatRepo)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+
+        vm.sendMessage("first")
+        advanceUntilIdle()
+        vm.sendMessage("follow-up")
+        advanceUntilIdle()
+        assertEquals(listOf("follow-up"), vm.queuedMessages.value.map { it.text })
+        verify(exactly = 0) { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) }
+
+        first.emit(OrchestratorEvent.ReplyComplete(finalText = "done", agentRole = AgentRole.CONVERSATIONAL, isOnDevice = true))
+        advanceUntilIdle()
+
+        verify(exactly = 1) { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) }
+        assertTrue(vm.queuedMessages.value.isEmpty())
+        assertTrue("the follow-up is now the turn in flight", vm.uiState.value.isSending)
+    }
+
+    @Test
+    fun `stop holds queued messages until the user resumes them`() = runTest {
+        val conversationId = "conv-1"
+        val first = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val second = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, "first", any()) } returns first
+        every { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) } returns second
+
+        val vm = buildViewModel(conversationId, chatRepo)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+
+        vm.sendMessage("first")
+        advanceUntilIdle()
+        vm.sendMessage("follow-up")
+        vm.cancel()
+        advanceUntilIdle()
+
+        assertTrue(vm.queuePaused.value)
+        assertEquals(1, vm.queuedMessages.value.size)
+        verify(exactly = 0) { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) }
+
+        vm.sendQueuedNow()
+        advanceUntilIdle()
+        verify(exactly = 1) { chatRepo.sendMessageOrchestrated(conversationId, "follow-up", any()) }
+        assertFalse(vm.queuePaused.value)
     }
 }
