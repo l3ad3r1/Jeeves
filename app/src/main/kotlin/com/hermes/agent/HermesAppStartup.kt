@@ -278,7 +278,7 @@ class HermesAppStartup private constructor(private val app: Application) {
     }
 
     private fun scheduleOtaUpdateCheck() {
-        // JX-01 (docs/UX_AUDIT.md): the OTA checker targets the STANDALONE
+        // JX-01 (docs/archive/UX_AUDIT.md): the OTA checker targets the STANDALONE
         // Hermes-Agent-Android release channel — the wrong channel for this
         // applicationId; "updating" would install a second, separate app.
         // Cancel rather than merely skip: earlier Jeeves builds already enqueued

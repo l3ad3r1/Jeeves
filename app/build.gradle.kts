@@ -105,7 +105,7 @@ android {
         // API key is read from local properties only — never committed.
         buildConfigField("String", "CLOUD_API_KEY", "\"${localProps.getProperty("hermes.cloudApiKey") ?: ""}\"")
 
-        // JX-01 (docs/UX_AUDIT.md): the ONE update channel for the whole app.
+        // JX-01 (docs/archive/UX_AUDIT.md): the ONE update channel for the whole app.
         // Jotter and Butler are parts of Jeeves, not separate products, so they no longer
         // carry updaters of their own. Set `jeeves.updateRepo` in gradle.properties to a
         // Jeeves "owner/repo"; blank disables the updater everywhere (UI hidden, background

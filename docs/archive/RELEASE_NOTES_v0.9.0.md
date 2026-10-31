@@ -52,7 +52,7 @@ into the unified settings store.
   verified by build and unit test.
 - No end-to-end LLM-driven tool call has been observed (needs a real API key). Everything up to
   the network boundary is proven.
-- Open UX issues are tracked in `docs/UX_AUDIT.md` (JX-03 splash replay, JX-04 Home
+- Open UX issues are tracked in `docs/archive/UX_AUDIT.md` (JX-03 splash replay, JX-04 Home
   accessibility, JX-07 permission choreography, and others).
 
 ## Setup

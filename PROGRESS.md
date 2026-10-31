@@ -108,7 +108,7 @@ agent-core pinned to `255be76`. Jeeves-specific: `jeeves.*` Gradle properties,
 features), WorkManager initialized before members injection, hot-fix state excluded from
 full backups, and `JeevesOverrideGuard` (modules may not shadow `create_note`/`set_alarm`).
 See docs/FEATURE-EVOLUTION.md, docs/TINKER-HOTFIX.md ("Ported from Hermes") and
-docs/ANTIGRAVITY-EVOLUTION-TINKER-HANDOFF.md.
+docs/archive/ANTIGRAVITY-EVOLUTION-TINKER-HANDOFF.md.
 
 **VERIFIED:** GitHub Actions `ci.yml` run 37174593135 on `3fc094d` (success) — all modules compiled, debug APK
 assembled, the Robolectric suite (incl. the new hot-fix, evolution and 23→24 migration
@@ -212,8 +212,8 @@ unrun.
 
 **What this is:** the merged "super app" (working name **Jeeves**) that unifies three
 existing Android apps — **Hermes Agent** (base), **Octo Jotter**, and **Sassy Butler** —
-into a single sideloaded, multi-module APK. Merge roadmap (done): `docs/SUPER_APP_ROADMAP.md`.
-What's next (digital-butler evolution): `docs/DIGITAL_BUTLER_ROADMAP.md`.
+into a single sideloaded, multi-module APK. Merge roadmap (done): `docs/archive/SUPER_APP_ROADMAP.md`.
+What's next (digital-butler evolution): `docs/archive/DIGITAL_BUTLER_ROADMAP.md`.
 
 The base is the Hermes Agent app (`com.hermes.agent` namespace), imported here as a fresh
 repo. All three apps are merged and shipping (`:app` + `:feature:jotter` + `:feature:butler`).
@@ -371,7 +371,7 @@ pass (`Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-PORT-HANDOFF.md`) remains 
 
 ## Block B device pass (2026-09-02, partial) — K43 found & fixed
 
-Ran T244-T288 on a TCL 9469X (Android 15). Full detail: `docs/BLOCK-B-DEVICE-PASS-2026-09-02.md`.
+Ran T244-T288 on a TCL 9469X (Android 15). Full detail: `docs/archive/BLOCK-B-DEVICE-PASS-2026-09-02.md`.
 
 - **20 Pass**, 18 not-testable (no LLM / no reliable adb text entry on this device),
   6 blocked (voice / BT / movement), 1 N/A. K43 + K44 fixed this session.
@@ -393,7 +393,7 @@ Ran T244-T288 on a TCL 9469X (Android 15). Full detail: `docs/BLOCK-B-DEVICE-PAS
 
 A second audit, run after the v0.11.2 security remediation, found that **passing unit
 tests were masking missing runtime wiring**. Each affected phase has a complete class,
-a green test, and no caller. `docs/FEATURE_GAP_ANALYSIS.md` has the per-phase detail.
+a green test, and no caller. `docs/archive/FEATURE_GAP_ANALYSIS.md` has the per-phase detail.
 **Do not release v0.17.2 / v0.11.2 until these are closed.**
 
 | Phase | Verdict |
@@ -1319,7 +1319,7 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
 
 ### Audit remediation tranche 1: privacy and execution safety - 2026-07-14
 - [x] Added the implementation sequence and verification gates in
-      `docs/REMEDIATION_PLAN_2026-07-14.md`; audit findings remain open until the
+      `docs/archive/REMEDIATION_PLAN_2026-07-14.md`; audit findings remain open until the
       review pass closes them.
 - [x] Enforced a shared prompt-safe note boundary for agent search, briefings, habit
       extraction, and community-plugin note access. Locked, encrypted, and deleted
@@ -1428,7 +1428,7 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
 
 ### v0.10.0: version bump, signed APK built + verified, release pipeline — 2026-07-12
 - [x] Bumped `gradle.properties` to versionCode 70 / versionName 0.10.0 (L-012). Named
-      v0.10.0, not v1.0, matching `docs/DIGITAL_BUTLER_ROADMAP.md`'s actual next
+      v0.10.0, not v1.0, matching `docs/archive/DIGITAL_BUTLER_ROADMAP.md`'s actual next
       milestone ("The Great Verification") — the 11-item debt ledger there is still
       open (E2E LLM tool call, accessibility on hardware, backup round-trip, ambient
       surfaces, etc.), so v1.0 would overclaim. `OtaUpdateChecker.isNewer` does
@@ -1564,7 +1564,7 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
 ### Review R2: Antigravity's v0.9.7 release + v0.12 working tree — 2026-07-11
 - [x] Reviewed released commits `a34d4cd`/`1ac8392` (v0.9.7: OTA foreground service,
       briefing, schema v4, a11y) AND the large uncommitted v0.12/"One Memory" +
-      ambient-access tree. Full report: `docs/REVIEW_ANTIGRAVITY_2026-07-11_R2.md`.
+      ambient-access tree. Full report: `docs/archive/REVIEW_ANTIGRAVITY_2026-07-11_R2.md`.
 - [x] Fixed before committing: **C1** repo-sync filter matched "second brain" with a
       space — the real repo is hyphenated, so the filter matched ZERO repos (this bug is
       LIVE in released v0.9.7 → ship v0.9.8); **C2** conversation summarization was dead
@@ -1597,7 +1597,7 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
 ### Review of Antigravity's v0.9.5 commits + fixes — 2026-07-11
 - [x] Reviewed `1d88108`/`5aca482`/`9f57163` (unified 3-module gist backup, editor
       undo/redo + IME fix, Daybook cleanup, version bump 65/0.9.5). Full report with
-      severity ranking: `docs/REVIEW_ANTIGRAVITY_2026-07-11.md`.
+      severity ranking: `docs/archive/REVIEW_ANTIGRAVITY_2026-07-11.md`.
 - [x] Fixed the defects found: **C1** icon was cream-on-white (invisible) — fill now
       near-black on white; **H1** restored alarms were persisted but never scheduled;
       **H2** NotebookLM actions failed silently (null provider / uncaught LLM errors —
@@ -1649,8 +1649,8 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
 
 ### Page-by-page UI/UX re-audit — 2026-07-11
 - [x] Re-checked every host destination plus the embedded Notes and Alarms pages against the
-      30 findings in `docs/UI_UX_VISUAL_REPORT_2026-07-10.md` after the v0.9.2 UI fixes.
-- [x] Added `docs/UI_UX_PAGE_AUDIT_2026-07-11.md` with a per-page matrix, current severity,
+      30 findings in `docs/archive/UI_UX_VISUAL_REPORT_2026-07-10.md` after the v0.9.2 UI fixes.
+- [x] Added `docs/archive/UI_UX_PAGE_AUDIT_2026-07-11.md` with a per-page matrix, current severity,
       evidence-linked fixes, and a corrected prior-status ledger: 9 fixed, 12 partial, 9 open.
 - [!] The current code still bulk-requests seven onboarding permissions and discards the result;
       the P0 entry below describing per-capability consent as finished is not supported by the
@@ -1669,7 +1669,7 @@ remediation (see `Hermes-Agent-Android/docs/ANTIGRAVITY-OPENCLAW-REMEDIATION.md`
       permission denial/permanent-denial recovery and dialog focus behavior still need a device pass.
 
 ### Product UI/UX audit — 2026-07-10
-- [x] Created `docs/UI_UX_VISUAL_REPORT_2026-07-10.md`: a code-evidenced visual audit of
+- [x] Created `docs/archive/UI_UX_VISUAL_REPORT_2026-07-10.md`: a code-evidenced visual audit of
       Material Design, accessibility, navigation, trust, safety, workflow continuity, and the
       shared design system across the Jeeves host, Notes, and Alarms.
 - [x] Prioritized 30 findings: 0 Critical, 10 High, 15 Medium, and 5 Low, each with an impact
@@ -1976,7 +1976,7 @@ left at 60/0.9.0 for v0.9.1-v0.9.3 despite three releases shipping on top of it 
 3. Close the last verification gap: an end-to-end LLM tool call with a real API key
    ("wake me at 7am" -> `set_alarm` -> alarm fires).
 4. Device validation matrix (TalkBack, Switch Access, 200% font, reduced motion) still never
-   run on hardware — see `docs/DIGITAL_BUTLER_ROADMAP.md` Phase B0.
+   run on hardware — see `docs/archive/DIGITAL_BUTLER_ROADMAP.md` Phase B0.
 
 ### Post-Phase-7 code review — two bugs found and fixed
 An independent review pass over the session's new integration code found two real bugs,

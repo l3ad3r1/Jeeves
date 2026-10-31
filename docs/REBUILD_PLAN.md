@@ -101,6 +101,21 @@ Alarms become an agent capability with a Compose list and editor in the shared d
 The release rule still applies to every version bump: a signed APK published to the public Jeeves-releases repo,
 **only after you say so**.
 
+### Status (2026-11-01, branch `rebuild/cohesive-shell`)
+
+| # | Result | Differs from the plan |
+|---|---|---|
+| 0 | WIP committed and merged (`3234493`) | Baseline was the unit suite, not `tools/preflight.sh` |
+| 1 | Four tabs, avatar → Settings, Lab switch | — |
+| 2 | `WorkItem` read model over tickets, background tasks, routines; approvals on every screen + Activity badge | **No Room migration**: a live read model, not a stored `Task` table; reviews still time out (60 s, deny) |
+| 3 | `FollowUpQueue`, status face, Settings on Talk, auto-title fix | **Typed result cards deferred** |
+| 4 | Today briefing, Ideas (consolidator commitments), Watches (`[watch]` routines, silent on `NO_CHANGE`) | — |
+| 5 | `LibrarySearch` across notes/chats/documents/memory; open a note from a result | Alarms were already Compose; no rewrite |
+| 6 | Back arrows and Activity names on pushed screens; 24 docs moved to `docs/archive/` | **No routes deleted**: every one is still reached from a tab, Settings or Lab |
+
+Still open: typed result cards, durable reviews and a stored task model, the PC as the agent computer, and a full
+pass on the S24 Ultra.
+
 ## 6. Decisions (2026-11-01)
 
 1. The uncommitted work on `ccr-b107e716-mc0grf` was committed (`24ee1ae`; agent-core `37fcf48`) and merged into

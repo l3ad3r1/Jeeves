@@ -6,7 +6,7 @@
 > out of [`agent-core`](https://github.com/l3ad3r1/agent-core). The app half is
 > not: Jeeves adds `:feature:jotter` and `:feature:butler`, and deliberately
 > omits the dedicated Telegram bot gateway (Telegram works through connectors). Where the two
-> disagree, `docs/SUPER_APP_ROADMAP.md` and `docs/ARCHITECTURE.md` in this repo
+> disagree, `docs/archive/SUPER_APP_ROADMAP.md` and `docs/ARCHITECTURE.md` in this repo
 > are the Jeeves-specific record.
 
 This guide walks you through installing the Hermes Agent Android app on a
@@ -425,7 +425,7 @@ and look for `FATAL EXCEPTION`. The most common causes:
 ## What to expect (and what's stubbed)
 
 The app runs end-to-end against **mock / stub backends**. This is by
-design — see `docs/PHASE4.md` § "What's still staged" for the full list.
+design — see `docs/archive/PHASE4.md` § "What's still staged" for the full list.
 
 | Feature | Phase 4 status | What you'll see |
 |---------|----------------|-----------------|
@@ -450,7 +450,7 @@ is a per-class change documented in each file.
 - **`README.md`** — project overview + roadmap.
 - **`docs/ARCHITECTURE.md`** — layered design + Mermaid sequence diagrams.
 - **`docs/MODULES.md`** — per-package reference.
-- **`docs/PHASE2.md`** / **`PHASE3.md`** / **`PHASE4.md`** — what each
+- **`docs/archive/PHASE2.md`** / **`PHASE3.md`** / **`PHASE4.md`** — what each
   phase added.
 - **`docs/BUILD.md`** — advanced build topics (CI, release signing,
   backend swap instructions).

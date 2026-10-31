@@ -30,6 +30,7 @@ installs alongside a standalone Hermes.
 ## Contents
 
 - [Highlights](#highlights)
+- [How Jeeves is organised](#how-jeeves-is-organised)
 - [Install](#install)
 - [The butler](#the-butler)
 - [Jotter notes](#jotter-notes)
@@ -63,6 +64,22 @@ installs alongside a standalone Hermes.
 
 ---
 
+## How Jeeves is organised
+
+One assistant, four tabs. Settings opens from the avatar at the top-right of every tab.
+
+| Tab | What it is |
+|---|---|
+| **Talk** | One running conversation with Jeeves. Messages sent mid-reply wait in a queue; Jeeves' face shows what it is doing. "New chat" opens a separate side chat. |
+| **Today** | A briefing from your real data: next alarm, calendar, weather, what is waiting on you. **Ideas** from things you said you would do, and **Watches** that check a page or topic and tell you only when it changes. |
+| **Library** | Notes, chats, documents, memory and skills, with one search across them (locked and encrypted notes stay inside Notes). |
+| **Activity** | Every piece of work: task board tickets, background tasks, routines and watches, in one list with one set of states. A tool call waiting for your OK shows here and on any screen. |
+
+Developer and experimental screens (feature evolution, refinement, modules, plugins,
+usage, A/B, logs) are under **Settings → Lab**, off by default.
+
+---
+
 ## Install
 
 1. Download `jeeves-vX.Y.Z.apk` from the
@@ -76,7 +93,7 @@ installs alongside a standalone Hermes.
    OpenRouter, Nous, Gemini, Groq, DeepSeek or any OpenAI-compatible `/v1` endpoint).
    Keys are typed in the app and stored encrypted. Or download an on-device model from
    the in-app catalog, or point Jeeves at your own `.gguf`.
-4. Set your morning alarm from **Sassy Butler** on the Home screen.
+4. Set your morning alarm: **Today → Daybook** (or tap the alarm line in the briefing).
 5. Optional: connect a PC gateway, Home Assistant or a messaging gateway, link Jotter to
    GitHub, or restore a backup during first-run setup.
 
@@ -210,7 +227,7 @@ usual Allow/Deny prompt, and the Chief can discover the bots already on your PC.
 - **PC gateway** over LAN or an embedded **Tailscale** node.
 - **Local API server:** an OpenAI-compatible endpoint other apps and machines on your
   network can call; bearer-token only, it fails closed with no key.
-- **AI Post Office** tile for conversations the courier files from other agents.
+- **AI Post Office** (Settings → Connections) for conversations the courier files from other agents.
 - **Messaging gateways:** Telegram, Discord, Signal and WhatsApp bridges and webhooks.
 - **Home Assistant:** read and control entities with per-category approvals (locks,
   covers and alarm panels always ask) and an embedded dashboard you can pin as a tile.
@@ -228,8 +245,8 @@ usual Allow/Deny prompt, and the Chief can discover the bots already on your PC.
 - **Plugins:** in-app JavaScript plugins in a sandbox with an uncatchable instruction
   deadline, first-party native plugins, and SHA-256-pinned community modules.
 - **Interface:** Jetpack Compose and Material 3, OLED-monochrome theme, a two-row composer,
-  auto-titled conversations, five-group Settings, Home dashboard with briefing and
-  quick-jot widgets, a Quick Settings tile, usage and log screens, crash reports,
+  auto-titled conversations, four tabs (Talk, Today, Library, Activity), grouped Settings
+  with a Lab switch, quick-jot widgets, a Quick Settings tile, crash reports,
   accessibility strings, and English, Spanish, French, German, Japanese and Simplified
   Chinese.
 
@@ -350,7 +367,9 @@ always go through `ButlerSpeech`.
 | [BUGS.md](docs/BUGS.md) | Known issues and limits |
 | [TINKER-HOTFIX.md](docs/TINKER-HOTFIX.md) | Hot-fix patches end to end |
 | [FEATURE-EVOLUTION.md](docs/FEATURE-EVOLUTION.md) | How the app proposes improvements |
-| [SUPER_APP_ROADMAP.md](docs/SUPER_APP_ROADMAP.md) | The merge plan |
+| [REBUILD_PLAN.md](docs/REBUILD_PLAN.md) | The one-assistant rebuild: tabs, phases, decisions |
+| [STATE.md](docs/STATE.md) | Working state, constraints and decisions |
+| [archive/](docs/archive/) | Past plans, phase notes, audits and reviews |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
 | [PROGRESS.md](PROGRESS.md) | Verified and unverified work, newest first |
 
@@ -362,9 +381,9 @@ always go through `ButlerSpeech`.
    by default and not yet built or run.
 2. **Retrieval that survives a restart** — a persistent vector index and a download for the
    MiniLM embedder.
-3. **A deeper merge.** Jotter and Butler still feel like guests: notes the agent can truly
-   reason over, and alarms it can manage conversationally, are where this app earns its
-   shape.
+3. **Rebuild follow-ups** ([docs/REBUILD_PLAN.md](docs/REBUILD_PLAN.md)): typed result cards
+   in chat, durable reviews that wait for you instead of timing out, and a stored task model
+   behind the Activity list.
 4. **More device coverage for hot-fix** — apply, remove, crash-guard rollback and string-resource patches are verified on a Galaxy S24 Ultra release build; layout and drawable patches and other Android versions are not.
 
 Engine work belongs in [`agent-core`](https://github.com/l3ad3r1/agent-core) and lands in

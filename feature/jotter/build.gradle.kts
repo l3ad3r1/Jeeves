@@ -42,7 +42,7 @@ android {
         // updater checks the STANDALONE Octo-Jotter channel (v2.x) — inside Jeeves it would
         // permanently offer a bogus "update" whose APK installs a second, separate notes app
         // (different applicationId). Kept behind this flag so the module still builds as a
-        // standalone app; false in every Jeeves build. See docs/UX_AUDIT.md JX-01.
+        // standalone app; false in every Jeeves build. See docs/archive/UX_AUDIT.md JX-01.
         buildConfigField("boolean", "UPDATER_ENABLED", "false")
     }
 

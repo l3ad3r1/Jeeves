@@ -12,8 +12,9 @@ Read, in order:
 - `docs/agents/LESSONS.md` — every defect class this repo has already paid for.
 - `PROGRESS.md` (top entries) — current state; it is the source of truth, not your
   memory of the codebase.
-- `docs/DIGITAL_BUTLER_ROADMAP.md` — what the current milestone is; don't build ahead
-  of it without being asked.
+- `docs/REBUILD_PLAN.md` — the product shape (four tabs, one task list, reviews) and the
+  phase order; don't build ahead of it without being asked. Older plans and audits are
+  history in `docs/archive/`.
 In your first output, name the lesson IDs that apply to the task (e.g. "touching
 restore → L-005, L-006").
 

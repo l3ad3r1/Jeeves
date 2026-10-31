@@ -74,7 +74,7 @@ the native engine, so "it built on one machine" can never again masquerade as
 This release is the gateway to "The Great Verification": the on-device sweep
 of everything shipped in 0.9.7-0.9.9 (briefing, One Memory, ambient surfaces,
 backup round-trip, accessibility). Features are frozen until the debt ledger
-in `docs/DIGITAL_BUTLER_ROADMAP.md` empties.
+in `docs/archive/DIGITAL_BUTLER_ROADMAP.md` empties.
 
 ## Version 0.9.9 - Repo picker shows all repositories
 

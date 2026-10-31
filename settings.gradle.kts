@@ -1,6 +1,6 @@
 /*
  * Jeeves — merged super app (Hermes Agent + Octo Jotter + Sassy Butler).
- * Root settings file. See docs/SUPER_APP_ROADMAP.md.
+ * Root settings file. See docs/archive/SUPER_APP_ROADMAP.md.
  *
  * Module layout:
  *   :app             — host: launcher, navigation, single Hilt graph (the Hermes Agent base)

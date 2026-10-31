@@ -43,7 +43,7 @@ class OtaUpdateChecker @Inject constructor(
         // The single Jeeves update channel (BuildConfig.UPDATE_REPO, from gradle.properties).
         // Blank means "no channel configured". Never fall back to the standalone
         // Hermes-Agent-Android or Octo-Jotter repos: their APKs carry a different
-        // applicationId, so "updating" would install a SECOND app. See docs/UX_AUDIT.md JX-01.
+        // applicationId, so "updating" would install a SECOND app. See docs/archive/UX_AUDIT.md JX-01.
         if (!BuildConfig.OTA_ENABLED || BuildConfig.UPDATE_REPO.isBlank()) {
             Timber.tag("OtaChecker").i("no update channel configured — skipping check")
             return@withContext OtaDecision.None

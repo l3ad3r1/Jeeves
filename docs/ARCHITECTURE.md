@@ -6,7 +6,7 @@
 > out of [`agent-core`](https://github.com/l3ad3r1/agent-core). The app half is
 > not: Jeeves adds `:feature:jotter` and `:feature:butler`, and deliberately
 > omits the dedicated Telegram bot gateway (Telegram works through connectors). Where the two
-> disagree, `docs/SUPER_APP_ROADMAP.md` and `docs/ARCHITECTURE.md` in this repo
+> disagree, `docs/archive/SUPER_APP_ROADMAP.md` and `docs/ARCHITECTURE.md` in this repo
 > are the Jeeves-specific record.
 
 This document describes the runtime architecture of the Hermes Agent Android

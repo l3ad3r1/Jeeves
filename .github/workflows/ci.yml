@@ -1,6 +1,6 @@
 name: CI
 
-# Debt item D11 (docs/DIGITAL_BUTLER_ROADMAP.md): nothing was gating agent
+# Debt item D11 (docs/archive/DIGITAL_BUTLER_ROADMAP.md): nothing was gating agent
 # commits to master — two of the last five releases shipped user-visible
 # breakage. This is the floor, not the bar: the device-gate rules in
 # AGENTS.md sit on top of it.

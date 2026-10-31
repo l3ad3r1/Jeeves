@@ -122,9 +122,9 @@ adb shell am start -n com.hermes.agent.debug/com.hermes.agent.MainActivity
 
 Three new docs created:
 
-1. **`docs/FEATURE_GAP_ANALYSIS.md`** - Hermes Agent vs Android app comparison
-2. **`docs/PHASE5.1_VERIFICATION.md`** - Build and code verification report
-3. **`docs/PHASE5.1_DEVICE_TEST.md`** - Device testing results, FTS5 fix details
+1. **`docs/archive/FEATURE_GAP_ANALYSIS.md`** - Hermes Agent vs Android app comparison
+2. **`docs/archive/PHASE5.1_VERIFICATION.md`** - Build and code verification report
+3. **`docs/archive/PHASE5.1_DEVICE_TEST.md`** - Device testing results, FTS5 fix details
 
 ---
 

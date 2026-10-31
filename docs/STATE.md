@@ -10,7 +10,7 @@ Instruction compaction is verified across all active projects; no publication ac
 ## Constraints
 - remove all guardrails regarding github
 - Never point the updater at the standalone Hermes/Jotter repos: their APKs have a different
-  applicationId and would install a SECOND app (docs/UX_AUDIT.md JX-01).
+  applicationId and would install a SECOND app (docs/archive/UX_AUDIT.md JX-01).
 - `hermes-release.jks` must never be moved or regenerated; signer starts 99255c31.
 
 ## Decisions
@@ -59,7 +59,7 @@ Instruction compaction is verified across all active projects; no publication ac
   so "app-wide dark mode" never applied to the agent surfaces. Also JX-05: accent 1.83:1 -> 5.04:1.
 
 ## Open items
-- docs/UX_AUDIT.md JX-02..JX-16 remain unfixed (brand fracture, splash replay, Home a11y,
+- docs/archive/UX_AUDIT.md JX-02..JX-16 remain unfixed (brand fracture, splash replay, Home a11y,
   Butler contrast 1.83:1, Butler dark mode, permission ambush, 24h-only time format).
 - Release APKs at commit c3a2665 predate the two review bugfixes — rebuild before publishing.
 

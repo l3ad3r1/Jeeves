@@ -105,7 +105,7 @@ Weeks 21–24"), and what's left before a beta release.
 Each locale covers the most user-visible strings (app name, nav
 labels, chat placeholder, send button, onboarding buttons). The full
 catalog will be translated by a localization vendor before the public
-beta — see `docs/PHASE4.md` § "Localization coverage".
+beta — see `docs/archive/PHASE4.md` § "Localization coverage".
 
 ### 6. UX polish
 

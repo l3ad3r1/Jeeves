@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure how far the Hermes and Jeeves trees have drifted apart.
 
-Run before and after each migration step in docs/MODULARIZATION.md. Extracting
+Run before and after each migration step in docs/archive/MODULARIZATION.md. Extracting
 shared code should move files out of "diverged" and into a shared module; if a
 step raises the diverged count instead, it moved the wrong thing.
 

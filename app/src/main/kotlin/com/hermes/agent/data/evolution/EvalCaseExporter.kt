@@ -16,7 +16,7 @@ import javax.inject.Singleton
 
 /**
  * Sends evaluation cases mined from recent use to the evolution lab on the user's PC
- * (`POST <relay>/v1/eval-cases`). See docs/EVAL-DRIVEN-EVOLUTION-PLAN.md, phase 1.
+ * (`POST <relay>/v1/eval-cases`). See docs/archive/EVAL-DRIVEN-EVOLUTION-PLAN.md, phase 1.
  *
  * Every case is built through [AppEvidenceSanitizer]; [EvolutionLabClient] only ever talks to a
  * relay on the user's own tailnet. The relay de-duplicates by case id, so re-sending a window

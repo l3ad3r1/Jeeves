@@ -17,7 +17,7 @@ Phase 1 as built: `EvalCaseBuilder` (agent-core `:core:plugin`), `EvalCaseExport
 
 ## Why change course
 
-Jeeves' self-evolution today ([FEATURE-EVOLUTION.md](FEATURE-EVOLUTION.md)) checks that a change
+Jeeves' self-evolution today ([FEATURE-EVOLUTION.md](../FEATURE-EVOLUTION.md)) checks that a change
 is *safe* (vetting, smoke tests, a reviewer bot, rollback) but never that it is *better*. A
 rewrite that passes the checks is accepted even if Jeeves gets worse at the task. That is how a
 weekly skill pass halved a skill, and it is why autonomous mode cannot be trusted with more

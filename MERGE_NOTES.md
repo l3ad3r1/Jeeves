@@ -115,7 +115,7 @@ keeps **one** of each.
 # Second merge — Jeeves (Hermes + Octo Jotter + Sassy Butler)
 
 The app above became the base of **Jeeves**, which folds in two more standalone apps.
-Full history and per-phase evidence: `PROGRESS.md`; plan: `docs/SUPER_APP_ROADMAP.md`.
+Full history and per-phase evidence: `PROGRESS.md`; plan: `docs/archive/SUPER_APP_ROADMAP.md`.
 
 | Source | Package | Became |
 |--------|---------|--------|
