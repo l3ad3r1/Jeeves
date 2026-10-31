@@ -25,5 +25,14 @@
                 <action android:name="com.jeeves.debug.DUMP_LEDGER" />
             </intent-filter>
         </receiver>
+
+        <!-- Debug-only seam that drives the real browser tool (open/snapshot/back/close). -->
+        <receiver
+            android:name="com.hermes.agent.debug.BrowserTestReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jeeves.debug.BROWSER" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

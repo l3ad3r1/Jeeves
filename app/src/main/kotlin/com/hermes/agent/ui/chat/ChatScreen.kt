@@ -105,6 +105,8 @@ fun ChatScreen(
     onOpenProfile: (() -> Unit)? = null,
     /** Set on the Talk tab: Jeeves' face in the bar shows its state and opens Activity. */
     onOpenActivity: (() -> Unit)? = null,
+    /** Opens the live browser; shows a "Browsing …" strip above the composer while a session is open. */
+    onOpenBrowser: (() -> Unit)? = null,
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -225,6 +227,12 @@ fun ChatScreen(
                             ClarificationCard(
                                 request = req,
                                 onAnswer = viewModel::answerClarification,
+                            )
+                        }
+                        onOpenBrowser?.let { open ->
+                            com.hermes.agent.ui.browser.BrowserSessionChip(
+                                onOpen = open,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             )
                         }
                         val queued by viewModel.queuedMessages.collectAsStateWithLifecycle()

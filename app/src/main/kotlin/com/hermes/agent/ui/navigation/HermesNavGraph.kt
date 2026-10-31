@@ -79,6 +79,8 @@ private fun TopLevelDestination.navigableRoute(): String =
 
 private const val TALK_ROUTE_BASE = "talk_main"
 
+private const val BROWSER_ROUTE = "browser"
+
 @Composable
 fun HermesNavGraph(
     startAtSettings: Boolean = false,
@@ -240,6 +242,7 @@ fun HermesNavGraph(
                             restoreState = true
                         }
                     },
+                    onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }
             composable(TopLevelDestination.HOME.route) {
@@ -332,7 +335,12 @@ fun HermesNavGraph(
                     onOpenConversation = { id ->
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
+                    onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
+            }
+            // The agent's live browser, with Take control (phase 7a).
+            composable(BROWSER_ROUTE) {
+                com.hermes.agent.ui.browser.BrowserScreen(onBack = { navController.popBackStack() })
             }
             composable(TopLevelDestination.DOCUMENTS.route) { DocumentsScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.MEMORY.route)    { MemoryScreen(onBack = { navController.popBackStack() }) }

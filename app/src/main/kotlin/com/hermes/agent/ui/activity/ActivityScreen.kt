@@ -73,6 +73,7 @@ fun ActivityScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         item { ShellHeader(title = "Activity", onOpenProfile = onOpenProfile) }
+        item { com.hermes.agent.ui.browser.BrowserSessionChip(onOpen = { onNavigate("browser") }) }
         pending?.let { p ->
             item(key = "approval:${p.id}") { ApprovalCard(p, viewModel::answer) }
         }

@@ -113,8 +113,25 @@ The release rule still applies to every version bump: a signed APK published to 
 | 5 | `LibrarySearch` across notes/chats/documents/memory; open a note from a result | Alarms were already Compose; no rewrite |
 | 6 | Back arrows and Activity names on pushed screens; 24 docs moved to `docs/archive/` | **No routes deleted**: every one is still reached from a tab, Settings or Lab |
 
-Still open: typed result cards, durable reviews and a stored task model, the PC as the agent computer, and a full
-pass on the S24 Ultra.
+Still open: typed result cards, durable reviews and a stored task model.
+
+## 7. Phase 7: the phone is the agent's computer (decided 2026-11-01)
+
+OpenMuse gives its agent a server-side Chromium and a Docker Linux box. Jeeves runs on the phone, so the phone is
+the computer, not the PC. The tools already exist (`browser`, `shell`/`termux`, file tools, accessibility app
+control); this phase adds what OpenMuse is good at: seeing the work and taking it over.
+
+| Step | What | Done when |
+|---|---|---|
+| 7a | **Visible browser + Take control.** `BrowserSessionMonitor` (agent-core) shares the agent's live WebView; a Browser screen hosts that same view. Take control pauses the agent's browser actions; Hand back resumes them. Password, card and one-time-code fields are never read into snapshots. | Monitor/tool tests; on device: watch a page load, take control, hand back |
+| 7b | **Browser chip in Talk and Activity** while a session is open ("Browsing example.com · Watch") | Shown on device |
+| 7c | **Receipts**: each browser, shell and app-control step is recorded and listed under its run in Activity | Receipt tests |
+| 7d | **"Jeeves is driving" overlay** for app control, with Stop and Take over; app control limited to apps you allow | On device, Stop works mid-run |
+| 7e | **Files** in Library for the agent's workspace, with PDFs in and out | On device |
+
+Rules that do not change: opening and reading pages needs no approval; every click, typing, shell command and app
+action goes through the approval gate. The browser still only reaches public http(s) addresses, and a session's
+cookies are forgotten when it closes.
 
 ## 6. Decisions (2026-11-01)
 
