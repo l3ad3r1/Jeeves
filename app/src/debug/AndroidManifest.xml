@@ -32,6 +32,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.jeeves.debug.BROWSER" />
+                <action android:name="com.jeeves.debug.APP_SESSION" />
             </intent-filter>
         </receiver>
     </application>

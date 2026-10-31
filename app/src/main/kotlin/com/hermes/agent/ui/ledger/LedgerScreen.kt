@@ -43,6 +43,7 @@ fun LedgerScreen(
     viewModel: LedgerViewModel = hiltViewModel(),
 ) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {
@@ -56,29 +57,42 @@ fun LedgerScreen(
             )
         },
     ) { padding ->
-        if (entries.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-                contentAlignment = Alignment.Center,
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            // Browser, shell and app-control steps on their own: the receipts of the agent's phone use.
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "No recorded activity yet. Tool runs and delegated tasks will appear here.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 32.dp),
-                )
+                LedgerFilter.entries.forEach { f ->
+                    androidx.compose.material3.FilterChip(
+                        selected = f == filter,
+                        onClick = { viewModel.setFilter(f) },
+                        label = { Text(f.label) },
+                    )
+                }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
-            ) {
-                items(entries, key = { it.id }) { entry ->
-                    LedgerRow(entry)
-                    HorizontalDivider()
+            if (entries.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (filter == LedgerFilter.ALL) {
+                            "No recorded activity yet. Tool runs and delegated tasks will appear here."
+                        } else {
+                            "No ${filter.label.lowercase()} steps recorded yet."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    items(entries, key = { it.id }) { entry ->
+                        LedgerRow(entry)
+                        HorizontalDivider()
+                    }
                 }
             }
         }

@@ -20,10 +20,14 @@ class AppAgentAccessibilityService : AccessibilityService() {
 
     private val executor: Executor = Executors.newSingleThreadExecutor()
 
+    /** "Jeeves is driving ‹app› · Stop" while an app-control session is live. */
+    private var drivingOverlay: DrivingOverlay? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         Timber.i("AppAgentAccessibilityService connected")
         instance = this
+        drivingOverlay = DrivingOverlay(this).also { it.start() }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -35,6 +39,8 @@ class AppAgentAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        drivingOverlay?.stop()
+        drivingOverlay = null
         super.onDestroy()
         if (instance == this) {
             instance = null

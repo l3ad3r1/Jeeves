@@ -6,6 +6,9 @@
     <external-files-path name="session-export" path="session-export/" />
     <!-- Immutable plugin APKs handed to Android's system package installer. -->
     <files-path name="plugins" path="plugins/" />
+    <!-- The agent's default file workspace (WorkspaceRoots), opened and shared from Library > Files. -->
+    <external-files-path name="workspace" path="workspace/" />
+    <files-path name="workspace-internal" path="workspace/" />
 
     <!--
       Roots owned by :feature:jotter. Jotter calls

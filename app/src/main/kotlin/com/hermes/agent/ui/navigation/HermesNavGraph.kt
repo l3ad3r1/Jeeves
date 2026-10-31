@@ -338,6 +338,8 @@ fun HermesNavGraph(
                     onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }
+            // The agent's file workspace (phase 7e).
+            composable("files") { com.hermes.agent.ui.files.FilesScreen(onBack = { navController.popBackStack() }) }
             // The agent's live browser, with Take control (phase 7a).
             composable(BROWSER_ROUTE) {
                 com.hermes.agent.ui.browser.BrowserScreen(onBack = { navController.popBackStack() })

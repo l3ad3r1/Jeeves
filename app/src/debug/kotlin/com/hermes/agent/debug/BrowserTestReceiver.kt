@@ -26,8 +26,16 @@ import javax.inject.Inject
 class BrowserTestReceiver : BroadcastReceiver() {
 
     @Inject lateinit var browser: BrowserTool
+    @Inject lateinit var appSession: com.hermes.agent.data.appagent.AppInteractionSession
 
     override fun onReceive(context: Context, intent: Intent) {
+        // adb shell am broadcast -a com.jeeves.debug.APP_SESSION --es package com.android.settings   (or --ez clear true)
+        if (intent.action == "com.jeeves.debug.APP_SESSION") {
+            if (intent.getBooleanExtra("clear", false)) appSession.clear()
+            else intent.getStringExtra("package")?.let(appSession::authorize)
+            Timber.tag("GATE").i("app session driving=%s", appSession.driving.value)
+            return
+        }
         val action = intent.getStringExtra("action") ?: return
         if (action !in setOf("open", "snapshot", "back", "close")) {
             Timber.tag("GATE").w("browser %s refused: not offered by the debug seam", action)

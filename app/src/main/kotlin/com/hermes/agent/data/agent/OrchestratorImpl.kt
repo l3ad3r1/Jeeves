@@ -178,7 +178,10 @@ class OrchestratorImpl @Inject constructor(
                     origin = origin.name.lowercase(),
                     conversationId = conversationId,
                     title = deterministic.call.name,
-                    detail = result.output.ifEmpty { result.errorMessage.orEmpty() }.take(500),
+                    detail = ToolActionSummary.ledgerDetail(
+                        deterministic.call.arguments,
+                        result.output.ifEmpty { result.errorMessage.orEmpty() },
+                    ),
                     success = result.success,
                 ),
             )
@@ -473,7 +476,10 @@ class OrchestratorImpl @Inject constructor(
                                 origin = origin.name.lowercase(),
                                 conversationId = conversationId,
                                 title = call.name,
-                                detail = (result.output.ifEmpty { result.errorMessage.orEmpty() }).take(500),
+                                detail = ToolActionSummary.ledgerDetail(
+                                    call.arguments,
+                                    result.output.ifEmpty { result.errorMessage.orEmpty() },
+                                ),
                                 success = result.success,
                             ),
                         )

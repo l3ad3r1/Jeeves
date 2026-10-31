@@ -16,6 +16,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stars
@@ -153,6 +154,7 @@ fun LibraryScreen(
                     }
                     add(NavItem(Icons.Outlined.Chat, "Chats", "Every conversation, including side chats", nav("conversations")))
                     add(NavItem(Icons.AutoMirrored.Outlined.LibraryBooks, "Documents", "Files and artifacts Jeeves can read and cite", nav("documents")))
+                    add(NavItem(Icons.Outlined.Folder, "Files", "The folder Jeeves reads and writes: open, share, add", nav("files")))
                 },
             )
             SettingsGroup(
