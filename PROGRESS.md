@@ -1,5 +1,24 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 4: Today briefing, Ideas, Watches
+
+Today opens on a briefing from real data (`TodayViewModel`, `data/today`): next alarm
+(AlarmStore; tap opens Daybook), today's calendar when readable, cached weather, and the
+waiting/running counts (opens Activity). Ideas = the last week's consolidator commitments
+with their source; "Add to tasks" or dismiss (persisted). Watches = routines marked
+`[watch]`: `ScheduledTaskWorker` passes the previous finding, stays silent and keeps the
+baseline on `NO_CHANGE`.
+
+**VERIFIED:** `:app:testDebugUnitTest` 722 tests, 0 failures (`TodayLogicTest` +6). Emulator:
+briefing lines render ("No alarm set", "Nothing on your calendar today", "1 waiting on you ·
+1 running"); the alarm line opens Daybook; a watch added from Today shows on Today and under
+Activity → Routines with a WorkManager job scheduled.
+
+- [ ] UNVERIFIED: Ideas on a device (no commitment memory could be created on the emulator;
+  the Memory screen's add did not save on a quick try, not investigated)
+- [ ] UNVERIFIED: a watch run with a real model (alert on change, silence on NO_CHANGE)
+- [ ] Next: phase 5 — Library unified search; Alarms editor in Compose
+
 ## 2026-11-01 — rebuild phase 3: Talk upgrades
 
 `FollowUpQueue`: a message sent mid-reply used to be cleared and dropped (L-007); it now
