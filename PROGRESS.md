@@ -1,5 +1,28 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 0+1: one assistant, four tabs
+
+Plan: `docs/REBUILD_PLAN.md` (OpenMuse-inspired: one main conversation, durable tasks,
+reviews, Today briefing, one Library). Phase 0: the uncommitted WIP on `ccr-b107e716-mc0grf`
+was committed (`24ee1ae`, agent-core `37fcf48`, local only) and merged to master (`3234493`).
+Phase 1 (branch `rebuild/cohesive-shell`): bottom bar is Talk / Today / Library / Activity;
+Talk is the stored main conversation (`JeevesSettings.mainConversationId`); Settings opens
+from the avatar and is regrouped; developer screens sit behind a Lab switch
+(`JeevesSettings.labEnabled`). No route removed. Notes now leaves on one back press when
+opened inside Jeeves.
+
+**VERIFIED:** `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (703 tests, 0 failures);
+debug APK on the Pixel_7 x86_64 emulator: Talk opens first with the bottom bar, each tab
+renders, avatar opens Settings, the Lab switch shows/hides the Lab group, Notes opens from
+Library and returns on one back, Talk's menu opens the chat list.
+
+- [ ] UNVERIFIED: soft-keyboard layout on Talk (the emulator showed no IME)
+- [ ] UNVERIFIED: on the S24U; `tools/preflight.sh` not run (unit tests run directly)
+- [ ] UNVERIFIED: agent-core `37fcf48` is not pushed, so CI cannot resolve the pin yet
+- [ ] Build note: from the long worktree path the llama.cpp CMake build fails (ninja stamp
+  path > 260 chars). Build from a short path (`E:\jb` detached worktree).
+- [ ] Next: phase 2 — one `Task` model behind Kanban/Delegate/CRON/bots + Reviews inbox
+
 ## 2026-10-04 — feature evolution + Tinker hot-fixes ported from Hermes
 
 Ported Hermes-Agent-Android PR #20 (merge `e9a681c`): the feature-evolution app glue
