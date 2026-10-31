@@ -553,11 +553,15 @@ fun NotesListScreen(
 
     // On the home list: back closes an open drawer; otherwise require a second
     // back press within 2s to exit, with a toast confirming the first press.
+    // Opened from inside Jeeves (EXTRA_EMBEDDED), Notes is one screen of the app,
+    // so a single back returns to Jeeves instead of asking to "exit".
     val context = LocalContext.current
     var lastBackPressTime by remember { mutableStateOf(0L) }
     BackHandler {
         if (drawerState.isOpen) {
             scope.launch { drawerState.close() }
+        } else if ((context as? Activity)?.intent?.getBooleanExtra("EXTRA_EMBEDDED", false) == true) {
+            (context as? Activity)?.finish()
         } else {
             val now = System.currentTimeMillis()
             if (now - lastBackPressTime < 2000L) {
