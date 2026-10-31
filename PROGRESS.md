@@ -1,5 +1,24 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 2: one Activity list, approvals everywhere
+
+`data/work/WorkItem` + `WorkRepository`: a live read model over Kanban tickets, delegated
+AgentTasks and cron routines with one state set; the Activity tab lists it with filter chips
+(All / Needs you / In progress / Routines / Finished) and each row opens its existing screen.
+The pending tool approval now shows on any screen without its own dialog, as a card on
+Activity, and as a count on the Activity tab badge (`ShellViewModel`). No Room migration
+(deviation from the plan, see commit `5ca4064`).
+
+**VERIFIED:** `:app:testDebugUnitTest` 709 tests, 0 failures (`WorkItemsTest` +6). Emulator:
+seeded tickets appear with mapped states and counts; moving one to Review makes it "Needs
+you", updates the chip count and shows badge 1 on the Activity tab; rows open ticket detail.
+
+- [ ] UNVERIFIED: a tool approval raised by a routine/background task while on another tab
+  (needs a configured model); the Activity approval card was not exercised
+- [ ] UNVERIFIED: background-task and routine rows on a device (mapping is unit-tested)
+- [ ] Next: phase 3 — Talk upgrades (plan/result cards, follow-up queue, status avatar,
+  profile button on Talk)
+
 ## 2026-11-01 — rebuild phase 0+1: one assistant, four tabs
 
 Plan: `docs/REBUILD_PLAN.md` (OpenMuse-inspired: one main conversation, durable tasks,
