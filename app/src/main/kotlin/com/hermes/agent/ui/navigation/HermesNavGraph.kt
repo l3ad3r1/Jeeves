@@ -115,6 +115,20 @@ fun HermesNavGraph(
 
     val showBottomBar = currentRoute in bottomNavDestinations.map { it.route }.toSet()
 
+    // A tool call waiting for approval used to surface only inside a chat or the Bots screen,
+    // so a request raised by background work (a routine, a delegated task) timed out unseen
+    // anywhere else. The shell shows it everywhere those screens don't show their own.
+    val shellViewModel: com.hermes.agent.ui.activity.ShellViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val pendingApproval by shellViewModel.pendingApproval.collectAsStateWithLifecycle()
+    val needsYouCount by shellViewModel.needsYouCount.collectAsStateWithLifecycle()
+    val routeShowsOwnApproval = currentRoute == TopLevelDestination.TALK.route ||
+        currentRoute == TopLevelDestination.CHAT.route ||
+        currentRoute == "bots" ||
+        currentRoute == TopLevelDestination.ACTIVITY.route // shows it as a card
+    if (!routeShowsOwnApproval) {
+        pendingApproval?.let { com.hermes.agent.ui.components.ToolApprovalDialog(it, shellViewModel::answer) }
+    }
+
     Scaffold(
         bottomBar = {
             if (showBottomBar) {
@@ -163,11 +177,18 @@ fun HermesNavGraph(
                                         .padding(horizontal = 20.dp, vertical = 6.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        dest.icon,
-                                        contentDescription = null,
-                                        tint = if (selected && themeStyle != ThemeStyle.CLASSIC) accent else LocalContentColor.current,
-                                    )
+                                    val badge = if (dest == TopLevelDestination.ACTIVITY) needsYouCount else 0
+                                    androidx.compose.material3.BadgedBox(
+                                        badge = {
+                                            if (badge > 0) androidx.compose.material3.Badge { Text(badge.toString()) }
+                                        },
+                                    ) {
+                                        Icon(
+                                            dest.icon,
+                                            contentDescription = null,
+                                            tint = if (selected && themeStyle != ThemeStyle.CLASSIC) accent else LocalContentColor.current,
+                                        )
+                                    }
                                 }
                             },
                             label = { Text(dest.label) },

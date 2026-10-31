@@ -295,36 +295,7 @@ fun ChatScreen(
     } // closes ModalNavigationDrawer
 
     pendingConfirmation?.let { pending ->
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { viewModel.submitToolConfirmation(pending.id, false) },
-            title = { Text("Approve Action") },
-            text = {
-                Column {
-                    Text("Jeeves wants to run the following tool:")
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = pending.call.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = pending.call.arguments.entries.joinToString("\n") { "${it.key}: ${it.value}" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { viewModel.submitToolConfirmation(pending.id, true) }) {
-                    Text("Allow")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.submitToolConfirmation(pending.id, false) }) {
-                    Text("Deny")
-                }
-            }
-        )
+        com.hermes.agent.ui.components.ToolApprovalDialog(pending, viewModel::submitToolConfirmation)
     }
 }
 
