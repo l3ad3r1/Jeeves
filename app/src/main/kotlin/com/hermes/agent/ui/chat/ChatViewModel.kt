@@ -103,6 +103,9 @@ class ChatViewModel @Inject constructor(
 
     private val followUps = FollowUpQueue()
 
+    /** The first turn's auto-title, applied again once that turn has created the conversation row. */
+    private var pendingAutoTitle: String? = null
+
     /** Messages sent while a reply was streaming, in the order they will go out. */
     val queuedMessages: StateFlow<List<QueuedMessage>> = followUps.items
 
@@ -115,6 +118,13 @@ class ChatViewModel @Inject constructor(
             var wasSending = false
             _ephemeral.collect { state ->
                 if (wasSending && !state.isSending) {
+                    // A chat opened by a fresh id (Talk's main thread, "new chat") has no row
+                    // until the turn stores its first message, so the rename made when sending
+                    // changed nothing and the chat stayed "New conversation". Repeat it now.
+                    pendingAutoTitle?.let { title ->
+                        pendingAutoTitle = null
+                        launch { runCatching { conversationRepository.renameConversation(conversationId, title) } }
+                    }
                     val failed = state.errorMessage != null || state.rateLimitRetry != null
                     followUps.onTurnEnded(failed)?.let { sendMessage(it.text) }
                 }
@@ -402,6 +412,7 @@ class ChatViewModel @Inject constructor(
                     val autoTitle = if (firstLine.length > 60) firstLine.take(59).trimEnd() + "…" else firstLine
                     if (autoTitle.isNotEmpty()) {
                         runCatching { conversationRepository.renameConversation(conversationId, autoTitle) }
+                        pendingAutoTitle = autoTitle
                     }
                 }
                 if (ultraSkillInterceptor.intercept(conversationId, trimmed)) {
