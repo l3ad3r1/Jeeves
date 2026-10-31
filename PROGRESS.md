@@ -1,5 +1,27 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 6: cleanup, docs, preflight, S24 Ultra pass
+
+No route was dead (each is still reached from a tab, Settings or Lab), so none was removed;
+the task board and background tasks, formerly tab roots, got back arrows and the names
+Activity uses (Task board, Background tasks, Routines). 24 point-in-time docs moved to
+`docs/archive/` with every reference rewritten; README gains "How Jeeves is organised";
+AGENTS.md points at `docs/REBUILD_PLAN.md`, which now records what each phase delivered.
+`tools/preflight.sh` had failed L-004 since 1e88e07 (repair repo literal); the repo now comes
+from `jeeves.reportsRepo` via `BuildConfig.REPORTS_REPO`.
+
+**VERIFIED:** `tools/preflight.sh` PASSED (ledger greps, all modules, debug APK, 726 tests).
+S24 Ultra (debug build `com.jeeves.app.debug`, separate from the installed `com.jeeves.app`):
+onboarding, Talk (status face opens Activity, Settings button, auto-title, composer above the
+keyboard), Today briefing, alarm line opens Daybook, Library search finds and opens a chat,
+Activity list, Task board and Background tasks back arrows.
+
+- [ ] UNVERIFIED on device: anything needing a model (queue mid-reply, watch runs, approvals
+  raised by background work), Ideas, a note opened from search
+- [ ] Not pushed: this branch and agent-core `37fcf48` (CI cannot resolve the pin until it is)
+- [ ] Open from the plan: typed result cards, durable reviews + stored task model, PC as
+  agent computer
+
 ## 2026-11-01 — rebuild phase 5: one Library search
 
 `LibrarySearch` searches notes (prompt-safe: no locked/encrypted), chats (FTS4, query
