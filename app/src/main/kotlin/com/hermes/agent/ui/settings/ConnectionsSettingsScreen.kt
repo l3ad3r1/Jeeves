@@ -14,6 +14,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,12 +30,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.hermes.agent.data.remote.TailnetStatus
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -113,6 +121,18 @@ fun ConnectionsSettingsScreen(
                 onTestConnection = viewModel::testHomeAssistantConnection,
             )
 
+            SectionHeader(text = "Tailnet (experimental)")
+            TailnetSection(viewModel = viewModel)
+
+            SectionHeader(text = "Remote gateway")
+            RemoteGatewaySection(
+                settings = settings,
+                onToggle = viewModel::setRemoteGatewayEnabled,
+                onUrl = viewModel::setRemoteGatewayUrl,
+                onApiKey = viewModel::setRemoteGatewayApiKey,
+                onTestConnection = viewModel::testRemoteGatewayConnection,
+            )
+
             SectionHeader(text = "MCP servers")
             McpServersSection()
         }
@@ -168,28 +188,18 @@ private fun ApiServerSection(
                     } else {
                         PasswordVisualTransformation()
                     },
+                    trailingIcon = { RevealToggle(tokenVisible) { tokenVisible = !tokenVisible } },
                     colors = hermesFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(
+                OutlinedButton(
+                    onClick = {
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("Jeeves API key", settings.apiServerKey),
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedButton(
-                        onClick = { tokenVisible = !tokenVisible },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(if (tokenVisible) "Hide token" else "Reveal token")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            clipboard?.setPrimaryClip(
-                                android.content.ClipData.newPlainText("Jeeves API key", settings.apiServerKey),
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("Copy token") }
-                }
+                ) { Text("Copy token") }
                 OutlinedButton(
                     onClick = { confirmRegeneration = true },
                     modifier = Modifier.fillMaxWidth(),
@@ -203,10 +213,9 @@ private fun ApiServerSection(
                     checked = settings.apiServerAllowLan,
                     onCheckedChange = onAllowLan,
                 )
-                Text(
+                InfoNote(
+                    "When changes apply",
                     "Changing LAN or port takes effect the next time you toggle the server off and on.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -238,15 +247,15 @@ private fun RemoteShellSection(
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
+            InfoNote(
+                "About the remote shell",
                 "Let the shell tool run commands on a remote host over SSH " +
                     "(target='remote'). Through SSH you also reach Docker on that host " +
                     "(docker exec …). Leave the host blank to keep the shell on-device only.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            var host by remember(settings.sshHost) { mutableStateOf(settings.sshHost) }
+            val hostField = rememberSettingText(settings.sshHost)
+            var host by hostField::text
             OutlinedTextField(
                 value = host,
                 onValueChange = { host = it; onHost(it) },
@@ -254,20 +263,22 @@ private fun RemoteShellSection(
                 placeholder = { Text("192.168.1.10 or example.com") },
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(hostField),
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                var user by remember(settings.sshUser) { mutableStateOf(settings.sshUser) }
+                val userField = rememberSettingText(settings.sshUser)
+                var user by userField::text
                 OutlinedTextField(
                     value = user,
                     onValueChange = { user = it; onUser(it) },
                     label = { Text("User") },
                     singleLine = true,
                     colors = hermesFieldColors(),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).settingFocus(userField),
                 )
-                var portText by remember(settings.sshPort) { mutableStateOf(settings.sshPort.toString()) }
+                val portTextField = rememberSettingText(settings.sshPort.toString())
+                var portText by portTextField::text
                 OutlinedTextField(
                     value = portText,
                     onValueChange = {
@@ -277,11 +288,12 @@ private fun RemoteShellSection(
                     label = { Text("Port") },
                     singleLine = true,
                     colors = hermesFieldColors(),
-                    modifier = Modifier.width(96.dp),
+                    modifier = Modifier.width(96.dp).settingFocus(portTextField),
                 )
             }
 
-            var password by remember(settings.sshPassword) { mutableStateOf(settings.sshPassword) }
+            val passwordField = rememberSettingText(settings.sshPassword)
+            var password by passwordField::text
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; onPassword(it) },
@@ -290,12 +302,11 @@ private fun RemoteShellSection(
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(passwordField),
             )
 
-            var hostFingerprint by remember(settings.sshHostFingerprint) {
-                mutableStateOf(settings.sshHostFingerprint)
-            }
+            val hostFingerprintField = rememberSettingText(settings.sshHostFingerprint)
+            var hostFingerprint by hostFingerprintField::text
             OutlinedTextField(
                 value = hostFingerprint,
                 onValueChange = { hostFingerprint = it; onHostFingerprint(it) },
@@ -304,7 +315,7 @@ private fun RemoteShellSection(
                 supportingText = { Text("Verify this fingerprint out of band before saving it.") },
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(hostFingerprintField),
             )
         }
     }
@@ -325,13 +336,13 @@ private fun HomeAssistantSection(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
+            InfoNote(
+                "About Home Assistant control",
                 "Control lights, switches, climates, and scenes via your local or remote Home Assistant instance.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            var url by remember(settings.homeAssistantUrl) { mutableStateOf(settings.homeAssistantUrl) }
+            val urlField = rememberSettingText(settings.homeAssistantUrl)
+            var url by urlField::text
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it; onUrl(it) },
@@ -339,45 +350,36 @@ private fun HomeAssistantSection(
                 placeholder = { Text("http://homeassistant.local:8123") },
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(urlField),
             )
 
-            var token by remember(settings.homeAssistantToken) { mutableStateOf(settings.homeAssistantToken) }
+            val tokenField = rememberSettingText(settings.homeAssistantToken)
+            var token by tokenField::text
             OutlinedTextField(
                 value = token,
                 onValueChange = { token = it; onToken(it) },
                 label = { Text("Long-lived access token") },
                 supportingText = { Text("Create under Profile -> Security -> Long-Lived Access Tokens in Home Assistant.") },
                 visualTransformation = if (tokenVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = { RevealToggle(tokenVisible) { tokenVisible = !tokenVisible } },
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(tokenField),
             )
 
-            Row(
+            OutlinedButton(
+                onClick = {
+                    testing = true
+                    testResult = null
+                    onTestConnection { success, message ->
+                        testing = false
+                        testResult = success to message
+                    }
+                },
+                enabled = !testing,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(
-                    onClick = { tokenVisible = !tokenVisible },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(if (tokenVisible) "Hide token" else "Reveal token")
-                }
-                OutlinedButton(
-                    onClick = {
-                        testing = true
-                        testResult = null
-                        onTestConnection { success, message ->
-                            testing = false
-                            testResult = success to message
-                        }
-                    },
-                    enabled = !testing,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(if (testing) "Testing…" else "Test connection")
-                }
+                Text(if (testing) "Testing…" else "Test connection")
             }
 
             testResult?.let { (success, message) ->
@@ -389,9 +391,8 @@ private fun HomeAssistantSection(
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            var dashboard by remember(settings.homeAssistantDashboardPath) {
-                mutableStateOf(settings.homeAssistantDashboardPath)
-            }
+            val dashboardField = rememberSettingText(settings.homeAssistantDashboardPath)
+            var dashboard by dashboardField::text
             OutlinedTextField(
                 value = dashboard,
                 onValueChange = { dashboard = it; onDashboardPath(it) },
@@ -400,13 +401,305 @@ private fun HomeAssistantSection(
                 supportingText = { Text("Relative to the base URL. Leave blank for the default dashboard.") },
                 singleLine = true,
                 colors = hermesFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().settingFocus(dashboardField),
             )
             ToggleRow(
                 title = "Show on Home screen",
                 subtitle = "Add a Home Assistant tile to the Home dashboard that opens this dashboard in-app.",
                 checked = settings.homeAssistantDashboardEnabled,
                 onCheckedChange = onDashboardEnabled,
+            )
+        }
+    }
+}
+
+/**
+ * SPIKE: the in-app Tailscale node. With it running, the gateway URL below is reached over
+ * the tailnet with no Tailscale app installed and no VPN permission.
+ */
+@Composable
+private fun TailnetSection(viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf<TailnetStatus?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var logs by remember { mutableStateOf("") }
+    // Sign-in link already opened for the user's own Start-node tap; keyed by URL so a new
+    // link (a fresh login attempt) is opened again, but the same link is not reopened on every poll.
+    var startedByUser by remember { mutableStateOf(false) }
+    var openedUrl by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            viewModel.refreshTailnet { status = it }
+            kotlinx.coroutines.delay(2000)
+        }
+    }
+
+    val pendingUrl = status?.authUrl
+    LaunchedEffect(pendingUrl, startedByUser) {
+        if (startedByUser && pendingUrl != null && pendingUrl != openedUrl) {
+            openedUrl = pendingUrl
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(pendingUrl))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val current = status
+            Text(
+                text = buildString {
+                    append("State: ").append(current?.state ?: "…")
+                    current?.hostname?.let { append("\nNode: ").append(it) }
+                    current?.addresses?.takeIf { it.isNotEmpty() }?.let { append("\nAddress: ").append(it.joinToString(", ")) }
+                    current?.error?.let { append("\nError: ").append(it) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (current?.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        if (current?.running == true) {
+                            viewModel.stopTailnet { status = it; busy = false }
+                        } else {
+                            startedByUser = true
+                            openedUrl = null
+                            viewModel.startTailnet { status = it; busy = false }
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    contentPadding = SettingsButtonPadding,
+                ) {
+                    ButtonLabel(if (current?.running == true) "Stop node" else "Start node")
+                }
+                OutlinedButton(
+                    onClick = { viewModel.tailnetLogs { logs = it.takeLast(2000) } },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = SettingsButtonPadding,
+                ) {
+                    ButtonLabel("Show logs")
+                }
+            }
+
+            // Sign-in is shown whenever the node needs it, including after an app restart with
+            // the node left on. Tailscale's server takes several seconds to return the link, so
+            // say so instead of showing nothing.
+            if (current?.state == "NeedsLogin") {
+                val url = current.authUrl
+                if (url == null) {
+                    Text(
+                        "Getting your Tailscale sign-in link…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        "Sign in to finish connecting this device to your tailnet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Button(
+                        onClick = {
+                            openedUrl = url
+                            runCatching {
+                                context.startActivity(
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Sign in to Tailscale")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("Tailscale sign-in link", url))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = SettingsButtonPadding,
+                    ) {
+                        ButtonLabel("Copy link")
+                    }
+                }
+            }
+
+            if (logs.isNotBlank()) {
+                Text(logs, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            InfoNote(
+                "About this node",
+                "Experimental. The node runs inside this app only — no VPN permission, and " +
+                    "nothing else on the phone is rerouted. It keeps its key in this app's storage, " +
+                    "so signing in is a one-time step.",
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteGatewaySection(
+    settings: UserSettings,
+    onToggle: (Boolean) -> Unit,
+    onUrl: (String) -> Unit,
+    onApiKey: (String) -> Unit,
+    onTestConnection: (String, String, (Boolean, String) -> Unit) -> Unit,
+) {
+    var keyVisible by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ToggleRow(
+                title = "Use remote gateway",
+                subtitle = "Delegate all agent execution to a PC Hermes gateway. " +
+                    "The PC is the canonical conversation store; the phone is a chat + " +
+                    "approval surface. Requires app restart to take effect.",
+                checked = settings.remoteGatewayEnabled,
+                onCheckedChange = onToggle,
+            )
+
+            // URL and key stay visible with thin-client mode off: the desktop_bots tool uses them too.
+            HorizontalDivider()
+
+            InfoNote(
+                "Which address to use",
+                "Point at your PC's Hermes gateway. The gateway runs " +
+                    "`hermes gateway` and exposes an API server (default port 8642). " +
+                    "Use a hostname the phone can resolve: an mDNS name " +
+                    "(http://hermes-pc.local:8642) on your LAN, or a Tailscale " +
+                    "MagicDNS name (http://mymachine.tailnet.ts.net:8642). " +
+                    "Cleartext HTTP is allowed for these hosts; for a raw IP " +
+                    "use HTTPS, Tailscale Serve, or a reverse proxy.",
+            )
+
+            // Seeded once, not re-keyed on the stored value: persisting per keystroke and
+            // re-seeding from the settings flow reorders characters while typing. The settings
+            // flow's first emission is the empty default, though, so adopt the stored URL when it
+            // arrives and the field has not been edited — otherwise the blank seed was written
+            // back over a saved URL.
+            var url by rememberSaveable { mutableStateOf(settings.remoteGatewayUrl) }
+            var urlEdited by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(settings.remoteGatewayUrl) {
+                if (!urlEdited && url != settings.remoteGatewayUrl) url = settings.remoteGatewayUrl
+            }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it; urlEdited = true },
+                label = { Text("Gateway URL") },
+                placeholder = { Text("http://hermes-pc.local:8642") },
+                singleLine = true,
+                colors = hermesFieldColors(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focusState ->
+                    if (!focusState.isFocused && url != settings.remoteGatewayUrl) onUrl(url)
+                },
+            )
+
+            var key by remember(settings.remoteGatewayApiKey) {
+                mutableStateOf(settings.remoteGatewayApiKey)
+            }
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text("Gateway API key") },
+                supportingText = { Text("The PC's API_SERVER_KEY (set in ~/.hermes/.env).") },
+                visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = { RevealToggle(keyVisible) { keyVisible = !keyVisible } },
+                singleLine = true,
+                colors = hermesFieldColors(),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focusState ->
+                    // Persist on focus loss, not per keystroke: the API key
+                    // is encrypted with the hardware Keystore on every write,
+                    // which is far too slow to run for each character typed.
+                    if (!focusState.isFocused && key != settings.remoteGatewayApiKey) {
+                        onApiKey(key)
+                    }
+                },
+            )
+
+            val focusManager = LocalFocusManager.current
+            SaveBar(
+                dirty = url != settings.remoteGatewayUrl || key != settings.remoteGatewayApiKey,
+                onSave = {
+                    if (url != settings.remoteGatewayUrl) onUrl(url)
+                    if (key != settings.remoteGatewayApiKey) onApiKey(key)
+                    focusManager.clearFocus()
+                },
+            )
+
+            // Leaving the screen with a field still focused never reports focus loss, so what was
+            // typed was silently dropped. Commit any pending edit on the way out.
+            val latestUrl by rememberUpdatedState(url)
+            val latestKey by rememberUpdatedState(key)
+            val latestSettings by rememberUpdatedState(settings)
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (latestUrl != latestSettings.remoteGatewayUrl) onUrl(latestUrl)
+                    if (latestKey != latestSettings.remoteGatewayApiKey) onApiKey(latestKey)
+                }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    // The field saves on focus loss; save explicitly too
+                    // in case the button press consumed the focus event. The URL as
+                    // well: this used to save only the key, so a test could report
+                    // "Connected" for a URL that was never stored.
+                    if (url != settings.remoteGatewayUrl) onUrl(url)
+                    if (key != settings.remoteGatewayApiKey) onApiKey(key)
+                    testing = true
+                    testResult = null
+                    onTestConnection(url, key) { success, message ->
+                        testing = false
+                        testResult = success to message
+                    }
+                },
+                enabled = !testing,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(if (testing) "Testing…" else "Test connection")
+            }
+
+            testResult?.let { (success, message) ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (success) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                )
+            }
+
+            HorizontalDivider()
+            InfoNote(
+                "What the remote gateway does",
+                "When enabled, conversations on this phone map to PC gateway " +
+                    "sessions. A turn sent from the phone appears on the PC, and " +
+                    "vice versa. Tool approvals are forwarded to the phone's " +
+                    "existing approval dialog.",
+            )
+            HorizontalDivider()
+            InfoNote(
+                "Security",
+                "The phone inherits the full authority of the PC " +
+                    "gateway — terminal, file operations, everything the agent " +
+                    "can do. The API key is stored in the Android Keystore and " +
+                    "never leaves the device, but anyone with the key can drive " +
+                    "the agent. For a scoped connection, configure a dedicated " +
+                    "gateway profile (e.g. /p/phone/) with a restricted toolset " +
+                    "and point this URL at that profile prefix. The gateway is " +
+                    "the enforcement point — the phone cannot self-limit tools " +
+                    "that the PC has already started.",
+                textColor = MaterialTheme.colorScheme.error,
             )
         }
     }
@@ -435,12 +728,11 @@ private fun McpServersSection(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
+            InfoNote(
+                "About MCP servers",
                 "Connect Model Context Protocol servers over HTTP or SSE. Their tools become " +
                     "available to the agent, namespaced per server and confirmation-gated before " +
                     "they run.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             if (servers.isEmpty()) {
@@ -486,7 +778,7 @@ private fun McpServersSection(
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -495,14 +787,16 @@ private fun McpServersSection(
                         },
                         enabled = server.enabled && busyServerId == null,
                         modifier = Modifier.weight(1f),
+                        contentPadding = SettingsButtonPadding,
                     ) {
-                        Text(if (busyServerId == server.id) "Syncing..." else "Sync tools")
+                        ButtonLabel(if (busyServerId == server.id) "Syncing..." else "Sync tools")
                     }
                     OutlinedButton(
                         onClick = { pendingDelete = server },
                         modifier = Modifier.weight(1f),
+                        contentPadding = SettingsButtonPadding,
                     ) {
-                        Text("Remove")
+                        ButtonLabel("Remove")
                     }
                 }
             }
@@ -586,14 +880,15 @@ private fun AddMcpServerDialog(
                     onValueChange = { url = it },
                     label = { Text("URL") },
                     placeholder = { Text("https://example.com/mcp") },
-                    supportingText = {
-                        Text("HTTP or SSE endpoint. Servers that run as a local process are not " +
-                            "supported in the app sandbox - run them under Termux and point here " +
-                            "at their localhost port.")
-                    },
                     singleLine = true,
                     colors = hermesFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
+                )
+                InfoNote(
+                    "About the URL",
+                    "HTTP or SSE endpoint. Servers that run as a local process are not " +
+                        "supported in the app sandbox - run them under Termux and point here " +
+                        "at their localhost port.",
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     McpTransportType.entries.forEach { option ->

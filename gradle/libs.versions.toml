@@ -12,6 +12,7 @@ lifecycle = "2.8.6"
 activityCompose = "1.9.2"
 navigationCompose = "2.8.1"
 composeBom = "2024.09.02"
+materialKolor = "4.1.1"
 hiltNavigationCompose = "1.2.0"
 datastorePreferences = "1.1.1"
 workRuntimeKtx = "2.10.0"   # raised from 2.9.1 to match Octo Jotter
@@ -33,16 +34,18 @@ securityCrypto = "1.1.0-alpha06"
 moshi = "1.15.2"
 rhino = "1.7.14.1"           # pure-JVM JS engine for the script sandbox; .1 patches GHSA-3w8q-xq97-5j7x
 browser = "1.8.0"              # Custom Tabs, for the OAuth sign-in hand-off
+shizuku = "13.1.5"              # privileged shell (ADB UID 2000)
 
 # Sassy Butler (:feature:butler) — View-based UI + on-device ONNX TTS
 appcompat = "1.7.0"          # AlarmActivity / MainAlarmSetupActivity are AppCompatActivity
 material = "1.12.0"          # Theme.SassyButler parents on Theme.MaterialComponents
 constraintlayout = "2.2.1"
-onnxruntime = "1.22.0"
+onnxruntime = "1.31.0"
 
 # Networking
 retrofit = "2.12.0"   # raised from 2.11.0 to match Octo Jotter (converter-moshi shares this ref)
 okhttp = "4.12.0"
+jsoup = "1.18.3"
 retrofitKotlinxSerialization = "1.0.0"
 nanohttpd = "2.3.1"
 jsch = "0.2.20"
@@ -56,6 +59,11 @@ coroutines = "1.10.2"
 # Logging
 timber = "5.0.1"
 
+# Tinker hot-fix runtime (docs/TINKER-HOTFIX.md). Runtime only: the Tinker Gradle
+# plugin needs the Transform API AGP 8/9 removed, so patches are produced by
+# tools/tinker (tinker-patch-lib, same version) instead.
+tinker = "1.9.15.2"
+
 # Testing
 junit = "4.13.2"
 junitExt = "1.2.1"
@@ -67,12 +75,20 @@ robolectric = "4.13"
 archCoreTesting = "2.2.0"
 
 [libraries]
+# Tinker (hot-fix runtime)
+tinker-android-lib = { group = "com.tencent.tinker", name = "tinker-android-lib", version.ref = "tinker" }
+tinker-android-loader = { group = "com.tencent.tinker", name = "tinker-android-loader", version.ref = "tinker" }
+
+shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
+shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+material-color-utilities = { group = "com.materialkolor", name = "material-color-utilities", version.ref = "materialKolor" }
 # AndroidX core
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-ktx = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-ktx", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycle" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
@@ -126,6 +142,7 @@ onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 retrofit-kotlinx-serialization = { group = "com.jakewharton.retrofit", name = "retrofit2-kotlinx-serialization-converter", version.ref = "retrofitKotlinxSerialization" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
 nanohttpd = { group = "org.nanohttpd", name = "nanohttpd", version.ref = "nanohttpd" }

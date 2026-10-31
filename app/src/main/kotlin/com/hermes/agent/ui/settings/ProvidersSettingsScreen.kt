@@ -1,5 +1,7 @@
 package com.hermes.agent.ui.settings
 
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -44,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -62,6 +65,7 @@ fun ProvidersSettingsScreen(
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val modelDiscovery by viewModel.providerModelDiscovery.collectAsStateWithLifecycle()
+    val modelProbe by viewModel.providerModelProbe.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -148,17 +152,15 @@ fun ProvidersSettingsScreen(
                         onBaseUrlChange = { viewModel.setProviderBaseUrl(profile.id, it) },
                         onModelChange = { viewModel.setProviderModel(profile.id, it) },
                         onRefreshModels = { viewModel.refreshProviderModels(profile.id) },
+                        probeState = modelProbe[profile.id],
+                        onTestModel = { key, url -> viewModel.testProviderModel(profile.id, key, url) },
                         onRemove = { viewModel.removeProvider(profile.id) },
                         onStartOAuth = { ctx -> viewModel.startOAuthFlow(profile.id, ctx) },
                     )
                 }
             }
 
-            Text(
-                "Provider keys are stored with Android Keystore encryption.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            InfoNote("About key storage", "Provider keys are stored with Android Keystore encryption.")
         }
     }
 
@@ -192,7 +194,6 @@ private fun AddProviderDialog(
     var customName by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
-    var reasoningEffort by remember { mutableStateOf("") }
 
     val isCustom = selectedPresetId == "custom"
     val selectedDefinition = remember(selectedPresetId) {
@@ -293,17 +294,9 @@ private fun AddProviderDialog(
                     colors = hermesFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
                 )
-
-                Text("Reasoning effort", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("" to "Inherit", "minimal" to "Min", "low" to "Low", "medium" to "Med", "high" to "High").forEach { (value, label) ->
-                        FilterChip(
-                            selected = reasoningEffort == value,
-                            onClick = { reasoningEffort = value },
-                            label = { Text(label) },
-                        )
-                    }
-                }
+                // Reasoning effort is not set per provider here — it is driven
+                // from the chat composer (and Maestro routing aliases) at send
+                // time, so every provider is added with "inherit".
             }
         },
         confirmButton = {
@@ -311,7 +304,7 @@ private fun AddProviderDialog(
                 onClick = {
                     val finalName = if (isCustom) customName.ifBlank { "Custom Provider" } else (selectedDefinition?.name ?: "Provider")
                     val finalUrl = baseUrl.ifBlank { selectedDefinition?.defaultBaseUrl.orEmpty() }
-                    onAdd(selectedPresetId, finalName, finalUrl, apiKey, reasoningEffort)
+                    onAdd(selectedPresetId, finalName, finalUrl, apiKey, "")
                 },
                 enabled = baseUrl.isNotBlank() || !isCustom,
             ) {
@@ -336,6 +329,8 @@ private fun ProviderCredentialCard(
     onBaseUrlChange: (String) -> Unit,
     onModelChange: (String) -> Unit,
     onRefreshModels: () -> Unit,
+    probeState: ModelProbeUiState?,
+    onTestModel: (apiKey: String, baseUrl: String) -> Unit,
     onRemove: () -> Unit,
     onStartOAuth: (android.content.Context) -> Unit = {},
 ) {
@@ -343,6 +338,13 @@ private fun ProviderCredentialCard(
     var apiKey by remember(profile.apiKey) { mutableStateOf(profile.apiKey) }
     val keyMismatch = CloudKeyValidator.mismatchWarning(profile.id, profile.name, apiKey)
     var baseUrl by remember(profile.baseUrl) { mutableStateOf(profile.baseUrl) }
+    val focusManager = LocalFocusManager.current
+    val dirty = apiKey != profile.apiKey || baseUrl != profile.baseUrl
+    val save = {
+        if (apiKey != profile.apiKey) onApiKeyChange(apiKey)
+        if (baseUrl != profile.baseUrl) onBaseUrlChange(baseUrl)
+        focusManager.clearFocus()
+    }
 
     DisposableEffect(profile.id) {
         onDispose {
@@ -422,6 +424,8 @@ private fun ProviderCredentialCard(
             )
 
             ProviderModelDropdown(
+                providerId = profile.id,
+                baseUrl = profile.baseUrl,
                 selectedModel = profile.model,
                 state = modelState,
                 onSelect = onModelChange,
@@ -442,6 +446,98 @@ private fun ProviderCredentialCard(
                         }
                     },
             )
+
+            SaveBar(dirty = dirty, onSave = save)
+
+            ModelProbeSection(
+                model = profile.model,
+                state = probeState,
+                enabled = profile.model.isNotBlank() && baseUrl.isNotBlank(),
+                // Tests what was typed, so save it first: a pass must describe the stored setting.
+                onTest = { save(); onTestModel(apiKey, baseUrl) },
+            )
+        }
+    }
+}
+
+/**
+ * "Test model": checks the selected model can reply, stream, call a tool, use the
+ * result and follow a conversation, so a model that only chats is caught here
+ * rather than by a tool call that never comes.
+ */
+@Composable
+private fun ModelProbeSection(
+    model: String,
+    state: ModelProbeUiState?,
+    enabled: Boolean,
+    onTest: () -> Unit,
+) {
+    val running = state is ModelProbeUiState.Running
+    OutlinedButton(
+        onClick = onTest,
+        enabled = enabled && !running,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (running) {
+            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Testing $model…")
+        } else {
+            Text("Test model")
+        }
+    }
+    if (state is ModelProbeUiState.Done) {
+        val passed = state.results.count { it.passed }
+        Text(
+            "${state.model}: $passed of ${state.results.size} checks passed",
+            style = MaterialTheme.typography.labelLarge,
+        )
+        state.results.forEach { result ->
+            Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    if (result.passed) "✓" else "✗",
+                    color = if (result.passed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.width(20.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(result.check.label, style = MaterialTheme.typography.bodyMedium)
+                    if (!result.passed) {
+                        Text(
+                            result.detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        val toolCheck = state.results.firstOrNull {
+            it.check == com.hermes.agent.data.llm.ModelCapabilityProbe.Check.TOOL_CALL
+        }
+        state.routedToolReliability?.let { reliability ->
+            Text(
+                if (reliability >= com.hermes.agent.data.llm.ModelCapabilityProbe.RELIABLE_TOOLS) {
+                    "Routing: cleared for tool-heavy requests."
+                } else {
+                    "Routing: tool-heavy requests will go to another model when one is available."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (toolCheck?.passed == false && toolCheck.inconclusive) {
+            Text(
+                "The tool checks got no answer, so routing is unchanged. Try again when the provider responds.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (toolCheck?.passed == false) {
+            Text(
+                "This model did not call the test tool. It can chat, but actions such as " +
+                    "setting alarms or searching the web may not work with it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
         }
     }
 }
@@ -449,6 +545,8 @@ private fun ProviderCredentialCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProviderModelDropdown(
+    providerId: String,
+    baseUrl: String,
     selectedModel: String,
     state: ModelDiscoveryUiState,
     onSelect: (String) -> Unit,
@@ -456,6 +554,12 @@ private fun ProviderModelDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val models = (state as? ModelDiscoveryUiState.Ready)?.models.orEmpty()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var favorites by remember { mutableStateOf(com.jeeves.core.settings.JeevesSettings.favoriteModels(context)) }
+    // Starred models first, otherwise in the order the provider ranked them.
+    val ordered = remember(models, favorites) { models.sortedByDescending { "$providerId|$it" in favorites } }
+    // How much of this provider's rate limit is left, when it reports one (upstream: "17% left · resets 3:00 PM").
+    val quota = remember(baseUrl, state) { com.hermes.agent.data.llm.ProviderQuota.forBaseUrl(baseUrl) }
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { if (models.isNotEmpty()) expanded = it },
@@ -472,7 +576,8 @@ private fun ProviderModelDropdown(
                         ModelDiscoveryUiState.Loading -> "Loading available models…"
                         ModelDiscoveryUiState.Empty -> "No chat models were returned by this provider."
                         is ModelDiscoveryUiState.Error -> state.message
-                        is ModelDiscoveryUiState.Ready -> "${state.models.size} available · best choice preselected"
+                        is ModelDiscoveryUiState.Ready -> "${state.models.size} available · best choice preselected" +
+                            (quota?.let { " · " + it.label() } ?: "")
                     },
                 )
             },
@@ -489,9 +594,26 @@ private fun ProviderModelDropdown(
                 .menuAnchor(),
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            models.forEach { model ->
+            ordered.forEach { model ->
+                val key = "$providerId|$model"
+                val starred = key in favorites
                 DropdownMenuItem(
                     text = { Text(model) },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = {
+                            favorites = if (starred) favorites - key else favorites + key
+                            com.jeeves.core.settings.JeevesSettings.setFavoriteModels(context, favorites)
+                        }) {
+                            androidx.compose.material3.Icon(
+                                imageVector = if (starred) {
+                                    androidx.compose.material.icons.Icons.Filled.Star
+                                } else {
+                                    androidx.compose.material.icons.Icons.Outlined.StarBorder
+                                },
+                                contentDescription = if (starred) "Unstar $model" else "Star $model",
+                            )
+                        }
+                    },
                     onClick = {
                         onSelect(model)
                         expanded = false

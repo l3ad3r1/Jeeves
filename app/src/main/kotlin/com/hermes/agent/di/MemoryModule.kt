@@ -2,7 +2,7 @@ package com.hermes.agent.di
 
 import com.hermes.agent.data.memory.EmbeddingService
 import com.hermes.agent.data.memory.InMemoryVectorStore
-import com.hermes.agent.data.memory.MiniLmEmbeddingService
+import com.hermes.agent.data.memory.EmbeddingGemmaService
 import com.hermes.agent.data.memory.VectorStore
 import dagger.Binds
 import dagger.Module
@@ -31,7 +31,7 @@ abstract class MemoryModule {
 
     @Binds
     @Singleton
-    abstract fun bindEmbeddingService(impl: MiniLmEmbeddingService): EmbeddingService
+    abstract fun bindEmbeddingService(impl: EmbeddingGemmaService): EmbeddingService
 
     @Binds
     @Singleton

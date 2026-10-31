@@ -1,11 +1,15 @@
 package com.hermes.agent.data.agent
 
+import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.data.llm.RoutingContext
+import com.hermes.agent.data.local.BotThreads
+import com.hermes.agent.data.local.LocalBotStore
 import com.hermes.agent.data.memory.ConversationLearner
 import com.hermes.agent.data.memory.UserModelService
+import com.hermes.agent.data.remote.ChiefOfBots
 import com.hermes.agent.data.tool.ToolCallExecutor
 import com.hermes.agent.domain.agent.AgentRouter
 import com.hermes.agent.domain.agent.Orchestrator
@@ -40,7 +44,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
@@ -62,6 +66,13 @@ import javax.inject.Singleton
  * routing decision ever moves ahead of tool assembly.
  */
 private const val ASSUMED_CONTEXT_TOKENS = 32_768
+
+/** A reply that begins with a tool-call envelope, tagged (`<tool_call>`) or bare (`tool_call {`). */
+private val RAW_TOOL_CALL_START = Regex("""^\s*(?:<tool_?call>|tool_call\b)""", RegexOption.IGNORE_CASE)
+
+/** An assistant message that is nothing but a tool call that never ran. */
+internal fun isRawToolCallReply(message: LlmMessage): Boolean =
+    message.role == "assistant" && RAW_TOOL_CALL_START.containsMatchIn(message.content)
 
 
 /**
@@ -102,6 +113,7 @@ class OrchestratorImpl @Inject constructor(
     private val executionPlanRepository: ExecutionPlanRepository,
     private val activityLedger: ActivityLedger,
     private val settingsRepository: com.hermes.agent.domain.settings.SettingsRepository,
+    private val localBotStore: LocalBotStore,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
@@ -112,7 +124,11 @@ class OrchestratorImpl @Inject constructor(
         userMessage: String,
         recentMessages: List<LlmMessage>,
         origin: ExecutionOrigin,
-    ): Flow<OrchestratorEvent> = flow {
+    // channelFlow, not flow: the agent loop runs inside DeferredToolScope.withScope, which adds a
+    // thread-local element to the coroutine context, and its callbacks emit from there. A plain
+    // flow refuses that ("Flow invariant is violated") and kills the turn on any deferred tool
+    // call; channelFlow's send is context-safe.
+    ): Flow<OrchestratorEvent> = channelFlow {
 
         // High-confidence phone commands bypass model inference entirely.
         // The same execution policy, confirmation UI, ledger, and tool registry
@@ -125,10 +141,10 @@ class OrchestratorImpl @Inject constructor(
             val routing = RoutingResult.Solo(deterministic.role, confidence = 1f)
             val plan = buildPlan(conversationId, userMessage, routing)
             executionPlanRepository.save(plan)
-            emit(OrchestratorEvent.PlanReady(plan))
+            send(OrchestratorEvent.PlanReady(plan))
             val step = plan.steps.single()
             executionPlanRepository.markStepRunning(step.id)
-            emit(OrchestratorEvent.StepStarted(step.id, step.agentRole))
+            send(OrchestratorEvent.StepStarted(step.id, step.agentRole))
 
             val tool = toolRegistry.byName(deterministic.call.name)
             val result = if (tool == null) {
@@ -137,16 +153,16 @@ class OrchestratorImpl @Inject constructor(
                 val decision = toolExecutionPolicy.evaluate(
                     origin,
                     deterministic.call.name,
-                    tool.descriptor.requiresConfirmation,
+                    tool.requiresConfirmation(deterministic.call.arguments),
                 )
                 val mustConfirm = decision is ToolExecutionDecision.Confirm
                 Timber.tag("DeterministicPhone").i(
                     "Matched tool=%s decision=%s requiresConfirmation=%s",
                     deterministic.call.name,
                     decision::class.simpleName,
-                    tool.descriptor.requiresConfirmation,
+                    tool.requiresConfirmation(deterministic.call.arguments),
                 )
-                emit(OrchestratorEvent.ToolCallRequested(deterministic.call, mustConfirm))
+                send(OrchestratorEvent.ToolCallRequested(deterministic.call, mustConfirm))
                 when {
                     decision is ToolExecutionDecision.Deny -> ToolResult.error(decision.reason)
                     mustConfirm && !toolConfirmationService.awaitConfirmation(deterministic.call) ->
@@ -166,7 +182,7 @@ class OrchestratorImpl @Inject constructor(
                     success = result.success,
                 ),
             )
-            emit(
+            send(
                 OrchestratorEvent.ToolCallResult(
                     deterministic.call,
                     result.output.ifEmpty { result.errorMessage.orEmpty() },
@@ -178,16 +194,25 @@ class OrchestratorImpl @Inject constructor(
                 if (result.success) StepStatus.SUCCEEDED else StepStatus.FAILED,
                 result.errorMessage,
             )
-            emit(OrchestratorEvent.StepFinished(step.id, result.success))
+            send(OrchestratorEvent.StepFinished(step.id, result.success))
             val reply = if (result.success) result.output else result.errorMessage.orEmpty()
-            emit(OrchestratorEvent.ReplyToken(reply))
-            emit(OrchestratorEvent.ReplyComplete(reply, deterministic.role, isOnDevice = true))
-            return@flow
+            send(OrchestratorEvent.ReplyToken(reply))
+            send(OrchestratorEvent.ReplyComplete(reply, deterministic.role, isOnDevice = true))
+            return@channelFlow
         }
 
         // 1. Route.
         AgentActivity.setPhase(AgentPhase.SOLVING)
-        val routing = agentRouter.route(userMessage)
+        // A persona chat — a local bot, or the Chief of Bots' own thread — is one fixed agent: the
+        // persona. Routing it by keyword sent "create a bot … that takes meeting notes" to the
+        // PRODUCTIVITY agent, whose prompt describes a `todo` tool the Chief does not have, and the
+        // small on-device model improvised from it: it replied with a raw `todo` call, and, asked to
+        // list bots, invented "ManageBots" and "Todo".
+        val routing = if (localBotStore.isLocalBot(conversationId)) {
+            RoutingResult.Solo(AgentRole.CONVERSATIONAL, confidence = 1f)
+        } else {
+            agentRouter.route(userMessage)
+        }
         val primaryRole = when (routing) {
             is RoutingResult.Solo -> routing.agent
             is RoutingResult.MultiAgent -> routing.agents.first()
@@ -198,7 +223,7 @@ class OrchestratorImpl @Inject constructor(
         // 2. Build plan.
         val plan = buildPlan(conversationId, userMessage, routing)
         executionPlanRepository.save(plan)
-        emit(OrchestratorEvent.PlanReady(plan))
+        send(OrchestratorEvent.PlanReady(plan))
 
         // 3. Load memories + user model and inject into system prompt.
         // The four context lookups are independent — run them concurrently so
@@ -261,14 +286,34 @@ class OrchestratorImpl @Inject constructor(
 
         // 4. Execute each step; collect all tool names used for learning.
         val aggregator = StringBuilder()
+        val reasoningParts = mutableListOf<String>()
+        var reasoningMillis = 0L
         val allToolsUsed = mutableListOf<String>()
         var lastProviderWasOnDevice = true
+        // Tools that actually completed. A step can fail after its work landed —
+        // the provider 500s, or on-device inference times out, on the round that
+        // was meant to word the reply. Reporting only the failure left the user
+        // with no answer at all for a task Jeeves had in fact carried out.
+        val completedWork = mutableListOf<String>()
 
         for (step in plan.steps) {
             executionPlanRepository.markStepRunning(step.id)
-            emit(OrchestratorEvent.StepStarted(step.id, step.agentRole))
+            send(OrchestratorEvent.StepStarted(step.id, step.agentRole))
 
             val agent = agentRegistry.get(step.agentRole)
+            // manage_bots is deliberately granted to no role in AgentToolAccess — it is
+            // added back in here, only for the one conversation belonging to the local bot
+            // flagged as Chief of Bots (or the Chief's own thread), rather than to every
+            // conversation of this role.
+            val availableTools = when {
+                // A persona chat is just a chat: offering the full catalogue to a small
+                // on-device model made it improvise calls to unrelated tools (desktop_bots,
+                // kanban) instead of answering. The Chief of Bots gets exactly one tool.
+                localBotStore.isChiefOfBots(conversationId) ->
+                    listOfNotNull(toolRegistry.byName("manage_bots")?.descriptor)
+                localBotStore.isLocalBot(conversationId) -> emptyList()
+                else -> agent.availableTools(toolRegistry)
+            }
             // Progressive disclosure: MCP and plugin tools hide behind the three
             // bridge tools once their schemas would eat into the context. Without
             // this call the bridge tools were advertised on every turn (with
@@ -276,7 +321,7 @@ class OrchestratorImpl @Inject constructor(
             // context size assumed here is fixed because routing has not happened
             // yet at this point - see ASSUMED_CONTEXT_TOKENS.
             val disclosure = ToolSearchEngine.evaluate(
-                agent.availableTools(toolRegistry),
+                availableTools,
                 contextWindowTokens = ASSUMED_CONTEXT_TOKENS,
             )
             val tools = disclosure.modelVisibleDescriptors
@@ -340,13 +385,42 @@ class OrchestratorImpl @Inject constructor(
             // tool schema + persona + standing/learned notes + tool-call format —
             // every turn. Per-turn recall (memory, skill match, prior-agent context)
             // goes in a second system block that the cache skips.
-            val stableSystem = agent.systemPrompt + standingBlock + supplementalBlock + toolInstruction
+            // A local bot's persona is layered on top of the role's default prompt for
+            // its own conversation thread, rather than replacing it — the default prompt
+            // carries tool-use guardrails tuned for the on-device model, and dropping them
+            // made a small model (Llama 3.2 1B) noticeably more prone to hallucinating tool
+            // calls. Every other conversation is unaffected.
+            val localPersona = localBotStore.systemPromptFor(conversationId)
+            val persona = if (localPersona != null) {
+                agent.systemPrompt + "\n\n## Custom persona for this conversation\n" + localPersona
+            } else {
+                agent.systemPrompt
+            }
+            val stableSystem = persona + standingBlock + supplementalBlock + toolInstruction
             val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock
+            // A persona chat is replayed to a small model as history, so what it once said badly
+            // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
+            // ran; it was stored as if it were an answer) made the Chief answer the next request
+            // with the same call again. Those rows carry nothing the model should imitate.
+            val history = when {
+                // Creating or removing a bot is one self-contained instruction; the thread adds
+                // nothing to it and can only mislead. Given the earlier turns, the Chief answered
+                // "remove the bot named scribe" by repeating its own earlier (invented) list of
+                // bots word for word, and never called the tool. A fresh context cannot do that.
+                BotThreads.baseOf(conversationId) == ChiefOfBots.THREAD && ChiefOfBots.looksLikeBotManagement(userMessage) ->
+                    emptyList()
+                localBotStore.isLocalBot(conversationId) -> recentMessages.filterNot(::isRawToolCallReply)
+                else -> recentMessages
+            }
             val llmMessages = buildList {
                 add(LlmMessage(role = "system", content = stableSystem))
                 if (turnContext.isNotBlank()) add(LlmMessage(role = "system", content = turnContext))
-                addAll(recentMessages)
-                if (recentMessages.none { it.role == "user" && it.content == userMessage }) {
+                addAll(history)
+                // Chat persists the turn first, so it is already the last history entry.
+                // The API server passes only earlier turns; an identical earlier "yes"
+                // must not stand in for this one, so only the last entry counts.
+                val last = history.lastOrNull()
+                if (last?.role != "user" || last.content != userMessage) {
                     add(LlmMessage(role = "user", content = userMessage))
                 }
             }
@@ -371,9 +445,9 @@ class OrchestratorImpl @Inject constructor(
                         StepStatus.FAILED,
                         decision.reason,
                     )
-                    emit(OrchestratorEvent.StepFinished(step.id, success = false))
-                    emit(OrchestratorEvent.Failed(decision.reason))
-                    return@flow
+                    send(OrchestratorEvent.StepFinished(step.id, success = false))
+                    send(OrchestratorEvent.Failed(withCompletedWork(decision.reason, completedWork)))
+                    return@channelFlow
                 }
             }
             AgentActivity.setPhase(AgentPhase.THINKING)
@@ -386,7 +460,7 @@ class OrchestratorImpl @Inject constructor(
                     origin = origin,
                     onToolRequested = { call, requiresConfirmation ->
                         AgentActivity.setPhase(AgentPhase.WORKING)
-                        emit(OrchestratorEvent.ToolCallRequested(call, requiresConfirmation))
+                        send(OrchestratorEvent.ToolCallRequested(call, requiresConfirmation))
                     },
                     confirmationGate = ToolCallExecutor.ConfirmationGate { call, requiresConfirmation ->
                         if (requiresConfirmation) toolConfirmationService.awaitConfirmation(call) else true
@@ -403,7 +477,8 @@ class OrchestratorImpl @Inject constructor(
                                 success = result.success,
                             ),
                         )
-                        emit(
+                        if (result.success) completedWork += call.name
+                        send(
                             OrchestratorEvent.ToolCallResult(
                                 call = call,
                                 output = result.output.ifEmpty { result.errorMessage.orEmpty() },
@@ -429,9 +504,9 @@ class OrchestratorImpl @Inject constructor(
             } catch (error: Exception) {
                 val message = error.message ?: "The plan step failed unexpectedly."
                 executionPlanRepository.markStepFinished(step.id, StepStatus.FAILED, message)
-                emit(OrchestratorEvent.StepFinished(step.id, success = false))
-                emit(OrchestratorEvent.Failed(message))
-                return@flow
+                send(OrchestratorEvent.StepFinished(step.id, success = false))
+                send(OrchestratorEvent.Failed(withCompletedWork(message, completedWork), error.rateLimitRetryAtMillis()))
+                return@channelFlow
             }
 
             val completed = when (loopOutcome) {
@@ -443,27 +518,33 @@ class OrchestratorImpl @Inject constructor(
                         StepStatus.FAILED,
                         loopOutcome.userMessage,
                     )
-                    emit(OrchestratorEvent.StepFinished(step.id, success = false))
-                    emit(OrchestratorEvent.Failed(loopOutcome.userMessage))
-                    return@flow
+                    send(OrchestratorEvent.StepFinished(step.id, success = false))
+                    send(OrchestratorEvent.Failed(withCompletedWork(loopOutcome.userMessage, completedWork)))
+                    return@channelFlow
                 }
             }
 
             lastProviderWasOnDevice = provider.isOnDevice
             allToolsUsed += completed.toolsInvoked
             aggregator.append(completed.reply)
+            if (completed.reasoning.isNotBlank()) {
+                reasoningParts += completed.reasoning
+                reasoningMillis += completed.reasoningMillis
+            }
             AgentActivity.setPhase(AgentPhase.COMPOSING)
-            emit(OrchestratorEvent.ReplyToken(completed.reply))
+            send(OrchestratorEvent.ReplyToken(completed.reply))
             executionPlanRepository.markStepFinished(step.id, StepStatus.SUCCEEDED)
-            emit(OrchestratorEvent.StepFinished(step.id, success = true))
+            send(OrchestratorEvent.StepFinished(step.id, success = true))
         }
 
         val finalText = aggregator.toString()
-        emit(
+        send(
             OrchestratorEvent.ReplyComplete(
                 finalText = finalText,
                 agentRole = primaryRole,
                 isOnDevice = lastProviderWasOnDevice,
+                reasoning = reasoningParts.joinToString("\n\n"),
+                reasoningMillis = reasoningMillis,
             )
         )
 
@@ -543,3 +624,16 @@ private data class ContextLookups(
     val userModel: String?,
     val skillBlock: String,
 )
+
+/**
+ * Appends the work that succeeded before [reason] stopped the turn.
+ *
+ * A tool result is durable: the task really was created, the message really was
+ * sent. When the step that follows fails, the user has to be told what already
+ * happened, or they repeat an action that has already taken effect.
+ */
+internal fun withCompletedWork(reason: String, completedWork: List<String>): String {
+    if (completedWork.isEmpty()) return reason
+    val names = completedWork.distinct().joinToString(", ")
+    return "$reason\n\nThis ran first and did take effect: $names."
+}

@@ -91,12 +91,16 @@ object CalendarSyncManager {
         val existingEventId = prefs.getLong("event_${alarm.id}", -1L)
 
         try {
-            if (existingEventId != -1L) {
-                // Update
-                val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingEventId)
-                context.contentResolver.update(updateUri, values, null, null)
+            // Only trust the remembered event id if the row is still there and belongs to us
+            val verifiedEventId = if (existingEventId != -1L && verifyEventOwnership(context, existingEventId)) existingEventId else -1L
+
+            val updated = if (verifiedEventId != -1L) {
+                val updateUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, verifiedEventId)
+                context.contentResolver.update(updateUri, values, null, null) > 0
             } else {
-                // Insert
+                false
+            }
+            if (!updated) {
                 val uri: Uri? = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
                 uri?.lastPathSegment?.toLongOrNull()?.let { newEventId ->
                     prefs.edit().putLong("event_${alarm.id}", newEventId).apply()
@@ -111,11 +115,13 @@ object CalendarSyncManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val existingEventId = prefs.getLong("event_$alarmId", -1L)
         if (existingEventId != -1L) {
-            try {
-                val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingEventId)
-                context.contentResolver.delete(deleteUri, null, null)
-            } catch (e: SecurityException) {
-                // Permission not granted
+            if (verifyEventOwnership(context, existingEventId)) {
+                try {
+                    val deleteUri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingEventId)
+                    context.contentResolver.delete(deleteUri, null, null)
+                } catch (e: SecurityException) {
+                    // Permission not granted
+                }
             }
             prefs.edit().remove("event_$alarmId").apply()
         }
@@ -152,5 +158,20 @@ object CalendarSyncManager {
             // Permission not granted
         }
         return 1L // Failsafe default
+    }
+
+    private fun verifyEventOwnership(context: Context, eventId: Long): Boolean {
+        try {
+            val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, eventId)
+            context.contentResolver.query(uri, arrayOf(CalendarContract.Events.TITLE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val title = cursor.getString(0) ?: ""
+                    return title.startsWith("Jeeves:") || title == "Jeeves Wake-up"
+                }
+            }
+        } catch (e: SecurityException) {
+            // Permission not granted
+        }
+        return false
     }
 }

@@ -1,10 +1,12 @@
 package com.hermes.agent.ui.chat
 
+import kotlinx.coroutines.delay
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hermes.agent.data.agent.ClarificationBus
 import com.hermes.agent.data.agent.TodoStore
+import com.hermes.agent.data.remote.RemoteChatRepository
 import com.hermes.agent.data.voice.VoiceInputEvent
 import com.hermes.agent.data.voice.VoiceInputManager
 import com.hermes.agent.data.voice.VoiceOutputEvent
@@ -17,11 +19,17 @@ import com.hermes.agent.domain.repository.ChatRepository
 import com.hermes.agent.domain.repository.ConversationRepository
 import com.hermes.agent.domain.repository.ExecutionPlanRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.hermes.agent.domain.model.Message
+import com.hermes.agent.domain.model.MessageRole
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -43,19 +51,120 @@ class ChatViewModel @Inject constructor(
     private val clarificationBus: ClarificationBus,
     private val todoStore: TodoStore,
     private val settingsRepository: SettingsRepository,
+    private val reasoningStore: com.hermes.agent.data.chat.ReasoningStore,
+    private val branchStore: com.hermes.agent.data.chat.BranchStore,
     private val toolConfirmationService: com.hermes.agent.domain.tool.ToolConfirmationService,
     private val executionPlanRepository: ExecutionPlanRepository,
+    private val ultraSkillInterceptor: com.hermes.agent.domain.agent.UltraSkillInterceptor,
+    private val sessionRepository: com.hermes.agent.data.repository.SessionRepository,
+    private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
+        com.hermes.agent.data.tools.SubagentMonitor(),
 ) : ViewModel() {
+
+    /** Subagents `delegate` is running for this turn, for the live card above the composer. */
+    val subagents: kotlinx.coroutines.flow.StateFlow<List<com.hermes.agent.data.tools.SubagentMonitor.Run>> =
+        subagentMonitor.runs
+
+    fun steerSubagent(id: String, note: String): Boolean = subagentMonitor.steer(id, note)
+
+    /** Stop one subagent; the parent turn carries on with what it had found so far. */
+    fun stopSubagent(id: String): Boolean = subagentMonitor.stop(id)
 
     val conversationId: String = checkNotNull(savedStateHandle["conversationId"])
 
     val pendingToolConfirmation = toolConfirmationService.pendingRequest
+
+    /** This conversation as Markdown, for the /export share sheet (same format as the chat list's export). */
+    fun exportMarkdown(onResult: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { sessionRepository.exportToMarkdown(conversationId) }
+                .onSuccess(onResult)
+                .onFailure { timber.log.Timber.w(it, "could not export conversation %s", conversationId) }
+        }
+    }
 
     fun submitToolConfirmation(requestId: String, approved: Boolean) {
         toolConfirmationService.submitConfirmation(requestId, approved)
     }
 
     private val _ephemeral = MutableStateFlow(ChatEphemeralState())
+
+    private val _branchPoints = MutableStateFlow<List<com.hermes.agent.data.chat.BranchPoint>>(emptyList())
+
+    /** Where this chat went more than one way, keyed by the message the `‹ 2 / 3 ›` switcher sits on. */
+    val branches: StateFlow<Map<String, com.hermes.agent.data.chat.BranchInfo>> =
+        combine(conversationRepository.observeMessages(conversationId), _branchPoints) { messages, points ->
+            com.hermes.agent.data.chat.BranchLogic.switchers(points, messages)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    init {
+        viewModelScope.launch { _branchPoints.value = branchStore.load(conversationId) }
+    }
+
+    /**
+     * Editing or re-running a turn removes it and everything after it. Before that happens, keep
+     * what is about to go as a branch, so the earlier version of the conversation can be brought back.
+     */
+    private suspend fun keepBranchBefore(message: Message) {
+        val messages = uiState.value.messages
+        val index = messages.indexOfFirst { it.id == message.id }
+        if (index < 0) return
+        val parentId = if (index == 0) "" else messages[index - 1].id
+        val points = com.hermes.agent.data.chat.BranchLogic.fork(
+            _branchPoints.value,
+            parentId,
+            messages.drop(index).map(com.hermes.agent.data.chat.Snap::of),
+        )
+        _branchPoints.value = points
+        branchStore.save(conversationId, points)
+    }
+
+    /** Show another branch of this chat: the current one is set aside and the chosen one put in its place. */
+    fun switchBranch(info: com.hermes.agent.data.chat.BranchInfo, targetPosition: Int) {
+        if (_ephemeral.value.isSending) return
+        viewModelScope.launch {
+            val messages = uiState.value.messages
+            val parentIndex = if (info.parentId.isEmpty()) -1 else messages.indexOfFirst { it.id == info.parentId }
+            if (parentIndex < 0 && info.parentId.isNotEmpty()) return@launch
+            val liveTail = messages.drop(parentIndex + 1)
+            val switch = com.hermes.agent.data.chat.BranchLogic.switchTo(
+                _branchPoints.value, info.parentId, targetPosition - 1,
+                liveTail.map(com.hermes.agent.data.chat.Snap::of),
+            ) ?: return@launch
+            // The rewind below deletes the live tail and the branch points are what keep
+            // it. Save them first, and put the tail back if the install fails part way.
+            val before = _branchPoints.value
+            runCatching { branchStore.save(conversationId, switch.points) }
+                .onFailure { t ->
+                    Timber.tag("Chat").w(t, "could not save branches")
+                    _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not switch to that branch.")
+                    return@launch
+                }
+            runCatching {
+                liveTail.firstOrNull()?.let { conversationRepository.rewindTo(conversationId, it) }
+                switch.install.forEach { conversationRepository.addMessage(conversationId, it.toMessage(conversationId)) }
+            }.onSuccess {
+                _branchPoints.value = switch.points
+            }.onFailure { t ->
+                Timber.tag("Chat").w(t, "could not switch branch")
+                runCatching {
+                    switch.install.firstOrNull()?.let { conversationRepository.rewindTo(conversationId, it.toMessage(conversationId)) }
+                    liveTail.forEach { conversationRepository.addMessage(conversationId, it) }
+                    branchStore.save(conversationId, before)
+                }.onFailure { Timber.tag("Chat").w(it, "could not restore the live branch") }
+                _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not switch to that branch.")
+            }
+        }
+    }
+
+    /** The saved reasoning behind each reply that has some, keyed by message id, for the "Thought for" chip. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val reasoning: StateFlow<Map<String, com.hermes.agent.data.chat.StoredReasoning>> =
+        conversationRepository.observeMessages(conversationId)
+            .map { messages -> messages.filter { it.role == MessageRole.ASSISTANT }.map { it.id } }
+            .distinctUntilChanged()
+            .mapLatest { ids -> reasoningStore.load(ids) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     /** Phase 3: text that should prefill the input bar (e.g. from voice). */
     private val _inputPrefill = MutableStateFlow("")
@@ -102,6 +211,7 @@ class ChatViewModel @Inject constructor(
                 streamingAgentRole = ephemeral.streamingAgentRole,
                 isSending = ephemeral.isSending,
                 errorMessage = ephemeral.errorMessage,
+                notice = ephemeral.notice,
                 title = conversation?.title ?: "New conversation",
                 currentPlan = ephemeral.plan,
                 toolCalls = ephemeral.toolCalls,
@@ -111,6 +221,7 @@ class ChatViewModel @Inject constructor(
                 activeModel = ephemeral.activeModel,
                 isOnDevice = ephemeral.streamingIsOnDevice,
                 pendingClarification = ephemeral.pendingClarification,
+                rateLimitRetry = ephemeral.rateLimitRetry,
             )
         }.combine(_voiceChatActive) { state, active ->
             state.copy(voiceChatActive = active)
@@ -140,6 +251,87 @@ class ChatViewModel @Inject constructor(
         settingsRepository.setReasoningEffort(effort)
     }
 
+    /**
+     * Edit a turn in place.
+     *
+     * The original turn is removed first. Prefilling the composer alone left
+     * the old message sitting above its own replacement, so an edited turn
+     * appeared twice and the model saw both — an edit is meant to change a
+     * message, not add one.
+     */
+    fun editMessage(message: Message) {
+        if (_ephemeral.value.isSending) return
+        viewModelScope.launch {
+            runCatching { keepBranchBefore(message) }
+                .onFailure { Timber.tag("Chat").w(it, "could not keep the earlier version as a branch") }
+            runCatching { conversationRepository.rewindTo(conversationId, message) }
+                .onFailure { Timber.tag("Chat").w(it, "could not clear the turn being edited") }
+            _inputPrefill.value = message.content
+        }
+    }
+
+    /**
+     * Rewind: drop this message and everything after it. Destructive by
+     * definition, so the UI confirms first; the text is handed back to the
+     * composer so the turn can be retried without retyping it.
+     */
+    fun rewindTo(message: Message) {
+        if (_ephemeral.value.isSending) return
+        viewModelScope.launch {
+            runCatching { conversationRepository.rewindTo(conversationId, message) }
+                .onSuccess { removed ->
+                    if (message.role == MessageRole.USER) _inputPrefill.value = message.content
+                    _ephemeral.value = _ephemeral.value.copy(
+                        errorMessage = null,
+                        notice = "Rewound $removed message${if (removed == 1) "" else "s"}",
+                    )
+                }
+                .onFailure { t ->
+                    Timber.tag("Chat").w(t, "rewind failed")
+                    _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not rewind this chat.")
+                }
+        }
+    }
+
+    /**
+     * Fork: copy the transcript up to this message into a new conversation and
+     * hand back its id so the caller can navigate there. Non-destructive, which
+     * is what makes it the safe counterpart to rewind.
+     */
+    fun forkFrom(message: Message, onForked: (String) -> Unit) {
+        viewModelScope.launch {
+            val title = message.content.take(40).ifBlank { "Forked chat" }
+            runCatching { conversationRepository.forkFrom(conversationId, message, title) }
+                .onSuccess(onForked)
+                .onFailure { t ->
+                    Timber.tag("Chat").w(t, "fork failed")
+                    _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not fork this chat.")
+                }
+        }
+    }
+
+    /**
+     * Re-run a turn against a different model.
+     *
+     * Like [editMessage], this replaces the turn rather than appending one:
+     * retrying used to leave "Update to high" and "[ultrabrain] Update to high"
+     * stacked in the transcript, which reads as the user asking twice.
+     */
+    fun retryWithAlias(message: Message, alias: String) {
+        if (_ephemeral.value.isSending) return
+        val cleanContent = message.content
+            .removePrefix("[ultrabrain] ")
+            .removePrefix("[quick] ")
+            .trim()
+        viewModelScope.launch {
+            runCatching { keepBranchBefore(message) }
+                .onFailure { Timber.tag("Chat").w(it, "could not keep the earlier version as a branch") }
+            runCatching { conversationRepository.rewindTo(conversationId, message) }
+                .onFailure { Timber.tag("Chat").w(it, "could not clear the turn being retried") }
+            sendMessage("[$alias] $cleanContent")
+        }
+    }
+
     fun sendMessage(
         content: String,
         attachmentUri: String? = null,
@@ -147,6 +339,9 @@ class ChatViewModel @Inject constructor(
     ) {
         val trimmed = content.trim()
         if ((trimmed.isEmpty() && attachmentUri.isNullOrBlank()) || _ephemeral.value.isSending) return
+        lastSent = Triple(trimmed, attachmentUri, attachmentMimeType)
+        retryJob?.cancel()
+        retryJob = null
 
         sendJob?.cancel()
         _ephemeral.value = ChatEphemeralState(
@@ -161,6 +356,9 @@ class ChatViewModel @Inject constructor(
         val isFirstTurn = uiState.value.messages.isEmpty()
         val titleIsDefault = uiState.value.title.isBlank() || uiState.value.title == "New conversation"
 
+        // Each turn is spoken from its own start. A cancelled or failed turn never
+        // reaches ReplyComplete, so the offset is reset here, not only there.
+        spokenTextLength = 0
         sendJob = viewModelScope.launch {
             try {
                 if (isFirstTurn && titleIsDefault && trimmed.isNotEmpty()) {
@@ -170,6 +368,13 @@ class ChatViewModel @Inject constructor(
                         runCatching { conversationRepository.renameConversation(conversationId, autoTitle) }
                     }
                 }
+                if (ultraSkillInterceptor.intercept(conversationId, trimmed)) {
+                    _ephemeral.value = ChatEphemeralState()
+                    // No reply event will come to re-open the mic in voice chat.
+                    if (_voiceChatActive.value) listenForNextTurn()
+                    return@launch
+                }
+
                 chatRepository.sendMessageOrchestrated(
                     conversationId = conversationId,
                     content = trimmed,
@@ -179,12 +384,20 @@ class ChatViewModel @Inject constructor(
                 ).collect { event ->
                     handleOrchestratorEvent(event)
                 }
+            } catch (cancelled: CancellationException) {
+                // Stopping a reply, or sending the next one while this is still
+                // streaming, cancels this job. Swallowing that here would
+                // overwrite the state [cancel] just cleared and show the user
+                // "StandaloneCoroutine was cancelled" as if the turn failed.
+                throw cancelled
             } catch (t: Throwable) {
                 Timber.tag("ChatVM").w(t, "sendMessageOrchestrated failed")
                 _ephemeral.value = _ephemeral.value.copy(
                     isSending = false,
                     errorMessage = t.message ?: "Unknown error",
                 )
+                // Failed never arrives on this path, so voice chat would stay silent.
+                if (_voiceChatActive.value) listenForNextTurn()
             }
         }
     }
@@ -283,7 +496,7 @@ class ChatViewModel @Inject constructor(
                 // would say everything twice and give no such signal.
                 val alreadySpoke = _ephemeral.value.toolCalls.any { it.name == "speak" }
                 if (!alreadySpoke && !_voiceChatActive.value && voiceOutputManager.isAvailable()) {
-                    val unreadText = acc.substring(spokenTextLength)
+                    val unreadText = acc.substring(spokenTextLength.coerceAtMost(acc.length))
                     val lastBoundary = sentenceRegex.findAll(unreadText).lastOrNull()
                     if (lastBoundary != null) {
                         val completeEnd = lastBoundary.range.last + 1
@@ -315,8 +528,11 @@ class ChatViewModel @Inject constructor(
             }
             is OrchestratorEvent.Failed -> {
                 Timber.tag("ChatVM").w("orchestration failed: %s", event.message)
+                val retryAt = event.retryAtMillis?.takeIf { lastSent != null }
                 _ephemeral.value = ChatEphemeralState(
-                    errorMessage = event.message,
+                    // A rate limit with a known reset gets the retry card instead of a toast.
+                    errorMessage = if (retryAt == null) event.message else null,
+                    rateLimitRetry = retryAt?.let { RateLimitRetry(event.message, it) },
                 )
                 // Hand the turn back rather than leaving voice chat dead after a
                 // failed reply.
@@ -329,9 +545,61 @@ class ChatViewModel @Inject constructor(
 
     fun cancel() {
         clarificationBus.cancel()
+        // Remote (thin-client) mode: cancelling the local stream alone would
+        // leave the run executing (and spending) on the PC - stop it there too.
+        (chatRepository as? RemoteChatRepository)?.stopActiveRun()
         sendJob?.cancel()
         sendJob = null
+        retryJob?.cancel()
+        retryJob = null
         _ephemeral.value = ChatEphemeralState()
+        // Stop ends the reply, not hands-free mode: listen for the next turn.
+        if (_voiceChatActive.value) listenForNextTurn()
+    }
+
+    /** What the last [sendMessage] sent, so a rate-limited turn can be sent again. */
+    private var lastSent: Triple<String, String?, String?>? = null
+    private var retryJob: Job? = null
+
+    /** Send the rate-limited turn again now. */
+    fun retryNow() {
+        val (text, uri, mime) = lastSent ?: return
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value = ChatEphemeralState()
+        sendMessage(text, uri, mime)
+    }
+
+    /**
+     * Send the rate-limited turn again when the limit lifts. Runs while this chat is open; leaving
+     * the chat or pressing Stop drops it (upstream: "usage-limit cards ... can schedule a retry").
+     */
+    fun scheduleRetry() {
+        val card = _ephemeral.value.rateLimitRetry ?: return
+        val (text, uri, mime) = lastSent ?: return
+        _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = card.copy(scheduled = true))
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            // A second past the stated reset, so the first request is not refused again.
+            delay((card.retryAtMillis - System.currentTimeMillis()).coerceAtLeast(0) + 1_000)
+            retryJob = null
+            _ephemeral.value = ChatEphemeralState()
+            sendMessage(text, uri, mime)
+        }
+    }
+
+    fun cancelScheduledRetry() {
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value.rateLimitRetry?.let { card ->
+            _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = card.copy(scheduled = false))
+        }
+    }
+
+    fun dismissRateLimitRetry() {
+        retryJob?.cancel()
+        retryJob = null
+        _ephemeral.value = _ephemeral.value.copy(rateLimitRetry = null)
     }
 
     /** Answer the agent's pending `clarify` question, resuming the tool. */
@@ -339,6 +607,10 @@ class ChatViewModel @Inject constructor(
         val trimmed = answer.trim()
         if (trimmed.isEmpty()) return
         clarificationBus.answer(trimmed)
+    }
+
+    fun dismissNotice() {
+        _ephemeral.value = _ephemeral.value.copy(notice = null)
     }
 
     fun dismissError() {
@@ -556,7 +828,7 @@ private fun com.hermes.agent.domain.model.ExecutionPlan.toSummary(): PlanSummary
 
 /** Best-effort label for the model the router will most likely use this turn. */
 private fun UserSettings.displayModelName(): String {
-    cloudProviderProfiles.firstOrNull { it.enabled && it.apiKey.isNotBlank() }?.let { return it.model }
+    cloudProviderProfiles.firstOrNull { it.enabled && it.hasCredentials }?.let { return it.model }
     if (cloudEnabled && cloudApiKey.isNotBlank()) return cloudModel
     return "On-device"
 }
@@ -567,8 +839,10 @@ private data class ChatEphemeralState(
     val streamingAgentRole: com.hermes.agent.domain.model.AgentRole? = null,
     val isSending: Boolean = false,
     val errorMessage: String? = null,
+    val notice: String? = null,
     val plan: PlanSummary? = null,
     val toolCalls: List<ToolCallSummary> = emptyList(),
     val activeModel: String = "",
     val pendingClarification: ClarificationRequest? = null,
+    val rateLimitRetry: RateLimitRetry? = null,
 )

@@ -20,11 +20,13 @@ import com.hermes.agent.data.update.OtaUpdateChecker
 import com.hermes.agent.domain.security.DeviceAuthenticationService
 import com.jeeves.core.settings.JeevesSettings
 import com.jeeves.core.settings.VoiceCatalog
+import com.hermes.agent.data.export.BotsBackup
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import retrofit2.HttpException
 
@@ -68,9 +71,28 @@ sealed class UpdateUiState {
         /** Release page — browser fallback when there is no APK asset. */
         val releaseUrl: String,
     ) : UpdateUiState()
+    /**
+     * A hot-fix patch for exactly this installed build (docs/TINKER-HOTFIX.md). Applied through
+     * HotfixViewModel; [fullUpdate] is a newer full release the user may pick instead.
+     */
+    data class FixAvailable(
+        val offer: com.hermes.agent.data.hotfix.PatchOffer,
+        val fullUpdate: com.hermes.agent.data.hotfix.FullUpdate?,
+    ) : UpdateUiState()
     data class Downloading(val version: String, val percent: Int) : UpdateUiState()
     object UpToDate : UpdateUiState()
     data class Error(val message: String) : UpdateUiState()
+}
+
+/** A provider's "Test model" run: in progress, or its results for [model]. */
+sealed class ModelProbeUiState {
+    data object Running : ModelProbeUiState()
+    data class Done(
+        val model: String,
+        val results: List<com.hermes.agent.data.llm.ModelCapabilityProbe.CheckResult>,
+        /** Tool reliability now used for routing this model; null when the run was inconclusive. */
+        val routedToolReliability: Double? = null,
+    ) : ModelProbeUiState()
 }
 
 sealed class ModelDiscoveryUiState {
@@ -109,15 +131,58 @@ class SettingsViewModel @Inject constructor(
     private val cloudModelCatalog: CloudModelCatalog,
     private val localLlmManager: com.hermes.agent.data.llm.LocalLlmManager,
     private val jsonBackupManager: JsonBackupManager,
+    private val botsBackup: BotsBackup,
+    private val tailnet: com.hermes.agent.data.remote.TailnetNode,
     private val credentialVault: CredentialVault,
+    private val privilegedShellBackend: com.hermes.agent.domain.device.PrivilegedShellBackend,
+    private val privilegedShellRetryGate: com.hermes.agent.data.device.PrivilegedShellRetryGate,
     private val oauthManager: com.hermes.agent.data.oauth.OAuthManager,
     private val oauthCallbackReceiver: com.hermes.agent.data.oauth.OAuthCallbackReceiver,
+    private val modelProbe: com.hermes.agent.data.llm.ModelCapabilityProbe,
     private val deviceAuthenticationService: DeviceAuthenticationService = DeviceAuthenticationService(),
 ) : ViewModel() {
 
     private val _placeFeedback = MutableStateFlow<String?>(null)
     val placeFeedback = _placeFeedback.asStateFlow()
 
+
+    // ─── Privileged Shell (Shizuku) ──────────────────────────────────────────
+    private val _privilegedStatus = MutableStateFlow(
+        com.hermes.agent.domain.device.PrivilegedShellBackend.PrivilegedStatus(
+            com.hermes.agent.domain.device.PrivilegedShellBackend.Status.NOT_INSTALLED,
+        ),
+    )
+    val privilegedStatus: StateFlow<com.hermes.agent.domain.device.PrivilegedShellBackend.PrivilegedStatus> =
+        _privilegedStatus.asStateFlow()
+    val privilegedRetryGateStatus = privilegedShellRetryGate.status
+
+    init {
+        refreshPrivilegedStatus()
+    }
+
+    fun refreshPrivilegedStatus() {
+        viewModelScope.launch {
+            _privilegedStatus.value = privilegedShellBackend.getStatus()
+        }
+    }
+
+    fun requestPrivilegedPermission() {
+        viewModelScope.launch {
+            privilegedShellBackend.requestPermission()
+            _privilegedStatus.value = privilegedShellBackend.getStatus()
+        }
+    }
+
+    fun resetPrivilegedGate() {
+        privilegedShellRetryGate.resetGate()
+    }
+
+    fun setPrivilegedShellEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setPrivilegedShellEnabled(enabled)
+            refreshPrivilegedStatus()
+        }
+    }
 
     // ─── Unified settings (shared with Jotter and Butler) ───────────────────
 
@@ -137,6 +202,12 @@ class SettingsViewModel @Inject constructor(
 
     /** Null clears the override and returns to that style's own default colour. */
     fun setThemeAccentColor(argb: Int?) = JeevesSettings.setThemeAccentColor(appContext, argb)
+
+    val colorPreset: StateFlow<String> = JeevesSettings.colorPresetFlow(appContext)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JeevesSettings.colorPreset(appContext))
+
+    /** An empty key turns the preset off and returns to the chosen Theme style. */
+    fun setColorPreset(key: String) = JeevesSettings.setColorPreset(appContext, key)
 
     val fontFamily: StateFlow<String> = JeevesSettings.fontFamilyFlow(appContext)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), JeevesSettings.FONT_GEIST)
@@ -279,6 +350,9 @@ class SettingsViewModel @Inject constructor(
         scheduleModelDiscovery(delayMillis = 0L)
         viewModelScope.launch {
             oauthCallbackReceiver.events.collect { event ->
+                // One exchange per callback: the flow replays to every settings screen, and an
+                // authorization code is single-use.
+                if (!oauthCallbackReceiver.claim(event)) return@collect
                 when (event) {
                     is com.hermes.agent.data.oauth.OAuthCallbackEvent.Success ->
                         handleOAuthSuccess(event.session, event.code)
@@ -375,7 +449,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     /** Writes the export to a location the user picked through the file picker. */
-    fun exportJson(uri: Uri, sections: Set<BackupSection>, password: String?) {
+    fun exportJson(uri: Uri, sections: Set<BackupSection>, password: String?, includeBots: Boolean = false) {
         if (_jsonBackupState.value is BackupUiState.InProgress) return
         _jsonBackupState.value = BackupUiState.InProgress
         viewModelScope.launch {
@@ -391,6 +465,7 @@ class SettingsViewModel @Inject constructor(
                         } else {
                             null
                         },
+                        extras = if (includeBots) mapOf(BotsBackup.KEY to botsBackup.export()) else emptyMap(),
                     )
                 // encode() refuses credentials without a password, so the guard
                 // holds even if a screen ever forgets to enforce it.
@@ -398,7 +473,11 @@ class SettingsViewModel @Inject constructor(
                 appContext.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(text.toByteArray(Charsets.UTF_8))
                 } ?: error("Could not open the file for writing.")
-                Triple(backup.totalItems, backup.credentials != null, !password.isNullOrBlank())
+                Triple(
+                    backup.totalItems + if (includeBots) 1 else 0,
+                    backup.credentials != null,
+                    !password.isNullOrBlank(),
+                )
             }.fold(
                 onSuccess = { (items, keys, encrypted) ->
                     BackupUiState.Success(
@@ -425,10 +504,13 @@ class SettingsViewModel @Inject constructor(
                 // Decoded before anything is written, so a wrong password or a
                 // corrupt file cannot leave the database half-updated.
                 val backup = jsonBackupManager.decode(text, password)
-                val report = jsonBackupManager.import(
+                val chats = jsonBackupManager.import(
                     backup,
                     if (overwrite) ImportMode.OVERWRITE_EXISTING else ImportMode.SKIP_EXISTING,
                 )
+                // After the chats, so a bot restored here finds its history already in place.
+                val bots = backup.extras[BotsBackup.KEY]?.let { botsBackup.restore(it, overwrite) }
+                val report = if (bots != null) chats + bots else chats
                 val keys = backup.credentials?.let { credentialVault.apply(it) } ?: 0
                 report to keys
             }.fold(
@@ -632,7 +714,8 @@ class SettingsViewModel @Inject constructor(
         setProviderDiscovery(session.providerId, ModelDiscoveryUiState.Loading)
         oauthManager.exchangeCodeForApiKey(session, code)
             .onSuccess { exchange ->
-                setProviderApiKey(exchange.providerId, exchange.apiKey)
+                // Saved before discovery reads it, or /models is asked with the old key.
+                setProviderApiKey(exchange.providerId, exchange.apiKey).join()
                 refreshProviderModels(exchange.providerId, debounceMillis = 0L)
             }
             .onFailure { t ->
@@ -643,7 +726,9 @@ class SettingsViewModel @Inject constructor(
             }
     }
 
-    fun setProviderApiKey(providerId: String, key: String) = viewModelScope.launch {
+    // The provider card saves its key and Base URL when it leaves composition, which is
+    // as this view model is cleared; NonCancellable keeps that last save from being dropped.
+    fun setProviderApiKey(providerId: String, key: String) = viewModelScope.launch(NonCancellable) {
         updateProvider(providerId) { it.copy(apiKey = key, enabled = key.isNotBlank()) }
         if (key.isNotBlank()) settingsRepository.setCloudEnabled(true)
     }
@@ -652,7 +737,7 @@ class SettingsViewModel @Inject constructor(
         updateProvider(providerId) { it.copy(enabled = enabled && (it.apiKey.isNotBlank() || it.id.startsWith("custom_"))) }
     }
 
-    fun setProviderBaseUrl(providerId: String, baseUrl: String) = viewModelScope.launch {
+    fun setProviderBaseUrl(providerId: String, baseUrl: String) = viewModelScope.launch(NonCancellable) {
         updateProvider(providerId) { it.copy(baseUrl = baseUrl.trim()) }
     }
 
@@ -700,11 +785,53 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    private val _providerModelProbe = MutableStateFlow<Map<String, ModelProbeUiState>>(emptyMap())
+    val providerModelProbe: StateFlow<Map<String, ModelProbeUiState>> = _providerModelProbe.asStateFlow()
+
+    /**
+     * Checks what the provider's model can do: reply, stream, call a tool, use the
+     * result, follow a conversation. Uses the key and URL as typed, so an edit
+     * still waiting to be saved is what gets tested.
+     */
+    fun testProviderModel(providerId: String, apiKey: String, baseUrl: String) {
+        if (_providerModelProbe.value[providerId] is ModelProbeUiState.Running) return
+        viewModelScope.launch {
+            val saved = settingsRepository.current().cloudProviderProfiles.firstOrNull { it.id == providerId }
+                ?: return@launch
+            val profile = saved.copy(apiKey = apiKey.trim(), baseUrl = baseUrl.trim())
+            _providerModelProbe.value = _providerModelProbe.value + (providerId to ModelProbeUiState.Running)
+            val results = modelProbe.run(profile)
+            // Routing trusts the measurement for this exact model, so a model that cannot
+            // call tools stops getting tool-heavy turns. Skipped if the model was changed
+            // while the test ran.
+            val measured = com.hermes.agent.data.llm.ModelCapabilityProbe.toolReliability(results, saved.toolReliability)
+            if (measured != null) {
+                updateProvider(providerId) { current ->
+                    if (current.model == profile.model) {
+                        current.copy(measuredToolReliability = measured, measuredModel = profile.model)
+                    } else {
+                        current
+                    }
+                }
+            }
+            _providerModelProbe.value = _providerModelProbe.value +
+                (providerId to ModelProbeUiState.Done(profile.model, results, measured))
+        }
+    }
+
     private fun setProviderDiscovery(providerId: String, state: ModelDiscoveryUiState) {
         _providerModelDiscovery.value = _providerModelDiscovery.value + (providerId to state)
     }
 
+    private val providerMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** A read-modify-write of the whole profile list: concurrent edits must not overwrite each other. */
     private suspend fun updateProvider(
+        providerId: String,
+        transform: (com.hermes.agent.domain.settings.CloudProviderProfile) -> com.hermes.agent.domain.settings.CloudProviderProfile,
+    ) = providerMutex.withLock { updateProviderUnlocked(providerId, transform) }
+
+    private suspend fun updateProviderUnlocked(
         providerId: String,
         transform: (com.hermes.agent.domain.settings.CloudProviderProfile) -> com.hermes.agent.domain.settings.CloudProviderProfile,
     ) {
@@ -883,6 +1010,100 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.setFilesRootUri(uri)
     }
 
+    /** Evaluates device RAM preflight for the current model selection. */
+    fun evaluatePreflightForSelectedModel(settings: UserSettings): com.hermes.agent.data.llm.PreflightDecision {
+        return if (settings.localModelUri.isNotBlank()) {
+            localLlmManager.evaluateCustomModelPreflight(Uri.parse(settings.localModelUri))
+        } else {
+            val model = com.hermes.agent.data.llm.ModelCatalog.byId(settings.selectedModelId)
+            localLlmManager.evaluatePreflight(model)
+        }
+    }
+    // --- SPIKE: embedded Tailscale node ---
+
+    /** Start the in-app tailnet node, then report its state (it may need a sign-in). */
+    fun startTailnet(onResult: (com.hermes.agent.data.remote.TailnetStatus) -> Unit) =
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { tailnet.start() }
+                .onFailure {
+                    onResult(com.hermes.agent.data.remote.TailnetStatus(false, "Stopped", error = it.message))
+                    return@launch
+                }
+            onResult(tailnet.status())
+        }
+
+    fun stopTailnet(onResult: (com.hermes.agent.data.remote.TailnetStatus) -> Unit) =
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { tailnet.stop() }
+            onResult(tailnet.status())
+        }
+
+    fun refreshTailnet(onResult: (com.hermes.agent.data.remote.TailnetStatus) -> Unit) =
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { onResult(tailnet.status()) }
+
+    /** The node's recent log lines — the spike's only diagnostic surface. */
+    fun tailnetLogs(onResult: (String) -> Unit) =
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { onResult(tailnet.logs()) }
+
+    // --- Remote gateway (thin-client mode) ---
+
+    fun setRemoteGatewayEnabled(enabled: Boolean) = viewModelScope.launch {
+        settingsRepository.setRemoteGatewayEnabled(enabled)
+    }
+
+    fun setRemoteGatewayUrl(url: String) = viewModelScope.launch {
+        settingsRepository.setRemoteGatewayUrl(url)
+    }
+
+    fun setRemoteGatewayApiKey(key: String) = viewModelScope.launch {
+        settingsRepository.setRemoteGatewayApiKey(key)
+    }
+
+    /**
+     * Ping the gateway with the values the user can see. They are passed in rather than read
+     * back from settings: saving is asynchronous, so a test fired right after an edit used to
+     * read the previous (often blank) key and report it missing.
+     */
+    fun testRemoteGatewayConnection(typedUrl: String, typedKey: String, onResult: (Boolean, String) -> Unit) =
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val current = settingsRepository.current()
+            val url = typedUrl.trim().ifBlank { current.remoteGatewayUrl }.trim().removeSuffix("/")
+            val key = typedKey.trim().ifBlank { current.remoteGatewayApiKey }.trim()
+            if (url.isBlank()) {
+                onResult(false, "Please specify the gateway URL.")
+                return@launch
+            }
+            if (key.isBlank()) {
+                onResult(false, "Please provide the gateway API key.")
+                return@launch
+            }
+            try {
+                val client = tailnet.wrap(
+                    okhttp3.OkHttpClient.Builder()
+                        .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                        .build(),
+                )
+                val request = okhttp3.Request.Builder()
+                    .url("$url/health")
+                    .header("Authorization", "Bearer $key")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        onResult(true, "Connected: ${response.body?.string()?.take(60) ?: "OK"}")
+                    } else if (response.code == 401) {
+                        onResult(false, "Unauthorized (HTTP 401): Check your API key.")
+                    } else {
+                        onResult(false, "HTTP ${response.code}: ${response.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                onResult(false, "Connection error: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+
     // --- Heartbeat, standing instructions, presence, notification reading (OpenClaw) ---
 
     fun setHeartbeatEnabled(enabled: Boolean) = viewModelScope.launch {
@@ -1006,6 +1227,11 @@ class SettingsViewModel @Inject constructor(
 
     // --- OTA update ---
 
+    /** Also offer the self-repair pipeline's pre-releases (test builds) as updates. */
+    var otaTestBuilds: Boolean
+        get() = otaUpdateChecker.testBuilds
+        set(value) { otaUpdateChecker.testBuilds = value }
+
     fun checkForUpdate() {
         // JX-01: the checker targets the standalone Hermes-Agent-Android channel — wrong
         // application for this build. The Settings UI is hidden behind the same flag.
@@ -1013,15 +1239,19 @@ class SettingsViewModel @Inject constructor(
         if (_updateState.value is UpdateUiState.Checking) return
         _updateState.value = UpdateUiState.Checking
         viewModelScope.launch {
-            val result = runCatching { otaUpdateChecker.check() }
-            _updateState.value = when {
-                result.isFailure -> UpdateUiState.Error(result.exceptionOrNull()?.message ?: "Check failed")
-                result.getOrNull() == null -> UpdateUiState.UpToDate
-                else -> {
-                    val u = result.getOrNull()!!
-                    UpdateUiState.UpdateAvailable(u.version, u.apkUrl, u.releaseUrl)
-                }
-            }
+            val result = runCatching { otaUpdateChecker.checkOffer() }
+            _updateState.value = result.fold(
+                onFailure = { UpdateUiState.Error(it.message ?: "Check failed") },
+                onSuccess = { decision ->
+                    when (decision) {
+                        is com.hermes.agent.data.hotfix.OtaDecision.Patch ->
+                            UpdateUiState.FixAvailable(decision.offer, decision.fullUpdate)
+                        is com.hermes.agent.data.hotfix.OtaDecision.FullApk ->
+                            decision.update.let { UpdateUiState.UpdateAvailable(it.version, it.apkUrl, it.releaseUrl) }
+                        com.hermes.agent.data.hotfix.OtaDecision.None -> UpdateUiState.UpToDate
+                    }
+                },
+            )
         }
     }
 
@@ -1044,6 +1274,13 @@ class SettingsViewModel @Inject constructor(
         
         otaInstaller.startDownloadService(available.apkUrl)
         _updateState.value = UpdateUiState.Idle
+    }
+
+    /** From [UpdateUiState.FixAvailable]: skip the patch and offer the newer full APK instead. */
+    fun chooseFullUpdate() {
+        val fix = _updateState.value as? UpdateUiState.FixAvailable ?: return
+        val full = fix.fullUpdate ?: return
+        _updateState.value = UpdateUiState.UpdateAvailable(full.version, full.apkUrl, full.releaseUrl)
     }
 
     fun dismissUpdateState() {

@@ -1,12 +1,13 @@
 package com.hermes.agent.work
 
+import com.hermes.agent.domain.llm.GeneratedTextGuard
+import com.hermes.agent.domain.skill.SkillAutoEditPolicy
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hermes.agent.data.evolution.EvolutionNotifier
 import com.hermes.agent.data.evolution.ReflectiveSkillRefiner
-import com.hermes.agent.data.llm.CloudLlmProvider
 import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.domain.model.Skill
 import com.hermes.agent.domain.model.SkillLifecycle
@@ -53,7 +54,7 @@ class SkillImprovementWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted params: WorkerParameters,
     private val skillRepository: SkillRepository,
-    private val llmProvider: CloudLlmProvider,
+    private val llmProvider: com.hermes.agent.domain.llm.LlmProvider,
     private val refiner: ReflectiveSkillRefiner,
     private val notifier: EvolutionNotifier,
 ) : CoroutineWorker(appContext, params) {
@@ -79,8 +80,11 @@ class SkillImprovementWorker @AssistedInject constructor(
         // Phase 2: LLM improvement — evolution effort goes where usage is.
         val improvedNames = mutableListOf<String>()
         try {
+            val now = System.currentTimeMillis()
             val skills = skillRepository.getAll()
-                .filter { !it.isBuiltIn && it.lifecycleState == SkillLifecycle.ACTIVE }
+                .filter { it.lifecycleState == SkillLifecycle.ACTIVE }
+                // Not built-in, not installed from the Skills Hub, not changed lately.
+                .filter { SkillAutoEditPolicy.mayAutoEdit(it, now) }
                 .sortedWith(compareByDescending<Skill> { it.useCount }.thenBy { it.updatedAt })
                 .take(MAX_IMPROVEMENTS_PER_RUN)
             Timber.tag("SkillImprove").d("reviewing ${skills.size} most-used active skills")
@@ -160,14 +164,22 @@ class SkillImprovementWorker @AssistedInject constructor(
     }
 
     private suspend fun improveSkill(currentContent: String): String? {
+        // The model must see the whole skill: its rewrite replaces the whole body, so a skill
+        // longer than the model was shown loses everything past the cut. Too long to show in full
+        // means leave it alone, not trim it.
+        if (currentContent.length > MAX_BLIND_REWRITE_CHARS) {
+            Timber.tag("SkillImprove").d("skill too long to rewrite without trace evidence (${currentContent.length} chars)")
+            return null
+        }
         val response = llmProvider.complete(
             listOf(
                 LlmMessage(role = "system", content = IMPROVE_SYSTEM),
-                LlmMessage(role = "user", content = currentContent.take(2000)),
+                LlmMessage(role = "user", content = currentContent),
             )
         )
         val body = response.content.trim()
-        return if (body.startsWith("NO_CHANGE") || body.isBlank()) null else body
+        // A refusal or relay error is not a rewritten skill; leave the skill as it is.
+        return if (body.startsWith("NO_CHANGE") || body.isBlank() || !GeneratedTextGuard.isUsable(body)) null else body
     }
 
     private fun isSignificantImprovement(old: String, newBody: String): Boolean {
@@ -183,6 +195,9 @@ class SkillImprovementWorker @AssistedInject constructor(
         /** Cap on LLM improvement calls per weekly run (cost control —
          *  mirrors the curator's conservative consolidation defaults). */
         private const val MAX_IMPROVEMENTS_PER_RUN = 5
+
+        /** Longest skill the blind (no-evidence) rewrite will take; beyond it the skill is left as is. */
+        private const val MAX_BLIND_REWRITE_CHARS = 6_000
 
         private val IMPROVE_SYSTEM = """
             You are a skill editor for the Jeeves AI agent.

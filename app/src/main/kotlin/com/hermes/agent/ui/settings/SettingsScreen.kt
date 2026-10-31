@@ -33,7 +33,10 @@ import androidx.compose.material.icons.outlined.SettingsEthernet
 import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -51,7 +54,6 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = Modifier.imePadding(),
-        topBar = { SlimTopBar(title = stringResource(R.string.nav_settings)) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -61,6 +63,11 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Text(
+                text = stringResource(R.string.nav_settings),
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.statusBarsPadding().padding(start = 8.dp, top = 12.dp, bottom = 8.dp),
+            )
             SettingsGroup(
                 "Assistant & appearance",
                 listOf(
@@ -93,6 +100,7 @@ fun SettingsScreen(
                     NavItem(Icons.Outlined.Stars, "Skills & tools", "Browse and manage the agent's skills and tools", nav("skills")),
                     NavItem(Icons.Outlined.Science, "Refine skills", "Improve a skill from how it was actually used", nav("refine_skills")),
                     NavItem(Icons.Outlined.Description, "Agent operating notes", "Learned guidance layered on each agent's prompt", nav("refine_prompts")),
+                    NavItem(Icons.Outlined.AutoAwesome, "Feature evolution", "Improvements proposed from usage, built and reviewed by your bots", nav("evolution")),
                 ),
             )
 
@@ -112,7 +120,7 @@ fun SettingsScreen(
                     NavItem(Icons.Outlined.Accessibility, "App control", "Accessibility Service — lets the agent drive other apps") {
                         context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
-                    NavItem(Icons.Outlined.Build, "Advanced", "Backup and updates", nav("settings_advanced")),
+                    NavItem(Icons.Outlined.Build, "Advanced", "Backup, updates, self-evolution, self-repair", nav("settings_advanced")),
                     NavItem(Icons.Outlined.Info, "About, permissions & security", "Version, app permissions, companion apps, security audit", nav("settings_about")),
                 ),
             )

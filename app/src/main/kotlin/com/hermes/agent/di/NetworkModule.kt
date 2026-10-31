@@ -50,12 +50,21 @@ object NetworkModule {
     @Singleton
     fun provideOkHttp(
         pinningConfig: com.hermes.agent.data.security.CertificatePinningConfig,
+        tailnet: com.hermes.agent.data.remote.TailnetNode,
     ): OkHttpClient {
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
+            // BASIC logs full URLs, and some carry secrets (Telegram bot tokens, Discord
+            // webhook tokens), so request logging is for debug builds only.
+            level = if (com.hermes.agent.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
         }
         return OkHttpClient.Builder()
             .addInterceptor(logging)
+            // Tailnet hosts (*.ts.net, 100.64.0.0/10) go through the embedded node when it runs,
+            // so a cloud provider can point at a PC on the tailnet. Other hosts are unaffected.
+            .proxySelector(tailnet.tailnetProxySelector)
+            .addInterceptor(tailnet.tailnetProxyAuth)
+            // Remembers each provider's rate-limit headers for the model picker's quota chip.
+            .addNetworkInterceptor(com.hermes.agent.data.llm.ProviderQuotaInterceptor())
             .certificatePinner(pinningConfig.pinner)
             .connectTimeout(15, TimeUnit.SECONDS)
             // Reasoning models (o1/o3, DeepSeek R1, Nemotron reasoning, Claude

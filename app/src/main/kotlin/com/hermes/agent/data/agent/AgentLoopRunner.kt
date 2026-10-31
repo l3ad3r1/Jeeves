@@ -4,6 +4,8 @@ import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.domain.llm.LlmProvider
 import com.hermes.agent.domain.llm.ToolCall
 import com.hermes.agent.data.tool.ToolCallExecutor
+import com.hermes.agent.data.tools.DeferredToolScope
+import com.hermes.agent.data.tools.ToolSearchEngine
 import com.hermes.agent.domain.agent.ExecutionGuard
 import com.hermes.agent.domain.agent.ExecutionOrigin
 import com.hermes.agent.domain.agent.ExecutionStopReason
@@ -14,6 +16,11 @@ import com.hermes.agent.domain.tool.ToolExecutionPolicy
 import com.hermes.agent.domain.tool.ToolRegistry
 import com.hermes.agent.domain.tool.ToolResult
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -31,6 +38,8 @@ sealed interface AgentLoopOutcome {
     data class Completed(
         val reply: String,
         override val toolsInvoked: List<String>,
+        val reasoning: String = "",
+        val reasoningMillis: Long = 0L,
     ) : AgentLoopOutcome
 
     data class Failed(
@@ -47,6 +56,7 @@ class AgentLoopRunner @Inject constructor(
     private val toolCallExecutor: ToolCallExecutor,
     private val executionGuard: ExecutionGuard,
     private val executionPolicy: ToolExecutionPolicy,
+    private val deferredScope: DeferredToolScope = DeferredToolScope(),
 ) {
     suspend fun run(
         provider: LlmProvider,
@@ -56,21 +66,30 @@ class AgentLoopRunner @Inject constructor(
         onToolRequested: suspend (ToolCall, Boolean) -> Unit,
         confirmationGate: ToolCallExecutor.ConfirmationGate?,
         onToolResult: suspend (ToolCall, ToolResult) -> Unit,
-    ): AgentLoopOutcome = withTimeoutOrNull(MAX_LOOP_DURATION_MS) {
-        runWithinBudget(
-            provider,
-            initialMessages,
-            tools,
-            origin,
-            onToolRequested,
-            confirmationGate,
-            onToolResult,
+    ): AgentLoopOutcome {
+        // Collected outside the timeout. When the budget ran out this reported
+        // no tools at all, so a turn that had already created a task looked to
+        // every caller like nothing had happened.
+        val toolsInvoked = mutableListOf<String>()
+        val trace = ReasoningTrace()
+        return withTimeoutOrNull(MAX_LOOP_DURATION_MS) {
+            runWithinBudget(
+                provider,
+                initialMessages,
+                tools,
+                origin,
+                onToolRequested,
+                confirmationGate,
+                onToolResult,
+                toolsInvoked,
+                trace,
+            )
+        } ?: AgentLoopOutcome.Failed(
+            AgentLoopFailureReason.TIMED_OUT,
+            "Jeeves stopped because this task took too long. Try again or split it into smaller steps.",
+            toolsInvoked.toList(),
         )
-    } ?: AgentLoopOutcome.Failed(
-        AgentLoopFailureReason.TIMED_OUT,
-        "Jeeves stopped because this task took too long. Try again or split it into smaller steps.",
-        emptyList(),
-    )
+    }
 
     private suspend fun runWithinBudget(
         provider: LlmProvider,
@@ -80,15 +99,27 @@ class AgentLoopRunner @Inject constructor(
         onToolRequested: suspend (ToolCall, Boolean) -> Unit,
         confirmationGate: ToolCallExecutor.ConfirmationGate?,
         onToolResult: suspend (ToolCall, ToolResult) -> Unit,
+        toolsInvoked: MutableList<String>,
+        trace: ReasoningTrace,
     ): AgentLoopOutcome {
         var messages = initialMessages
-        val toolsInvoked = mutableListOf<String>()
         val guardSession = executionGuard.openSession()
+        // Results of calls recovered from a model that could not produce the
+        // tool envelope. Only those are answered from here on a repeat: such a
+        // model routinely cannot read a tool result and reissues the identical
+        // call, which for a create-style tool wrote a duplicate row every round.
+        // A call the model formatted properly is left alone, because repeating
+        // one with a changing result is legitimate progress.
+        val recoveredResults = mutableMapOf<String, ToolResult>()
 
         repeat(MAX_TOOL_ROUNDS) { round ->
+            val startedAt = System.nanoTime()
             val response = provider.completeWithTools(messages, tools)
+            trace.record(response.reasoning, (System.nanoTime() - startedAt) / 1_000_000)
             if (response.toolCalls.isEmpty()) {
-                return AgentLoopOutcome.Completed(response.content, toolsInvoked)
+                return AgentLoopOutcome.Completed(
+                    response.content, toolsInvoked.toList(), trace.text(), trace.millis,
+                )
             }
 
             messages = messages + LlmMessage(
@@ -98,14 +129,25 @@ class AgentLoopRunner @Inject constructor(
             )
 
             val observations = mutableListOf<ToolExecutionObservation>()
-            for (call in response.toolCalls) {
+            for (requested in response.toolCalls) {
+                val call = routeThroughBridge(requested, tools)
                 toolsInvoked += call.name
+                // A bridge call is judged as the tool it runs, so the policy's name
+                // lists and that tool's own confirmation rule apply to it.
+                val (gateName, gateArgs) = bridgeTarget(call) ?: (call.name to call.arguments)
                 val requiresConfirmation =
-                    toolRegistry.byName(call.name)?.descriptor?.requiresConfirmation ?: false
-                val decision = executionPolicy.evaluate(origin, call.name, requiresConfirmation)
+                    toolRegistry.byName(gateName)?.requiresConfirmation(gateArgs) ?: false
+                val decision = executionPolicy.evaluate(origin, gateName, requiresConfirmation)
                 val mustConfirm = decision is ToolExecutionDecision.Confirm
                 onToolRequested(call, mustConfirm)
 
+                val signature = call.name + "|" +
+                    RepeatedExecutionGuard.canonicalArguments(call.arguments)
+                val repeated = if (call.id.startsWith(RECOVERED_CALL_PREFIX)) {
+                    recoveredResults[signature]
+                } else {
+                    null
+                }
                 // Asked once, in the same order as before: never prompt for a tool that
                 // is unauthorised or already denied by policy. A null answer means there
                 // was no gate to ask (a headless turn) - not the same as a person saying
@@ -152,7 +194,13 @@ class AgentLoopRunner @Inject constructor(
                     // Headless: there was no gate to ask, so a confirmation-required
                     // tool still cannot run. Unchanged from before this fix.
                     mustConfirm && confirmed != true -> ToolResult.error("user declined")
-                    else -> toolCallExecutor.execute(call, confirmationGate = null)
+                    // A small model that cannot read a tool result often just
+                    // reissues the same call. Executing it again created a
+                    // second identical task rather than answering the user.
+                    repeated != null -> repeated
+                    else -> toolCallExecutor.execute(call, confirmationGate = null).also {
+                        if (call.id.startsWith(RECOVERED_CALL_PREFIX)) recoveredResults[signature] = it
+                    }
                 }
 
                 onToolResult(call, result)
@@ -169,7 +217,7 @@ class AgentLoopRunner @Inject constructor(
                 return AgentLoopOutcome.Failed(
                     AgentLoopFailureReason.REPEATED_NO_PROGRESS,
                     "Jeeves stopped because the same tool actions repeated without making progress. Try rephrasing the request or changing the inputs.",
-                    toolsInvoked,
+                    toolsInvoked.toList(),
                 )
             }
         }
@@ -177,13 +225,57 @@ class AgentLoopRunner @Inject constructor(
         return AgentLoopOutcome.Failed(
             AgentLoopFailureReason.ROUND_LIMIT_REACHED,
             "Jeeves reached the tool-step limit before finishing. Try splitting the request into smaller steps.",
-            toolsInvoked,
+            toolsInvoked.toList(),
         )
+    }
+
+    /**
+     * A direct call to a deferred tool this step is granted goes through the bridge. The
+     * system prompt names the deferred tools, so models call them by name, and that failed
+     * "unauthorized tool" although tool_call would have run the same tool.
+     */
+    private fun routeThroughBridge(call: ToolCall, tools: List<ToolDescriptor>): ToolCall =
+        if (tools.none { it.name == call.name } &&
+            tools.any { it.name == ToolSearchEngine.TOOL_CALL_NAME } &&
+            deferredScope.isAllowed(call.name)
+        ) {
+            call.copy(
+                name = ToolSearchEngine.TOOL_CALL_NAME,
+                arguments = mapOf(
+                    "tool_name" to JsonPrimitive(call.name),
+                    "arguments" to JsonObject(call.arguments),
+                ),
+            )
+        } else {
+            call
+        }
+
+    /**
+     * The granted deferred tool a tool_call runs, with its arguments. Judged by the name
+     * "tool_call", every deferred read asked for approval, and a background run reaching a
+     * never-autonomous tool through the bridge was only stopped by that blanket flag.
+     * Null when the call is not a bridge call or names nothing this step may run.
+     */
+    private fun bridgeTarget(call: ToolCall): Pair<String, Map<String, JsonElement>>? {
+        if (call.name != ToolSearchEngine.TOOL_CALL_NAME) return null
+        val name = (call.arguments["tool_name"] as? JsonPrimitive)?.content?.trim().orEmpty()
+        if (!deferredScope.isAllowed(name)) return null
+        val args = when (val nested = call.arguments["arguments"]) {
+            is JsonObject -> nested.toMap()
+            null, JsonNull -> emptyMap()
+            is JsonPrimitive ->
+                (runCatching { Json.parseToJsonElement(nested.content) }.getOrNull() as? JsonObject)?.toMap()
+                    ?: return null
+            else -> return null
+        }
+        return name to args
     }
 
     companion object {
         const val MAX_TOOL_ROUNDS = 12
 
+        /** Marks a call rebuilt from a reply that did not use the tool envelope. */
+        const val RECOVERED_CALL_PREFIX = "recovered_call_"
         // Covers a reasoning model's deepest thinking floor (10 min in
         // ReasoningStaleTimeout) plus a couple of fast tool rounds.
         const val MAX_LOOP_DURATION_MS = 12 * 60 * 1000L

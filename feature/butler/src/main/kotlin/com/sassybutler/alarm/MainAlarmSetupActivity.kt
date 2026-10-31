@@ -42,7 +42,11 @@ class MainAlarmSetupActivity : AppCompatActivity() {
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted -> if (granted) refreshWeather() }
+    ) { granted ->
+        if (granted) refreshWeather()
+        // Asked one at a time: a second request launched while the first dialog is up is dropped.
+        requestCalendarIfNeeded()
+    }
 
     private val calendarPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -54,9 +58,17 @@ class MainAlarmSetupActivity : AppCompatActivity() {
     private var calendarEventsState by mutableStateOf<List<CalendarSyncManager.TodayEvent>>(emptyList())
     private var calendarPermissionGrantedState by mutableStateOf(false)
 
+    /**
+     * Permissions are asked once per visit. Asking from every onResume looped: the
+     * dialog closing resumes the activity, which asked again, and once Android stops
+     * showing the dialog after repeated denials it bounced straight back out.
+     */
+    private var permissionsAsked = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val isEmbedded = intent.getBooleanExtra("EXTRA_EMBEDDED", false)
         super.onCreate(savedInstanceState)
+        permissionsAsked = savedInstanceState?.getBoolean(KEY_PERMISSIONS_ASKED) ?: false
         scheduler = AlarmScheduler(this)
 
         if (isEmbedded) {
@@ -114,24 +126,36 @@ class MainAlarmSetupActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refresh()
-        checkExactAlarmPermission()
 
-        if (WeatherService.hasLocationPermission(this)) {
-            refreshWeather()
-        } else {
-            locationPermission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (WeatherService.hasLocationPermission(this)) refreshWeather()
+        if (CalendarSyncManager.hasReadPermission(this)) refreshCalendar()
+
+        if (!permissionsAsked) {
+            permissionsAsked = true
+            // When this opens the exact-alarm settings screen, the rest waits for the next visit.
+            if (checkExactAlarmPermission()) {
+                if (!WeatherService.hasLocationPermission(this)) {
+                    locationPermission.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                } else {
+                    requestCalendarIfNeeded()
+                }
+            }
         }
+    }
 
-        if (CalendarSyncManager.hasReadPermission(this)) {
-            refreshCalendar()
-        } else {
-            calendarPermission.launch(
-                arrayOf(
-                    android.Manifest.permission.READ_CALENDAR,
-                    android.Manifest.permission.WRITE_CALENDAR
-                )
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_PERMISSIONS_ASKED, permissionsAsked)
+    }
+
+    private fun requestCalendarIfNeeded() {
+        if (CalendarSyncManager.hasReadPermission(this)) return
+        calendarPermission.launch(
+            arrayOf(
+                android.Manifest.permission.READ_CALENDAR,
+                android.Manifest.permission.WRITE_CALENDAR
             )
-        }
+        )
     }
 
     private fun refreshCalendar() {
@@ -181,6 +205,10 @@ class MainAlarmSetupActivity : AppCompatActivity() {
             }
         }
         return true
+    }
+
+    private companion object {
+        const val KEY_PERMISSIONS_ASKED = "permissions_asked"
     }
 }
 

@@ -10,6 +10,8 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  # Manual runs of a branch before its PR exists (Actions tab or the API).
+  workflow_dispatch:
 
 jobs:
   build-and-test:
@@ -56,6 +58,37 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The embedded Tailscale node is Go code (tsnet-bridge/) turned into an
+      # .aar by gomobile. The .aar is a 14 MB build output and is gitignored, so
+      # CI builds it here — app/build.gradle.kts depends on app/libs/tsbridge.aar
+      # and Gradle fails without it. gomobile shells out to javac and to the NDK,
+      # so this must run after setup-java and with ANDROID_NDK_HOME set.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: tsnet-bridge/go.sum
+
+      - name: Build the tsnet bridge (gomobile)
+        run: |
+          set -euo pipefail
+          # The runner exports ANDROID_HOME/ANDROID_SDK_ROOT itself; naming them in
+          # an `env:` block here overrode them with empty strings.
+          export ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          go install golang.org/x/mobile/cmd/gobind@latest
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          # Newest installed NDK; the runner ships at least one.
+          export ANDROID_NDK_HOME="$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)"
+          echo "Using NDK $ANDROID_NDK_HOME"
+          cd tsnet-bridge
+          gomobile init
+          gomobile bind -target=android/arm64 -androidapi 29 -o ../app/libs/tsbridge.aar .
+          # gomobile can exit 0 after failing to run javac, leaving an empty file.
+          test -s ../app/libs/tsbridge.aar
+
+      - name: Test the tsnet bridge
+        run: cd tsnet-bridge && go test ./...
+
       # The ~89 MB TTS models under feature/butler/src/main/assets/tts are
       # gitignored (required only for packaging a runnable APK). Compilation
       # and the Robolectric suite do not read them, so CI works from a bare
@@ -77,6 +110,27 @@ jobs:
 
       - name: Unit tests (Robolectric)
         run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      # Hot-fix smoke check (docs/TINKER-HOTFIX.md). Archives this debug build as a Tinker base,
+      # builds a second debug APK against it (-Pjeeves.tinker.base: same version, aapt2 stable ids)
+      # with a different TINKER_ID so its dex differs, and diffs the two with tinker-patch-lib —
+      # the same tool and checks the release PC uses. This is where a loader-class violation fails
+      # (the Tinker shell referring to a patchable class, or a loader class changing). Unsigned:
+      # CI holds no key, and nothing produced here could be installed on a phone.
+      - name: Tinker patch smoke check (unsigned)
+        run: |
+          set -euo pipefail
+          # The build itself dirties tracked files on the runner (listed here for the record), so
+          # the release-PC cleanliness check is waived: nothing from this step is ever published.
+          git status --porcelain --untracked-files=no
+          BASE=$(tools/tinker/jeeves-tinker.sh archive-base --variant debug --allow-dirty --archive "$RUNNER_TEMP/tinker-archive")
+          cat "$BASE/tinker-base.properties"
+          tools/tinker/jeeves-tinker.sh build-patch --base "$BASE" --patch-version 1 --unsigned --allow-dirty \
+            --gradle-arg -Pjeeves.tinkerId=jeeves-ci-smoke-fix --out "$RUNNER_TEMP/tinker-patch"
+          unzip -l "$RUNNER_TEMP"/tinker-patch/*-unsigned.apk
+          unzip -p "$RUNNER_TEMP"/tinker-patch/*-unsigned.apk assets/package_meta.txt | tee "$RUNNER_TEMP/package_meta.txt"
+          # PatchGate binds the manifest's patchVersion to this signed field; a patch without it is refused.
+          grep -q '^HERMES_PATCH_VERSION=1' "$RUNNER_TEMP/package_meta.txt"
 
       - name: Publish test report on failure
         if: failure()

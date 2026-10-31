@@ -21,9 +21,11 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.net.NetworkInterface
 import javax.inject.Inject
@@ -45,7 +47,11 @@ class ApiServerService : Service() {
     @Inject lateinit var conversationRepository: ConversationRepository
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var server: HermesApiServer? = null
+    @Volatile private var server: HermesApiServer? = null
+
+    /** The start in flight. `server` is only set once settings are read, so it alone
+     *  cannot stop a second start racing the first onto the same port. */
+    private var startJob: Job? = null
 
     companion object {
         const val CHANNEL_ID = "hermes_api_server"
@@ -70,50 +76,66 @@ class ApiServerService : Service() {
     }
 
     private fun startServer() {
-        if (server != null) return
-
-        val settings = runBlocking { settingsRepository.current() }
-        if (settings.apiServerKey.isBlank()) {
-            ApiServerController.setError("API server needs a bearer token before it can start.")
-            stopSelf()
-            return
-        }
-        val host = if (settings.apiServerAllowLan) "0.0.0.0" else "127.0.0.1"
-        val port = settings.apiServerPort
-        val displayHost = if (settings.apiServerAllowLan) (lanIpv4() ?: "0.0.0.0") else "127.0.0.1"
+        if (server != null || startJob?.isActive == true) return
 
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification("API server running", "http://$displayHost:$port/v1"),
+            buildNotification("API server starting...", ""),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0,
         )
 
-        val srv = HermesApiServer(
-            hostname = host,
-            port = port,
-            apiKey = settings.apiServerKey,
-            orchestrator = orchestrator,
-            scope = scope,
-            chatRepository = chatRepository,
-            conversationRepository = conversationRepository,
-        )
-        try {
-            // NanoHTTPD.start with SOCKET_READ_TIMEOUT and daemon=false so the
-            // listener thread keeps the server alive alongside the service.
-            srv.start(NanoTimeouts.SOCKET_READ_TIMEOUT, false)
-            server = srv
-            ApiServerController.setRunning(displayHost, port)
-            Timber.tag("ApiServer").i("started on %s:%d (lan=%b)", host, port, settings.apiServerAllowLan)
-        } catch (t: Throwable) {
-            Timber.tag("ApiServer").e(t, "failed to start on port %d", port)
-            ApiServerController.setError(t.message ?: "failed to start (port $port in use?)")
-            runCatching { srv.stop() }
-            stopSelf()
+        startJob = scope.launch(Dispatchers.IO) {
+            val settings = settingsRepository.current()
+            if (settings.apiServerKey.isBlank()) {
+                ApiServerController.setError("API server needs a bearer token before it can start.")
+                stopServer()
+                return@launch
+            }
+            val host = if (settings.apiServerAllowLan) "0.0.0.0" else "127.0.0.1"
+            val port = settings.apiServerPort
+            val displayHost = if (settings.apiServerAllowLan) (lanIpv4() ?: "0.0.0.0") else "127.0.0.1"
+
+            val notification = buildNotification("API server running", "http://$displayHost:$port/v1")
+            val notificationManager = getSystemService(NOTIFICATION_SERVICE) as? android.app.NotificationManager
+            notificationManager?.notify(NOTIFICATION_ID, notification)
+
+            val srv = HermesApiServer(
+                hostname = host,
+                port = port,
+                apiKey = settings.apiServerKey,
+                orchestrator = orchestrator,
+                scope = scope,
+                chatRepository = chatRepository,
+                conversationRepository = conversationRepository,
+            )
+            try {
+                // NanoHTTPD.start with SOCKET_READ_TIMEOUT and daemon=false so the
+                // listener thread keeps the server alive alongside the service.
+                server = srv
+                srv.start(NanoTimeouts.SOCKET_READ_TIMEOUT, false)
+                // Stopped while binding: do not leave a listener nobody can reach to stop.
+                if (!isActive) {
+                    runCatching { srv.stop() }
+                    if (server === srv) server = null
+                    return@launch
+                }
+                ApiServerController.setRunning(displayHost, port)
+                Timber.tag("ApiServer").i("started on %s:%d (lan=%b)", host, port, settings.apiServerAllowLan)
+            } catch (t: Throwable) {
+                Timber.tag("ApiServer").e(t, "failed to start on port %d", port)
+                ApiServerController.setError(t.message ?: "failed to start (port $port in use?)")
+                // Only forget our own instance; never one another start put there.
+                if (server === srv) server = null
+                runCatching { srv.stop() }
+                stopSelf()
+            }
         }
     }
 
     private fun stopServer(stopService: Boolean = true) {
+        startJob?.cancel()
+        startJob = null
         server?.let { runCatching { it.stop() } }
         server = null
         ApiServerController.setStopped()

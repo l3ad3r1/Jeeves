@@ -25,16 +25,25 @@ class HabitExtractor @Inject constructor(
             // a near-identical "Habit insight" memory accumulates per night
             // and pollutes vector search within weeks. Habit insights are a
             // rolling snapshot, not history: replace, don't append.
-            memoryRepository.observeMemories().first()
+            //
+            // Build the new snapshot first and swap it in only if there is one: deleting the old
+            // notes before knowing there is anything to replace them left none whenever no feature
+            // reported (a revoked permission, a feature that threw).
+            val previous = memoryRepository.observeMemories().first()
                 .filter { it.content.startsWith(HABIT_PREFIX) }
-                .forEach { memoryRepository.deleteMemory(it.id) }
-
-            for (feature in features) {
-                val insight = feature.habitInsight(context) ?: continue
-                val habit = "$HABIT_PREFIX $insight"
-                memoryRepository.addMemory(habit)
-                Timber.tag("HabitExtractor").i("Extracted feature habit from %s: %s", feature.id, habit)
+            val fresh = features.mapNotNull { feature ->
+                val insight = runCatching { feature.habitInsight(context) }
+                    .onFailure { Timber.tag("HabitExtractor").w(it, "habitInsight failed for %s", feature.id) }
+                    .getOrNull()
+                insight?.let { feature.id to "$HABIT_PREFIX $it" }
             }
+            if (fresh.isEmpty()) return
+
+            for ((featureId, habit) in fresh) {
+                memoryRepository.addMemory(habit)
+                Timber.tag("HabitExtractor").i("Extracted feature habit from %s: %s", featureId, habit)
+            }
+            previous.forEach { memoryRepository.deleteMemory(it.id) }
         } catch (e: Exception) {
             Timber.tag("HabitExtractor").w(e, "Failed to extract habits")
         }

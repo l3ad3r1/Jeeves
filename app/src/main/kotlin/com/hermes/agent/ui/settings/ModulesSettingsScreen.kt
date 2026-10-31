@@ -65,10 +65,10 @@ fun ModulesSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                "Modules add new tools to Hermes. They run in a sandbox and only get the " +
+            InfoNote(
+                "About modules",
+                "Modules add new tools to Jeeves. They run in a sandbox and only get the " +
                     "permissions you approve.",
-                style = MaterialTheme.typography.bodyMedium,
             )
 
             OutlinedTextField(
@@ -196,7 +196,7 @@ fun ModulesSettingsScreen(
                         Text("• None. It can only compute and return text.")
                     } else {
                         pending.manifest.permissions.forEach { permission ->
-                            Text("• ${ScriptPluginPermissions.describe(permission)}")
+                            Text("• ${ScriptPluginPermissions.describe(permission, pending.manifest.hosts)}")
                         }
                     }
                 }

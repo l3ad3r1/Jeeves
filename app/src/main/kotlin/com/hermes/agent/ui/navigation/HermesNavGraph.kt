@@ -49,6 +49,7 @@ import com.hermes.agent.ui.ledger.LedgerScreen
 import com.hermes.agent.ui.logs.LogScreen
 import com.hermes.agent.ui.memory.MemoryScreen
 import com.hermes.agent.ui.plugins.PluginsScreen
+import com.hermes.agent.ui.postoffice.PostOfficeScreen
 import com.hermes.agent.ui.sessions.SessionBrowserScreen
 import com.hermes.agent.ui.settings.AboutSettingsScreen
 import com.hermes.agent.ui.settings.AdvancedSettingsScreen
@@ -184,6 +185,24 @@ fun HermesNavGraph(
                     onNewChat = { navController.navigate(TopLevelDestination.chatRoute(it)) },
                     onOpenConnections = { navController.navigate(TopLevelDestination.CONNECT.route) },
                     onOpenHaDashboard = { navController.navigate("ha_dashboard") },
+                    onOpenPostOffice = { navController.navigate("post_office") },
+                    onOpenBots = { navController.navigate("bots") },
+                )
+            }
+            composable("bots") {
+                com.hermes.agent.ui.bots.BotsScreen(
+                    onBack = { navController.popBackStack() },
+                    // The notice this opens says "add its URL and API key" — those fields are on the
+                    // connections settings page, not the Connect hub (messaging integrations).
+                    onOpenConnections = { navController.navigate("settings_connections") },
+                )
+            }
+            composable("post_office") {
+                PostOfficeScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenConversation = { id ->
+                        navController.navigate(TopLevelDestination.chatRoute(id))
+                    },
                 )
             }
             composable("ha_dashboard") {
@@ -209,6 +228,9 @@ fun HermesNavGraph(
                         val newId = java.util.UUID.randomUUID().toString()
                         navController.navigate(TopLevelDestination.chatRoute(newId))
                     },
+                    onOpenConversation = { id ->
+                        navController.navigate(TopLevelDestination.chatRoute(id))
+                    },
                 )
             }
             composable(TopLevelDestination.DOCUMENTS.route) { DocumentsScreen(onBack = { navController.popBackStack() }) }
@@ -231,7 +253,7 @@ fun HermesNavGraph(
             composable(TopLevelDestination.CONNECT.route)  { ConnectScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.SCHEDULE.route) { CronScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.DELEGATE.route) { DelegateScreen() }
-            composable(TopLevelDestination.EXPERIMENT.route) { ExperimentScreen() }
+            composable(TopLevelDestination.EXPERIMENT.route) { ExperimentScreen(onBack = { navController.popBackStack() }) }
             
             // Settings parent and children
             composable(TopLevelDestination.SETTINGS.route) {
@@ -261,6 +283,7 @@ fun HermesNavGraph(
             composable("learning") { LearningScreen(onBack = { navController.popBackStack() }) }
             composable("refine_skills") { RefineSkillScreen(onBack = { navController.popBackStack() }) }
             composable("refine_prompts") { RefinePromptScreen(onBack = { navController.popBackStack() }) }
+            composable("evolution") { com.hermes.agent.ui.evolution.EvolutionScreen(onBack = { navController.popBackStack() }) }
             composable("talk") { com.hermes.agent.ui.voice.TalkScreen(onBack = { navController.popBackStack() }) }
         }
     }

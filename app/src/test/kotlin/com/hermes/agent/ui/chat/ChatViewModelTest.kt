@@ -82,6 +82,7 @@ class ChatViewModelTest {
         chatRepo: ChatRepository = mockk(relaxed = true),
         settingsRepository: SettingsRepository = fakeSettingsRepository(),
         planRepository: ExecutionPlanRepository? = null,
+        voiceOutputManager: VoiceOutputManager = mockk(relaxed = true),
     ): ChatViewModel {
         val plans = planRepository ?: mockk<ExecutionPlanRepository>(relaxed = true).also {
             every { it.observeLatest(conversationId) } returns flowOf(null)
@@ -91,12 +92,18 @@ class ChatViewModelTest {
         conversationRepository = fakeConversationRepository(conversationId),
         chatRepository = chatRepo,
         voiceInputManager = mockk<VoiceInputManager>(relaxed = true),
-        voiceOutputManager = mockk<VoiceOutputManager>(relaxed = true),
+        voiceOutputManager = voiceOutputManager,
         clarificationBus = ClarificationBus(),
         todoStore = TodoStore(),
         settingsRepository = settingsRepository,
+        reasoningStore = mockk<com.hermes.agent.data.chat.ReasoningStore>(relaxed = true),
+        branchStore = mockk<com.hermes.agent.data.chat.BranchStore>(relaxed = true),
         toolConfirmationService = mockk<ToolConfirmationService>(relaxed = true),
         executionPlanRepository = plans,
+        sessionRepository = mockk<com.hermes.agent.data.repository.SessionRepository>(relaxed = true),
+        ultraSkillInterceptor = mockk<com.hermes.agent.domain.agent.UltraSkillInterceptor>(relaxed = true).also {
+            io.mockk.coEvery { it.intercept(any(), any()) } returns false
+        }
         )
     }
 
@@ -192,6 +199,71 @@ class ChatViewModelTest {
         )
     }
 
+    private fun rateLimitedSetup(): Triple<ChatViewModel, ChatRepository, MutableSharedFlow<OrchestratorEvent>> {
+        val eventFlow = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) } returns eventFlow
+        return Triple(buildViewModel("conv-1", chatRepo), chatRepo, eventFlow)
+    }
+
+    @Test
+    fun `a rate limit with a reset time shows the retry card instead of a toast`() = runTest {
+        val (vm, _, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+
+        val at = System.currentTimeMillis() + 60_000
+        events.emit(OrchestratorEvent.Failed("Groq is rate-limited until 3:05 PM (in about 1 min).", at))
+        advanceUntilIdle()
+
+        val card = vm.uiState.value.rateLimitRetry
+        assertNotNull("expected the retry card", card)
+        assertEquals(at, card!!.retryAtMillis)
+        assertNull("no toast as well as the card", vm.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun `retry at the reset time sends the same message again`() = runTest {
+        val (vm, chatRepo, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+        events.emit(OrchestratorEvent.Failed("rate-limited", System.currentTimeMillis() + 60_000))
+        advanceUntilIdle()
+
+        vm.scheduleRetry()
+        // runCurrent, not advanceUntilIdle: that would skip straight through the wait.
+        testScheduler.runCurrent()
+        assertTrue("card shows the retry is queued", vm.uiState.value.rateLimitRetry?.scheduled == true)
+        io.mockk.verify(exactly = 1) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+
+        testScheduler.advanceTimeBy(62_000)
+        testScheduler.runCurrent()
+        io.mockk.verify(exactly = 2) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+        assertNull("card cleared once the retry went out", vm.uiState.value.rateLimitRetry)
+    }
+
+    @Test
+    fun `cancelling a queued retry stops it`() = runTest {
+        val (vm, chatRepo, events) = rateLimitedSetup()
+        backgroundScope.launch { vm.uiState.collect { } }
+        vm.sendMessage("summarise my inbox")
+        advanceUntilIdle()
+        events.emit(OrchestratorEvent.Failed("rate-limited", System.currentTimeMillis() + 60_000))
+        advanceUntilIdle()
+
+        vm.scheduleRetry()
+        // runCurrent, not advanceUntilIdle: that would skip straight through the wait.
+        testScheduler.runCurrent()
+        vm.cancelScheduledRetry()
+        testScheduler.advanceTimeBy(120_000)
+        testScheduler.runCurrent()
+
+        io.mockk.verify(exactly = 1) { chatRepo.sendMessageOrchestrated("conv-1", any(), any()) }
+        assertTrue(vm.uiState.value.rateLimitRetry?.scheduled == false)
+    }
+
     @Test
     fun `empty message is ignored`() = runTest {
         val chatRepo = mockk<ChatRepository>(relaxed = true)
@@ -202,6 +274,36 @@ class ChatViewModelTest {
         advanceUntilIdle()
 
         assertFalse("expected isSending=false for empty input", vm.uiState.value.isSending)
+    }
+
+    @Test
+    fun `a reply after a cancelled spoken reply streams without crashing`() = runTest {
+        val conversationId = "conv-1"
+        val first = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val second = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, any(), any()) } returnsMany listOf(first, second)
+        val voice = mockk<VoiceOutputManager>(relaxed = true).also { every { it.isAvailable() } returns true }
+
+        val vm = buildViewModel(conversationId, chatRepo, voiceOutputManager = voice)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+
+        vm.sendMessage("tell me a story")
+        advanceUntilIdle()
+        first.emit(OrchestratorEvent.ReplyToken("Once upon a time there was a long sentence. And"))
+        advanceUntilIdle()
+        vm.cancel()
+        advanceUntilIdle()
+
+        // The first turn left a spoken offset far past the end of this short reply.
+        vm.sendMessage("hi")
+        advanceUntilIdle()
+        second.emit(OrchestratorEvent.ReplyToken("Hi."))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.errorMessage)
+        assertEquals("Hi.", vm.uiState.value.streamingText)
     }
 
     @Test
@@ -292,5 +394,57 @@ class ChatViewModelTest {
         assertTrue("expected tool call cards to be withheld", streaming.toolCalls.isEmpty())
         // The reply itself still streams — opacity hides tools, not the answer.
         assertEquals("Searching…", streaming.text)
+    }
+
+    @Test
+    fun `cancel does not surface the cancellation as an error`() = runTest {
+        val conversationId = "conv-1"
+        val eventFlow = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, any(), any()) } returns eventFlow
+
+        val vm = buildViewModel(conversationId, chatRepo)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+
+        vm.sendMessage("count to five")
+        advanceUntilIdle()
+        eventFlow.emit(OrchestratorEvent.ReplyToken("one "))
+        advanceUntilIdle()
+
+        // "Stop generating reply". The job's CancellationException must not be
+        // caught and shown: on device this put the literal text
+        // "StandaloneCoroutine was cancelled" in the conversation.
+        vm.cancel()
+        advanceUntilIdle()
+
+        assertNull("cancelling a reply is not an error", vm.uiState.value.errorMessage)
+        assertFalse("expected isSending=false after cancel", vm.uiState.value.isSending)
+        assertNull("expected streamingText=null after cancel", vm.uiState.value.streamingText)
+    }
+
+    @Test
+    fun `sending again mid-stream does not surface the cancellation as an error`() = runTest {
+        val conversationId = "conv-1"
+        val first = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, any(), any()) } returns first
+
+        val vm = buildViewModel(conversationId, chatRepo)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+
+        vm.sendMessage("first")
+        advanceUntilIdle()
+        first.emit(OrchestratorEvent.ReplyToken("partial"))
+        advanceUntilIdle()
+
+        // The in-flight job is cancelled to make way for this turn.
+        vm.cancel()
+        vm.sendMessage("second")
+        advanceUntilIdle()
+
+        assertNull("starting a new turn is not an error", vm.uiState.value.errorMessage)
+        assertTrue("expected the new turn to be sending", vm.uiState.value.isSending)
     }
 }

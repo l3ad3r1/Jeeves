@@ -338,3 +338,18 @@ file. The wrong claim cost more than the check would have.
 the file and grep *that* path. State the path you checked.
 **Check:** Any "X is not configured" claim quotes the `rootProject.file(...)` /
 `getProperty(...)` line it is based on.
+
+## L-033 — A host-side safety rule must cover every place the engine checks it
+**Origin:** 2026-10-04 review of the Hermes evolution/Tinker port (`3fc094d`).
+`JeevesOverrideGuard` protected `create_note`/`set_alarm` in the vetter only; agent-core's
+`ToolOverrideController` re-evaluates `ToolOverridePolicy` at wiring time against the raw
+registered tool, so a module row that skipped the vetter (direct `installLocal`, rollback,
+restored backup) could still shadow them.
+**Defect:** The guard closed one door of two; the engine's own defence-in-depth check, the
+one meant for rows that never saw the vetter, used the unguarded view.
+**Rule:** When the app adds to a shared engine's safety policy, find every call site where
+the engine evaluates that policy (grep the policy's entry point in the pinned engine) and
+feed each one the app's view, then test the path that bypasses the first check.
+**Check:** `git -C ../agent-core grep -n "ToolOverridePolicy.evaluate" <pin>` — every hit is
+reached with the guarded descriptor/registry; `JeevesOverrideGuardTest` installs through
+`installLocal` and asserts the controller refuses.

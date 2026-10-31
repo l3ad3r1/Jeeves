@@ -439,6 +439,9 @@ static void shift_context(Slot &slot, Lane &lane) {
     llama_memory_seq_add(llama_get_memory(slot.context), lane.id,
                          lane.system_prompt_position + n_discard, lane.current_position, -n_discard);
     lane.current_position -= n_discard;
+    // The n_predict budget moves with the tokens. Left where it was, a stop
+    // position past the lane size could never be reached, so generation ran on.
+    if (lane.stop_generation_position > 0) lane.stop_generation_position -= n_discard;
     // Mirror the same discard so the cache and its mirror stay in lockstep. A
     // shift that cannot be mirrored exactly drops reuse rather than risk serving
     // a prefix that no longer describes what is resident.
@@ -459,7 +462,9 @@ static std::string chat_add_and_format(Slot &slot, Lane &lane, const std::string
     auto formatted = common_chat_format_single(
             slot.chat_templates.get(), lane.chat_msgs, new_msg, role == ROLE_USER, /* use_jinja */ true);
     lane.chat_msgs.push_back(new_msg);
-    LOGi("%s: Formatted and added %s message: \n%s\n", __func__, role.c_str(), formatted.c_str());
+    // The text is the user's conversation, memory and persona: debug builds only.
+    LOGd("%s: Formatted and added %s message: \n%s\n", __func__, role.c_str(), formatted.c_str());
+    LOGi("%s: added %s message (%d chars)", __func__, role.c_str(), (int) formatted.size());
     return formatted;
 }
 
@@ -507,17 +512,16 @@ static int decode_tokens_in_batches(
         llama_context *context,
         llama_batch &batch,
         const llama_tokens &tokens,
-        const llama_pos start_pos,
         const bool compute_last_logit = false) {
     // Process tokens in batches using the global batch
-    LOGd("%s: Decode %d tokens starting at position %d", __func__, (int) tokens.size(), start_pos);
+    LOGd("%s: Decode %d tokens starting at position %d", __func__, (int) tokens.size(), lane.current_position);
     for (int i = 0; i < (int) tokens.size(); i += BATCH_SIZE) {
         const int cur_batch_size = std::min((int) tokens.size() - i, BATCH_SIZE);
         common_batch_clear(batch);
         LOGv("%s: Preparing a batch size of %d starting at: %d", __func__, cur_batch_size, i);
 
         // Shift context if current batch cannot fit into the context
-        if (start_pos + i + cur_batch_size >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
+        if (lane.current_position + cur_batch_size >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
             LOGw("%s: Current batch won't fit into lane %d! Shifting...", __func__, lane.id);
             shift_context(slot, lane);
         }
@@ -525,7 +529,7 @@ static int decode_tokens_in_batches(
         // Add tokens to the batch with proper positions
         for (int j = 0; j < cur_batch_size; j++) {
             const llama_token token_id = tokens[i + j];
-            const llama_pos position = start_pos + i + j;
+            const llama_pos position = lane.current_position + j;
             const bool want_logit = compute_last_logit && (i + j == tokens.size() - 1);
             common_batch_add(batch, token_id, position, {lane.id}, want_logit);
         }
@@ -543,7 +547,8 @@ static int decode_tokens_in_batches(
         }
         cache_record(lane,
                      llama_tokens(tokens.begin() + i, tokens.begin() + i + cur_batch_size),
-                     start_pos + i);
+                     lane.current_position);
+        lane.current_position += cur_batch_size;
     }
     return 0;
 }
@@ -578,10 +583,28 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     env->ReleaseStringUTFChars(jsystem_prompt, system_prompt);
 
     // Tokenize system prompt
+    // parse_special stays on: the template markers and the tool-caller declarations
+    // are real control tokens. Untrusted text is defused in Kotlin (neutralizeControlTokens).
     auto system_tokens = common_tokenize(slot.context, formatted_system_prompt,
                                          false, true);
     for (auto id: system_tokens) {
         LOGv("token: `%s`\t -> `%d`", common_token_to_piece(slot.context, id).c_str(), id);
+    }
+
+    // Gemma-family models are trained with <bos> first and degrade badly without it: a 270M
+    // tool caller answered "I cannot control the flashlight" instead of calling the tool, with
+    // the same prompt that produced the right call once <bos> was present. The tokenize above
+    // runs with add_special=false so a template's own markers are not doubled, which also means
+    // a template that leaves BOS to the tokenizer (Gemma's) never gets one. Add it when the vocab
+    // wants it and the text does not already start with it, so Llama (whose template spells
+    // <|begin_of_text|> out) and Qwen (no BOS) are unchanged.
+    {
+        const llama_vocab *vocab = llama_model_get_vocab(slot.model);
+        const llama_token bos = llama_vocab_bos(vocab);
+        if (llama_vocab_get_add_bos(vocab) && bos != LLAMA_TOKEN_NULL &&
+            (system_tokens.empty() || system_tokens.front() != bos)) {
+            system_tokens.insert(system_tokens.begin(), bos);
+        }
     }
 
     // Handle context overflow
@@ -596,12 +619,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // on a phone-class CPU a few thousand tokens takes long enough that ART's
     // GC SuspendAll watchdog aborts the process mid-turn. The Kotlin side already
     // trims the prompt; this is the last line of defence for any path that
-    // slips a large one through. Keep the head — it carries the persona and the
-    // "how to answer" close.
+    // slips a large one through. Keep both ends and drop the middle: the head
+    // carries the persona, the tail carries the newest history, the "how to
+    // reply" close and the template's end-of-system marker.
     if ((int) system_tokens.size() > MAX_SYSTEM_PREFILL_TOKENS) {
         LOGw("%s: Capping system prefill from %d to %d tokens",
              __func__, (int) system_tokens.size(), MAX_SYSTEM_PREFILL_TOKENS);
-        system_tokens.resize(MAX_SYSTEM_PREFILL_TOKENS);
+        const int head = MAX_SYSTEM_PREFILL_TOKENS / 3;
+        const int tail = MAX_SYSTEM_PREFILL_TOKENS - head;
+        system_tokens.erase(system_tokens.begin() + head, system_tokens.end() - tail);
     }
 
     // Reuse the longest prefix of the resident cache that still matches this
@@ -622,13 +648,13 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 
     // Decode whatever diverged, in batches
     if (!pending.empty() &&
-        decode_tokens_in_batches(slot, lane, slot.context, slot.batch, pending, lane.current_position)) {
+        decode_tokens_in_batches(slot, lane, slot.context, slot.batch, pending)) {
         LOGe("%s: llama_decode() failed!", __func__);
         return 2;
     }
 
     // Update position
-    lane.system_prompt_position = lane.current_position = (int) system_tokens.size();
+    lane.system_prompt_position = lane.current_position;
     return 0;
 }
 
@@ -661,6 +687,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
     env->ReleaseStringUTFChars(juser_prompt, user_prompt);
 
     // Decode formatted user prompts
+    // See processSystemPrompt: untrusted text arrives already defused.
     auto user_tokens = common_tokenize(slot.context, formatted_user_prompt, false, true);
     for (auto id: user_tokens) {
         LOGv("token: `%s`\t -> `%d`", common_token_to_piece(slot.context, id).c_str(), id);
@@ -671,19 +698,17 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
     const int max_batch_size = LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM;
     if (original_user_prompt_size > max_batch_size) {
         const int skipped_tokens = original_user_prompt_size - max_batch_size;
-        user_tokens.resize(max_batch_size);
+        user_tokens.erase(user_tokens.begin(), user_tokens.begin() + skipped_tokens);
         LOGw("%s: User prompt too long! Skipped %d tokens!", __func__, skipped_tokens);
     }
 
     // Decode user tokens in batches
-    if (decode_tokens_in_batches(slot, lane, slot.context, slot.batch, user_tokens, lane.current_position, true)) {
+    if (decode_tokens_in_batches(slot, lane, slot.context, slot.batch, user_tokens, true)) {
         LOGe("%s: llama_decode() failed!", __func__);
         return 2;
     }
 
     // Update position
-    const int decoded_user_prompt_size = (int) user_tokens.size();
-    lane.current_position += decoded_user_prompt_size;
     lane.stop_generation_position = lane.current_position + n_predict;
     return 0;
 }
@@ -720,6 +745,50 @@ static bool is_valid_utf8(const char *string) {
         }
     }
     return true;
+}
+
+/**
+ * Whether [s], which is not valid UTF-8, is only waiting for the rest of its
+ * last character. Anything else -- a stray continuation byte, a bad lead byte --
+ * can never become valid, however many tokens follow.
+ */
+static bool utf8_awaits_more(const std::string &s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        const auto c = (unsigned char) s[i];
+        int num;
+        if (c < 0x80) num = 1;
+        else if ((c & 0xE0) == 0xC0) num = 2;
+        else if ((c & 0xF0) == 0xE0) num = 3;
+        else if ((c & 0xF8) == 0xF0) num = 4;
+        else return false;
+        for (int k = 1; k < num; ++k) {
+            if (i + k >= s.size()) return true;
+            if ((((unsigned char) s[i + k]) & 0xC0) != 0x80) return false;
+        }
+        i += num;
+    }
+    return false;
+}
+
+/** Replaces every byte that is not part of a well-formed character with U+FFFD. */
+static std::string utf8_repair(const std::string &s) {
+    std::string out;
+    size_t i = 0;
+    while (i < s.size()) {
+        const auto c = (unsigned char) s[i];
+        const int num = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 0;
+        bool ok = num > 0 && i + num <= s.size();
+        for (int k = 1; ok && k < num; ++k) ok = (((unsigned char) s[i + k]) & 0xC0) == 0x80;
+        if (ok) {
+            out.append(s, i, num);
+            i += num;
+        } else {
+            out += "\xEF\xBF\xBD";
+            i += 1;
+        }
+    }
+    return out;
 }
 
 extern "C"
@@ -771,6 +840,12 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
     // If not EOG, convert to text
     auto new_token_chars = common_token_to_piece(slot.context, new_token_id);
     lane.cached_token_chars += new_token_chars;
+
+    // A byte that can never complete a character would otherwise hold back every
+    // later token, cutting the reply off there. Replace it and carry on.
+    if (!is_valid_utf8(lane.cached_token_chars.c_str()) && !utf8_awaits_more(lane.cached_token_chars)) {
+        lane.cached_token_chars = utf8_repair(lane.cached_token_chars);
+    }
 
     // Create and return a valid UTF-8 Java string
     jstring result = nullptr;

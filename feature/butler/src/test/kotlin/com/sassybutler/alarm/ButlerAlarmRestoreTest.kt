@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.hermes.agent.data.backup.AlarmBackup
+import com.sassybutler.alarm.tools.DeleteAlarmTool
 import com.sassybutler.alarm.tools.SetAlarmTool
 import com.sassybutler.alarm.tools.TtsTool
 import io.mockk.mockk
@@ -23,6 +24,7 @@ class ButlerAlarmRestoreTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val feature = ButlerFeature(
         setAlarmTool = mockk<SetAlarmTool>(relaxed = true),
+        deleteAlarmTool = mockk<DeleteAlarmTool>(relaxed = true),
         ttsTool = mockk<TtsTool>(relaxed = true),
         briefingComposer = mockk<BriefingComposer>(relaxed = true),
     )

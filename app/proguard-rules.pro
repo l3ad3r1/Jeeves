@@ -108,3 +108,29 @@
 -dontwarn java.beans.Introspector
 -dontwarn java.beans.PropertyDescriptor
 -dontwarn javax.lang.model.SourceVersion
+
+# --- Tinker hot-fix runtime (docs/TINKER-HOTFIX.md) ---
+# Loader classes: loaded before any patch, referenced by name from the manifest and from Tinker's
+# reflection, and required by tools/tinker/tinker_config.xml to be byte-identical between a base
+# and its patch builds. Keep them whole and unrenamed.
+-keep class com.hermes.agent.tinker.loader.** { *; }
+-keep class com.tencent.tinker.loader.** { *; }
+-keep class com.tencent.tinker.anno.** { *; }
+# Shared between the shell and the patched class loader (Hilt finds the component through it).
+-keep interface dagger.hilt.internal.GeneratedComponentManager { *; }
+# Created by name through the patched class loader.
+-keep class com.tencent.tinker.entry.** { *; }
+-keep class com.hermes.agent.tinker.HermesApplicationLike { public <init>(...); }
+# The Hilt root component, built reflectively by HermesComponentFactory.
+-keep class com.hermes.agent.DaggerHermesApp_HiltComponents_SingletonC { public static *** builder(); }
+-keep class com.hermes.agent.DaggerHermesApp_HiltComponents_SingletonC$Builder {
+    public *** applicationContextModule(...);
+    public *** build();
+}
+-dontwarn com.tencent.tinker.**
+
+# --- Hot-fix patchability (docs/TINKER-HOTFIX.md, "R8 and loader classes") ---
+# No renaming: with it, R8 names a class's members differently in a release and in a patch build of it,
+# and the patched classes then clash with base copies still in use (an AbstractMethodError at start). Also
+# keeps patches to the changed classes (4 KB instead of 2 MB). Costs about 6% APK size.
+-dontobfuscate

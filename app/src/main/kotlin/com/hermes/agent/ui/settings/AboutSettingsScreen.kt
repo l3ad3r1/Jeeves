@@ -56,6 +56,8 @@ fun AboutSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val hotfixViewModel: HotfixViewModel = hiltViewModel()
+    val hotfixStatus by hotfixViewModel.status.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     Scaffold(
@@ -125,7 +127,35 @@ fun AboutSettingsScreen(
                         viewModel.dismissUpdateState()
                     },
                     onDismiss = viewModel::dismissUpdateState,
+                    onApplyFix = { offer ->
+                        hotfixViewModel.apply(offer)
+                        viewModel.dismissUpdateState()
+                    },
+                    onChooseFullUpdate = viewModel::chooseFullUpdate,
                 )
+                HotfixStatusCard(
+                    status = hotfixStatus,
+                    onRestart = hotfixViewModel::restartNow,
+                    onRemove = hotfixViewModel::remove,
+                )
+                var testBuilds by remember { androidx.compose.runtime.mutableStateOf(viewModel.otaTestBuilds) }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Test builds", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Also offer fixes the self-repair pipeline released as test builds, before they " +
+                                    "reach everyone. A crash reported from a test build rolls it back.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = testBuilds, onCheckedChange = { testBuilds = it; viewModel.otaTestBuilds = it })
+                    }
+                }
             }
         }
     }
@@ -310,11 +340,10 @@ private fun PermissionsCard() {
                 )
             }
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            Text(
+            InfoNote(
+                "How toggling works",
                 "Toggling opens the system screen where the grant is made — Android never lets an app change its own permissions directly.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }
@@ -333,14 +362,7 @@ private fun PermissionToggleRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        DescribedTitle(title = label, description = description, modifier = Modifier.weight(1f))
         Switch(
             checked = granted,
             onCheckedChange = { onToggle() },
@@ -391,11 +413,10 @@ private fun CompanionAppsCard() {
                 { openOrGet(SHIZUKU_PKG) },
             )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-            Text(
+            InfoNote(
+                "How toggling works",
                 "On → opens the app. Off → opens its F-Droid page to install. Uninstall from the launcher.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
     }
@@ -414,10 +435,7 @@ private fun CompanionToggleRow(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        DescribedTitle(title = name, description = subtitle, modifier = Modifier.weight(1f))
         Switch(
             checked = isInstalled,
             onCheckedChange = { onToggle() },

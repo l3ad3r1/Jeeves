@@ -102,6 +102,20 @@ class NoteRepositorySyncSecurityTest {
     }
 
     @Test
+    fun `one failing tombstone does not block the others`() = runTest {
+        val stuck = NoteEntity(id = 7, gistId = "stuck", title = "a", content = "x", deletedAt = 1, pendingRemoteDelete = true)
+        val fine = NoteEntity(id = 8, gistId = "fine", title = "b", content = "y", deletedAt = 1, pendingRemoteDelete = true)
+        coEvery { dao.getPendingRemoteDeletes() } returns listOf(stuck, fine)
+        coEvery { github.deleteGist(any(), "stuck") } throws IOException("offline")
+        coEvery { github.deleteGist(any(), "fine") } returns Response.success(Unit)
+
+        assertTrue(repository.syncPendingRemoteDeletes().isFailure)
+
+        coVerify(exactly = 0) { dao.delete(stuck) }
+        coVerify(exactly = 1) { dao.delete(fine) }
+    }
+
+    @Test
     fun `successful remote deletion removes the tombstone`() = runTest {
         val tombstone = NoteEntity(id = 7, gistId = "gist", title = "deleted", content = "x", deletedAt = 1, pendingRemoteDelete = true)
         coEvery { dao.getPendingRemoteDeletes() } returns listOf(tombstone)
@@ -110,6 +124,19 @@ class NoteRepositorySyncSecurityTest {
         assertTrue(repository.syncPendingRemoteDeletes().isSuccess)
 
         coVerify(exactly = 1) { dao.delete(tombstone) }
+    }
+
+    @Test
+    fun `trashed but not emptied note is not overwritten by pull`() = runTest {
+        val trashed = NoteEntity(id = 8, gistId = "gist", title = "deleted", content = "x", deletedAt = 1, pendingRemoteDelete = false)
+        val file = GistFile(filename = "deleted.md", type = "text/markdown", language = null, rawUrl = null, size = 1, content = "new")
+        coEvery { github.getGists(any()) } returns Response.success(listOf(GistResponse("gist", null, null, mapOf("deleted.md" to file))))
+        coEvery { github.getGist(any(), "gist") } returns Response.success(GistResponse("gist", null, null, mapOf("deleted.md" to file)))
+        coEvery { dao.getNoteByGistId("gist") } returns trashed
+
+        assertTrue(repository.pullFromGithub().isSuccess)
+
+        coVerify(exactly = 0) { dao.update(any()) }
     }
 
     private fun sha256(content: String): String =

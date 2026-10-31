@@ -1,5 +1,6 @@
 package com.hermes.agent.data.evolution
 
+import com.hermes.agent.domain.skill.SkillAutoEditPolicy
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
@@ -30,7 +31,7 @@ class SkillRefineScheduler @Inject constructor(
 
     override suspend fun onSkillUsed(skillName: String) {
         val skill = runCatching { skillRepository.getByName(skillName) }.getOrNull() ?: return
-        if (skill.isBuiltIn) return
+        if (!SkillAutoEditPolicy.mayAutoEdit(skill)) return
         if (skill.useCount <= 0 || skill.useCount % REFINE_EVERY_N_USES != 0) return
 
         Timber.tag("SkillRefine").d("'$skillName' hit ${skill.useCount} uses — scheduling refinement")

@@ -1,5 +1,87 @@
 # Jeeves — Progress
 
+## 2026-10-04 — feature evolution + Tinker hot-fixes ported from Hermes
+
+Ported Hermes-Agent-Android PR #20 (merge `e9a681c`): the feature-evolution app glue
+(Room v24 `MIGRATION_23_24`, `data/evolution/*`, workers, `di/EvolutionModule`,
+`ui/evolution/EvolutionScreen`, weekly analysis off by default) and Tinker hot-fix
+patches (Java loader shell, `HermesApplicationLike`/`HermesAppStartup` split, `data/hotfix/*`
+with `PatchGate`, OTA "Apply fix", `tools/tinker/jeeves-tinker.{sh,ps1}`, CI smoke patch).
+agent-core pinned to `255be76`. Jeeves-specific: `jeeves.*` Gradle properties,
+`jeeves-patch` release assets, Jeeves' own start-up kept (alarm re-arm, note indexing,
+features), WorkManager initialized before members injection, hot-fix state excluded from
+full backups, and `JeevesOverrideGuard` (modules may not shadow `create_note`/`set_alarm`).
+See docs/FEATURE-EVOLUTION.md, docs/TINKER-HOTFIX.md ("Ported from Hermes") and
+docs/ANTIGRAVITY-EVOLUTION-TINKER-HANDOFF.md.
+
+**VERIFIED:** GitHub Actions `ci.yml` run 37174593135 on `3fc094d` (success) — all modules compiled, debug APK
+assembled, the Robolectric suite (incl. the new hot-fix, evolution and 23→24 migration
+tests), and the unsigned Tinker patch smoke check (two debug builds diffed by
+tinker-patch-lib, `HERMES_PATCH_VERSION` present). `tools/preflight.sh` was not run
+locally (no Android SDK download in that session); CI ran the same Gradle tasks.
+
+- [ ] UNVERIFIED: starting under the Tinker shell on a device (Hilt, WorkManager, Butler
+  alarms incl. after reboot and after a restore, Jotter sync)
+- [ ] UNVERIFIED: building, publishing and applying a signed patch; crash rollback; remove
+- [ ] UNVERIFIED: the release/R8 patch path and `jeeves-tinker.ps1` on Windows
+- [ ] UNVERIFIED: feature evolution on a device (analysis, bot runs, module install,
+  override auto-revert, repair-issue filing) and the 23→24 upgrade of a real database
+- [ ] Follow-up: add `create_note`/`set_alarm` to agent-core `ToolOverridePolicy.DENYLIST`
+- [x] Follow-up: commit `app/schemas/.../24.json` from the first local build
+
+## 2026-09-27 — code-review low findings (37–62)
+
+All low findings fixed (see `../code-review-2026-09-27.md`, "Low follow-up"): prompt
+logging and HTTP logging debug-only, invalid UTF-8 no longer truncates replies,
+launch intents not replayed on rotation, OAuth code exchanged once, voice chat
+re-listens after errors, branch switch and restore keep data on failure, API
+server start race, cron runs not retried, heartbeat lost update.
+
+**VERIFIED:** assembleDebug, app unit tests, agent-core module tests. **UNVERIFIED:** on device.
+
+## 2026-09-27 — code-review fixes (1–36)
+
+Fixed all high and medium findings from `../code-review-2026-09-27.md`, including
+Antigravity's first pass, which was re-checked and corrected where it regressed
+(credential prefix, doubled user turn, special-token parsing, notification reply,
+alarm stopSelf). Other changes: MCP SSE/session transport, per-call confirmation for background delegation
+and scheduler, restored modules come back disabled, tailnet keys stay on
+device, native prompt cap keeps both ends, Tasker results returned.
+
+**VERIFIED:** assembleDebug, app unit tests, agent-core module tests. **UNVERIFIED:** on device.
+
+## 2026-09-27 — v1.0.8: caught up with Hermes 1.0.5–1.0.8
+
+Ported every Hermes app change since v1.0.4 (32 commits, `-x` referenced):
+Post Office screen, remote-gateway thin client, `desktop_bots` tool, embedded
+Tailscale node (tsnet), Bots hub with Chief of Bots, chat/Bots/full encrypted
+backups with scheduled auto-backup, ChatGPT/Claude chat import, local crash
+report, Material seed-colour presets + Outfit, token counter, reasoning
+("Thought for") chip, edit/re-run branching, deferred-tool fix. Then converged
+the shared `:app` files that had gone stale: message copy/rewind/fork actions,
+slash-command palette, artifact preview, recovered-tool-call dedupe, bounded boot
+reconciliation, API server started off the main thread, onboarding calendar-write
+and gesture-bar fixes, and the app-automation grant removed from the
+conversational role (the alarm grant is kept — Jeeves has alarms).
+
+Also ported Hermes' Tasker plugin (token-gated per approved host) and the Shizuku
+privileged shell; both were previously listed as omitted. Shizuku remains
+unusable on Android 16 (K18). Jeeves keeps its own wording, spoken replies
+outside voice chat, bot-face customiser, retired self-evolution export and
+DeviceProfile from the shared domain.
+
+Full backup now carries the Notes database (`gist_notes_database`) and every
+DataStore except the two written through the settings/learning APIs — the Hermes
+version would have silently dropped notes and Notes settings. agent-core pinned
+to `823d468`.
+
+**VERIFIED:** `tools/preflight.sh` passed — all modules compiled, debug APK
+assembled, 560 unit tests green.
+
+**UNVERIFIED:** on-device runs of every ported feature, a real full-backup
+round trip including notes, Tasker and Shizuku on a device, tsnet sign-in, CI
+(the gomobile step was merged into Jeeves' workflow but has not run).
+
 ## 2026-09-14 — API-server CI follows the fail-closed auth contract
 
 The transport-level API-server tests now start protected endpoints with a

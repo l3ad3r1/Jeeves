@@ -15,7 +15,7 @@
 > is accurate for Jeeves too — both products build the same `:core:*` modules
 > out of [`agent-core`](https://github.com/l3ad3r1/agent-core). The app half is
 > not: Jeeves adds `:feature:jotter` and `:feature:butler`, and deliberately
-> omits the privileged shell, Tasker and Telegram integrations. Where the two
+> omits the dedicated Telegram bot gateway (Telegram works through connectors). Where the two
 > disagree, `docs/SUPER_APP_ROADMAP.md` and `docs/ARCHITECTURE.md` in this repo
 > are the Jeeves-specific record.
 
@@ -200,11 +200,35 @@ Tiny utilities shared across layers.
 
 ---
 
+## `data/evolution/` — feature evolution glue
+
+The engine (usage mining, proposals, builder/reviewer loop, module vetting and
+smoke tests, local install, tool overrides) is in agent-core, `:core:plugin`,
+package `com.hermes.agent.data.plugin.evolution`. See
+[FEATURE-EVOLUTION.md](FEATURE-EVOLUTION.md).
+
+| File | Purpose |
+|---|---|
+| `RoomEvolutionStore.kt` | Proposal store, module version history and usage snapshot over `EvolutionDao` (`data/local/EvolutionDao.kt`, entities in `data/local/EvolutionEntities.kt`, DB v24). |
+| `GatewayEvolutionBotGateway.kt`, `GatewayRunFold.kt` | Builder/reviewer bot runs on desktop-gateway profiles; approvals denied. |
+| `RoutedEvolutionLlm.kt` | Proposal model call, routed cloud-only. |
+| `RepairReporterAppChangeFiler.kt` | App changes → redacted `enhancement`/`evolve` issue in the self-repair repo. |
+| `AppEvidenceSanitizer.kt` | `TraceHeuristics` + `ReportRedactor` for anything leaving the phone. |
+| `EvolutionSettings.kt`, `FeatureEvolutionScheduler.kt` | Weekly analysis toggle (off by default), bot profiles; WorkManager wiring. |
+| `EvolutionNotifier.kt` | Skill-refinement notifications and the engine's `EvolutionEvents`. |
+
+UI: `ui/evolution/EvolutionScreen.kt` + `EvolutionViewModel.kt` (Settings →
+Knowledge & skills → Feature evolution). DI: `di/EvolutionModule.kt`.
+
+---
+
 ## `work/`
 
 | File                              | Purpose                                                                                       |
 |-----------------------------------|-----------------------------------------------------------------------------------------------|
-| `MemoryConsolidationWorker.kt`    | Phase 2: real body. Scheduled daily while charging + idle via `HermesApp`. Iterates all conversations, runs `MemoryConsolidator`, prunes the store. |
+| `MemoryConsolidationWorker.kt`    | Phase 2: real body. Scheduled daily while charging + idle via `HermesAppStartup`. Iterates all conversations, runs `MemoryConsolidator`, prunes the store. |
+| `FeatureEvolutionWorker.kt`       | Weekly usage analysis (charging + idle + network) when enabled; proposes only. Fail-soft. |
+| `EvolutionDispatchWorker.kt`      | Runs the builder/reviewer loop for one approved proposal. Fail-soft; outcome recorded on the proposal. |
 
 ---
 

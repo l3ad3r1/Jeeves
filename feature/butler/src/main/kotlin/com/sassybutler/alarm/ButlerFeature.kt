@@ -6,6 +6,7 @@ import com.hermes.agent.domain.agent.AgentFeature
 import com.hermes.agent.domain.agent.BackupContribution
 import com.hermes.agent.domain.agent.NavEntry
 import com.hermes.agent.domain.tool.Tool
+import com.sassybutler.alarm.tools.DeleteAlarmTool
 import com.sassybutler.alarm.tools.SetAlarmTool
 import com.sassybutler.alarm.tools.TtsTool
 import dagger.Binds
@@ -19,16 +20,17 @@ import javax.inject.Singleton
 @Singleton
 class ButlerFeature @Inject constructor(
     private val setAlarmTool: SetAlarmTool,
+    private val deleteAlarmTool: DeleteAlarmTool,
     private val ttsTool: TtsTool,
     private val briefingComposer: BriefingComposer,
 ) : AgentFeature {
     override val id: String = "butler"
     override val name: String = "Sassy Butler"
 
-    override fun tools(): List<Tool> = listOf(setAlarmTool, ttsTool)
+    override fun tools(): List<Tool> = listOf(setAlarmTool, deleteAlarmTool, ttsTool)
 
     override fun promptFragment(): String =
-        "You can manage alarms with set_alarm and speak responses with speak."
+        "You can manage alarms with set_alarm and delete_alarm, and speak responses with speak."
 
     override fun backupContributions(): List<BackupContribution> = listOf(
         BackupContribution("butler_alarms", "Alarms and schedules")

@@ -1,4 +1,5 @@
 package com.hermes.agent.ui.chat
+import com.hermes.agent.domain.settings.*
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
@@ -27,8 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.hermes.agent.ui.chat.components.shortModelName
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Today
@@ -47,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
@@ -90,9 +95,13 @@ fun ChatScreen(
     conversationId: String,
     onBack: () -> Unit,
     onNewChat: () -> Unit,
+    /** Open another conversation, e.g. the one produced by a fork. */
+    onOpenConversation: (String) -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val reasoning by viewModel.reasoning.collectAsStateWithLifecycle()
+    val branches by viewModel.branches.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
     var planDrawerOpen by remember { mutableStateOf(false) }
@@ -133,6 +142,14 @@ fun ChatScreen(
         }
     }
 
+    // Confirmations (a completed rewind) use the same channel but are not errors.
+    LaunchedEffect(uiState.notice) {
+        uiState.notice?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.dismissNotice()
+        }
+    }
+
     ModalNavigationDrawer(
         drawerContent = {
             PlanDrawer(
@@ -146,6 +163,10 @@ fun ChatScreen(
             topBar = {
                 ReferenceChatTopBar(
                     title = uiState.title,
+                    subtitle = listOf(
+                        shortModelName(uiState.activeModel),
+                        ContextMeter.label(uiState.estimatedTokens, uiState.activeModel),
+                    ).filter { it.isNotBlank() }.joinToString("  ·  "),
                     onOpenChats = onBack,
                     onNewChat = onNewChat,
                     onOpenPlan = if (uiState.currentPlan != null) {
@@ -168,12 +189,30 @@ fun ChatScreen(
                             .navigationBarsPadding()
                             .imePadding(),
                     ) {
+                        val subagents by viewModel.subagents.collectAsState()
+                        if (subagents.isNotEmpty()) {
+                            SubagentsCard(
+                                runs = subagents,
+                                onSteer = { id, note -> viewModel.steerSubagent(id, note) },
+                                onStop = { id -> viewModel.stopSubagent(id) },
+                            )
+                        }
+                        uiState.rateLimitRetry?.let { retry ->
+                            RateLimitRetryCard(
+                                retry = retry,
+                                onRetryNow = viewModel::retryNow,
+                                onRetryLater = viewModel::scheduleRetry,
+                                onCancelScheduled = viewModel::cancelScheduledRetry,
+                                onDismiss = viewModel::dismissRateLimitRetry,
+                            )
+                        }
                         uiState.pendingClarification?.let { req ->
                             ClarificationCard(
                                 request = req,
                                 onAnswer = viewModel::answerClarification,
                             )
                         }
+                        val exportContext = androidx.compose.ui.platform.LocalContext.current
                         ChatInputBar(
                             isSending = uiState.isSending,
                             isListening = uiState.isListening,
@@ -181,14 +220,23 @@ fun ChatScreen(
                             onCancel = viewModel::cancel,
                             onMicToggle = viewModel::toggleVoiceInput,
                             onVoiceChatToggle = viewModel::toggleVoiceChat,
-                            voiceChatActive = uiState.voiceChatActive,
                             prefillText = uiState.inputPrefill,
+                            voiceChatActive = uiState.voiceChatActive,
                             onSendWithAttachment = { text, uri, mime ->
                                 viewModel.sendMessage(text, uri, mime)
                             },
                             reasoningEffort = uiState.reasoningEffort,
                             onReasoningEffortChange = viewModel::setReasoningEffort,
                             modelName = uiState.activeModel,
+                            onExportConversation = {
+                                viewModel.exportMarkdown { markdown ->
+                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                        putExtra(android.content.Intent.EXTRA_TEXT, markdown)
+                                        type = "text/plain"
+                                    }
+                                    exportContext.startActivity(android.content.Intent.createChooser(send, "Export Chat Transcript"))
+                                }
+                            },
                         )
                     }
                 }
@@ -203,30 +251,43 @@ fun ChatScreen(
                     TodoPanel(todos = uiState.todos)
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    if (chatTab == 1) {
-                        TerminalPanel()
-                    } else if (uiState.messages.isEmpty() && uiState.streamingText == null) {
-                        EmptyChatState(
-                            onPromptSelected = viewModel::sendMessage,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                vertical = 12.dp,
-                            ),
-                        ) {
-                            items(uiState.visibleItems) { item ->
-                                when (item) {
-                                    is ChatListItem.MessageItem -> MessageBubble(message = item.message)
-                                    is ChatListItem.StreamingItem -> StreamingBubble(item = item)
+                    when (chatTab) {
+                        1 -> TerminalPanel()
+                        else ->
+                            if (uiState.messages.isEmpty() && uiState.streamingText == null) {
+                                EmptyChatState(
+                                    onPromptSelected = viewModel::sendMessage,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                                        vertical = 12.dp,
+                                    ),
+                                ) {
+                                    items(uiState.visibleItems) { item ->
+                                        when (item) {
+                                            is ChatListItem.MessageItem -> MessageBubble(
+                                                message = item.message,
+                                                reasoning = reasoning[item.message.id],
+                                                branch = branches[item.message.id],
+                                                onSwitchBranch = viewModel::switchBranch,
+                                                onEditMessage = viewModel::editMessage,
+                                                onRetryWithAlias = viewModel::retryWithAlias,
+                                                onRewindTo = viewModel::rewindTo,
+                                                onForkFrom = { message ->
+                                                    viewModel.forkFrom(message, onOpenConversation)
+                                                },
+                                            )
+                                            is ChatListItem.StreamingItem -> StreamingBubble(item = item)
+                                        }
+                                    }
+                                    item { Spacer(modifier = Modifier.height(8.dp)) }
                                 }
                             }
-                            item { Spacer(modifier = Modifier.height(8.dp)) }
-                        }
                     }
                 }
             } // closes Column
@@ -267,9 +328,15 @@ fun ChatScreen(
     }
 }
 
+/**
+ * Two floating pills instead of a flat bar: the conversation (menu, title, and the active model
+ * beneath it) on the left, and the actions (terminal, new chat) on the right. Tapping the left
+ * pill opens the plan when there is one, otherwise the chat list.
+ */
 @Composable
 private fun ReferenceChatTopBar(
     title: String,
+    subtitle: String,
     onOpenChats: () -> Unit,
     onNewChat: () -> Unit,
     onOpenPlan: (() -> Unit)?,
@@ -279,36 +346,67 @@ private fun ReferenceChatTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp)
             .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = title.ifBlank { "New conversation" },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpenPlan ?: onOpenChats)
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-        )
-        TopBarActionIcon(
-            icon = Icons.Outlined.Terminal,
-            description = "Terminal",
-            active = terminalActive,
-            onClick = onToggleTerminal,
-        )
-        Spacer(Modifier.size(8.dp))
-        TopBarActionIcon(
-            icon = Icons.Outlined.Add,
-            description = "Start new chat",
-            active = false,
-            onClick = onNewChat,
-        )
+        Surface(
+            onClick = onOpenPlan ?: onOpenChats,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(36.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onOpenChats, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.Menu, contentDescription = "Chats")
+                }
+                Spacer(Modifier.size(4.dp))
+                Column {
+                    Text(
+                        text = title.ifBlank { "New conversation" },
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.size(10.dp))
+        Surface(
+            shape = RoundedCornerShape(36.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TopBarActionIcon(
+                    icon = Icons.Outlined.Terminal,
+                    description = "Terminal",
+                    active = terminalActive,
+                    onClick = onToggleTerminal,
+                )
+                TopBarActionIcon(
+                    icon = Icons.Outlined.Add,
+                    description = "Start new chat",
+                    active = false,
+                    onClick = onNewChat,
+                )
+            }
+        }
     }
 }
 
@@ -321,13 +419,13 @@ private fun TopBarActionIcon(
 ) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(44.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.size(40.dp),
+        shape = CircleShape,
+        color = if (active) MaterialTheme.colorScheme.primary else Color.Transparent,
         contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
         }
     }
 }
@@ -384,6 +482,154 @@ private fun PlanDrawer(
  * route through [ChatViewModel.answerClarification], not the normal input bar,
  * so we don't start a second turn while one is mid-flight.
  */
+/**
+ * Subagents `delegate` is running, shown live above the composer (upstream hermes-agent: "see and
+ * steer your subagents live"): each one's task, elapsed time and latest activity, a box to steer
+ * it and a button to stop it. Stopping one hands its partial work back to the parent turn.
+ */
+@Composable
+private fun SubagentsCard(
+    runs: List<com.hermes.agent.data.tools.SubagentMonitor.Run>,
+    onSteer: (String, String) -> Unit,
+    onStop: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(runs.isNotEmpty()) {
+        while (true) {
+            now = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1_000)
+        }
+    }
+    androidx.compose.material3.Surface(
+        color = scheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(
+                text = if (runs.size == 1) "1 subagent working" else "${runs.size} subagents working",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GeistMono,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+            )
+            runs.forEach { run ->
+                var note by remember(run.id) { mutableStateOf("") }
+                val seconds = ((now - run.startedAtMillis) / 1_000).coerceAtLeast(0)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = run.goal,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "%d:%02d".format(seconds / 60, seconds % 60),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = GeistMono,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                run.lines.takeLast(3).forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = GeistMono,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("Steer this subagent…") },
+                        singleLine = true,
+                        enabled = !run.stopping,
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            onSteer(run.id, note)
+                            note = ""
+                        },
+                        enabled = note.isNotBlank() && !run.stopping,
+                    ) { Text("Steer") }
+                    androidx.compose.material3.TextButton(
+                        onClick = { onStop(run.id) },
+                        enabled = !run.stopping,
+                    ) { Text(if (run.stopping) "Stopping…" else "Stop") }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shown above the input bar when the last turn failed on a rate limit that said when it lifts
+ * (upstream hermes-agent's actionable error cards). Offers to send the turn again now, or at the
+ * reset time while this chat stays open.
+ */
+@Composable
+private fun RateLimitRetryCard(
+    retry: RateLimitRetry,
+    onRetryNow: () -> Unit,
+    onRetryLater: () -> Unit,
+    onCancelScheduled: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val clock = remember(retry.retryAtMillis) {
+        java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+            .format(java.time.Instant.ofEpochMilli(retry.retryAtMillis).atZone(java.time.ZoneId.systemDefault()))
+    }
+    androidx.compose.material3.Surface(
+        color = scheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                text = if (retry.scheduled) "Retrying at $clock" else "Rate limit reached",
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = GeistMono,
+                color = scheme.onSecondaryContainer.copy(alpha = 0.7f),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = retry.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSecondaryContainer,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (retry.scheduled) {
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onCancelScheduled,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Cancel retry") }
+                } else {
+                    androidx.compose.material3.Button(
+                        onClick = onRetryLater,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Retry at $clock") }
+                    Spacer(Modifier.size(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onRetryNow,
+                        shape = MaterialTheme.shapes.medium,
+                    ) { Text("Retry now") }
+                }
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Dismiss") }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ClarificationCard(
     request: ClarificationRequest,
