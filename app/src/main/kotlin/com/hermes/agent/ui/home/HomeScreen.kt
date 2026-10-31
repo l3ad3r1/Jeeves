@@ -47,9 +47,6 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.EditNote
-import androidx.compose.material.icons.filled.Forum
-import androidx.compose.material.icons.filled.Markunread
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
 import com.hermes.agent.ui.theme.alt.OutlinedSpaceTile
 import com.hermes.agent.ui.theme.alt.SpaceTile
@@ -66,10 +63,8 @@ import com.jeeves.core.settings.JeevesSettings
 fun HomeScreen(
     onOpenConversations: () -> Unit,
     onNewChat: (conversationId: String) -> Unit,
-    onOpenConnections: () -> Unit,
     onOpenHaDashboard: () -> Unit = {},
-    onOpenPostOffice: () -> Unit = {},
-    onOpenBots: () -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val showHa by viewModel.showHaDashboard.collectAsStateWithLifecycle()
@@ -113,8 +108,7 @@ fun HomeScreen(
                 ),
             )
             Spacer(Modifier.size(8.dp))
-            // Settings lives in the bottom navigation, so the header keeps the
-            // full width for the status line rather than repeating that route.
+            // Settings is not a tab any more: every tab root reaches it from this button.
             Column(Modifier.weight(1f)) {
                 Text(presence.greeting, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 Text(
@@ -124,6 +118,7 @@ fun HomeScreen(
                     color = scheme.onBackground,
                 )
             }
+            com.hermes.agent.ui.navigation.ProfileButton(onOpenProfile)
         }
 
         // Active-model card. Cortex sweeps two of its accents for a splash of
@@ -177,12 +172,11 @@ fun HomeScreen(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val tileColumns = tileColumnsFor(maxWidth)
         val quickTiles = buildList {
-            add(QuickTile("New chat", "Ask or delegate", Icons.AutoMirrored.Filled.Chat, 2) {
+            // Talk is the main conversation; this starts a separate side chat. Messaging,
+            // Post Office and PC bots moved to Settings → Connections and the Activity tab.
+            add(QuickTile("Side chat", "A new, separate thread", Icons.AutoMirrored.Filled.Chat, 2) {
                 viewModel.createNewConversation(onNewChat)
             })
-            add(QuickTile("Messaging", "Link a platform", Icons.Filled.Forum, 1, onOpenConnections))
-            add(QuickTile("Post Office", "Cross-agent mail", Icons.Filled.Markunread, 0, onOpenPostOffice))
-            add(QuickTile("Bots", "PC bots & chat", Icons.Filled.SmartToy, 4, onOpenBots))
             if (showHa) add(QuickTile("Home Assistant", "Smart-home dashboard", Icons.Filled.Dashboard, 3, onOpenHaDashboard))
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

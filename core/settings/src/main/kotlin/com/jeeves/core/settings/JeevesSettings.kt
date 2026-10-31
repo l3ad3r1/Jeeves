@@ -57,6 +57,8 @@ object JeevesSettings {
     const val FONT_OUTFIT = "outfit"
     const val KEY_COLOR_PRESET = "color_preset"
     const val KEY_FAVORITE_MODELS = "favorite_models"
+    const val KEY_MAIN_CONVERSATION_ID = "main_conversation_id"
+    const val KEY_LAB_ENABLED = "lab_enabled"
     val FONT_FAMILIES: Set<String> = setOf(FONT_GEIST, FONT_SYSTEM, FONT_SERIF, FONT_MONO, FONT_RUBIK, FONT_IBM_PLEX, FONT_OUTFIT)
     const val DEFAULT_FONT_SCALE_PERCENT = 100
     const val MIN_FONT_SCALE_PERCENT = 85
@@ -320,6 +322,30 @@ object JeevesSettings {
 
     fun botThemeColorFlow(context: Context): Flow<Boolean> =
         prefFlow(context) { it.getBoolean(KEY_BOT_THEME_COLOR, true) }
+
+    // ─── App shell ──────────────────────────────────────────────────────────
+
+    /**
+     * The one conversation the Talk tab always opens. Created on first use and kept, so Talk is a
+     * single running thread with Jeeves; other chats are side chats reached from the chat list.
+     * If the user deletes it, the same id simply starts empty again.
+     */
+    fun mainConversationId(context: Context): String {
+        val p = prefs(context)
+        p.getString(KEY_MAIN_CONVERSATION_ID, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val id = java.util.UUID.randomUUID().toString()
+        p.edit().putString(KEY_MAIN_CONVERSATION_ID, id).apply()
+        return id
+    }
+
+    /** Lab = the developer and experimental screens (evolution, experiments, logs). Off by default. */
+    fun labEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_LAB_ENABLED, false)
+
+    fun setLabEnabled(context: Context, enabled: Boolean) =
+        prefs(context).edit().putBoolean(KEY_LAB_ENABLED, enabled).apply()
+
+    fun labEnabledFlow(context: Context): Flow<Boolean> =
+        prefFlow(context) { it.getBoolean(KEY_LAB_ENABLED, false) }
 
     // ─── Flows for the settings UI ──────────────────────────────────────────
 

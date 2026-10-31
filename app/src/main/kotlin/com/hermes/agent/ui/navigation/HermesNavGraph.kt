@@ -33,7 +33,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.hermes.agent.ui.activity.ActivityScreen
 import com.hermes.agent.ui.chat.ChatScreen
+import com.hermes.agent.ui.library.LibraryScreen
 import com.hermes.agent.ui.connect.ConnectScreen
 import com.hermes.agent.ui.cron.CronScreen
 import com.hermes.agent.ui.delegate.DelegateScreen
@@ -65,11 +67,17 @@ import com.hermes.agent.ui.settings.ModulesSettingsScreen
 import com.hermes.agent.ui.skills.SkillsScreen
 
 private val bottomNavDestinations = listOf(
+    TopLevelDestination.TALK,
     TopLevelDestination.HOME,
-    TopLevelDestination.CONVERSATIONS,
-    TopLevelDestination.KANBAN,
-    TopLevelDestination.SETTINGS,
+    TopLevelDestination.LIBRARY,
+    TopLevelDestination.ACTIVITY,
 )
+
+/** What a tab navigates to: Talk's route pattern carries an optional argument, the others are plain. */
+private fun TopLevelDestination.navigableRoute(): String =
+    if (this == TopLevelDestination.TALK) TALK_ROUTE_BASE else route
+
+private const val TALK_ROUTE_BASE = "talk_main"
 
 @Composable
 fun HermesNavGraph(
@@ -88,6 +96,7 @@ fun HermesNavGraph(
     val themeAccentArgb by JeevesSettings.themeAccentColorFlow(context)
         .collectAsStateWithLifecycle(initialValue = JeevesSettings.themeAccentColor(context))
     val accentSeed = themeAccentArgb?.let { Color(it) }
+    val mainConversationId = androidx.compose.runtime.remember { JeevesSettings.mainConversationId(context) }
 
     androidx.compose.runtime.LaunchedEffect(startAtSettings) {
         if (startAtSettings) navController.navigate(TopLevelDestination.SETTINGS.route)
@@ -124,7 +133,7 @@ fun HermesNavGraph(
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                navController.navigate(dest.route) {
+                                navController.navigate(dest.navigableRoute()) {
                                     popUpTo(navController.graph.findStartDestination().id) {
                                         saveState = true
                                     }
@@ -174,20 +183,49 @@ fun HermesNavGraph(
     ) { innerPadding: PaddingValues ->
         NavHost(
             navController = navController,
-            startDestination = TopLevelDestination.HOME.route,
+            startDestination = TopLevelDestination.TALK.route,
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
+            val openProfile: () -> Unit = { navController.navigate(TopLevelDestination.SETTINGS.route) }
+            // Talk: the main conversation. Its id is stored once and reused, so this tab is one
+            // running thread; "new chat" from here opens a separate side chat on the chat route.
+            composable(
+                route = TopLevelDestination.TALK.route,
+                arguments = listOf(
+                    navArgument("conversationId") {
+                        type = NavType.StringType
+                        defaultValue = mainConversationId
+                    },
+                ),
+            ) { entry ->
+                ChatScreen(
+                    conversationId = entry.arguments?.getString("conversationId") ?: mainConversationId,
+                    // The chat bar's left button opens the chat list.
+                    onBack = { navController.navigate(TopLevelDestination.CONVERSATIONS.route) },
+                    onNewChat = {
+                        val newId = java.util.UUID.randomUUID().toString()
+                        navController.navigate(TopLevelDestination.chatRoute(newId))
+                    },
+                    onOpenConversation = { id ->
+                        navController.navigate(TopLevelDestination.chatRoute(id))
+                    },
+                )
+            }
             composable(TopLevelDestination.HOME.route) {
                 HomeScreen(
                     onOpenConversations = { navController.navigate(TopLevelDestination.CONVERSATIONS.route) },
                     onNewChat = { navController.navigate(TopLevelDestination.chatRoute(it)) },
-                    onOpenConnections = { navController.navigate(TopLevelDestination.CONNECT.route) },
                     onOpenHaDashboard = { navController.navigate("ha_dashboard") },
-                    onOpenPostOffice = { navController.navigate("post_office") },
-                    onOpenBots = { navController.navigate("bots") },
+                    onOpenProfile = openProfile,
                 )
+            }
+            composable(TopLevelDestination.LIBRARY.route) {
+                LibraryScreen(onNavigate = { navController.navigate(it) }, onOpenProfile = openProfile)
+            }
+            composable(TopLevelDestination.ACTIVITY.route) {
+                ActivityScreen(onNavigate = { navController.navigate(it) }, onOpenProfile = openProfile)
             }
             composable("bots") {
                 com.hermes.agent.ui.bots.BotsScreen(
@@ -210,7 +248,19 @@ fun HermesNavGraph(
             }
             composable(TopLevelDestination.CONVERSATIONS.route) {
                 SessionBrowserScreen(
-                    onOpenSession = { navController.navigate(TopLevelDestination.chatRoute(it)) },
+                    onOpenSession = { id ->
+                        // The main thread opens in its tab, so it keeps the bottom bar.
+                        if (id == mainConversationId) {
+                            navController.navigate(TALK_ROUTE_BASE) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        } else {
+                            navController.navigate(TopLevelDestination.chatRoute(id))
+                        }
+                    },
+                    onNavigateBack = { navController.popBackStack() },
                     onNewSession = {
                         val newId = java.util.UUID.randomUUID().toString()
                         navController.navigate(TopLevelDestination.chatRoute(newId))
@@ -257,7 +307,10 @@ fun HermesNavGraph(
             
             // Settings parent and children
             composable(TopLevelDestination.SETTINGS.route) {
-                SettingsScreen(onNavigate = { route -> navController.navigate(route) })
+                SettingsScreen(
+                    onNavigate = { route -> navController.navigate(route) },
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable("settings_assistant") {
                 AssistantSettingsScreen(
