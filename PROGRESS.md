@@ -1,5 +1,21 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 5: one Library search
+
+`LibrarySearch` searches notes (prompt-safe: no locked/encrypted), chats (FTS4, query
+sanitised by `LibraryText.ftsQuery`), documents and memories together; Library shows grouped
+results. Notes accepts `EXTRA_OPEN_NOTE_ID` to open a note's editor. The planned Compose
+rewrite of the Alarms editor was not needed: it is already Compose on `jeevesColorScheme`
+(plan and settings.gradle.kts comment corrected).
+
+**VERIFIED:** `:app:testDebugUnitTest` 726, `:feature:jotter:testDebugUnitTest` 18, 0
+failures. Emulator: a note "Health admin" and the chat "Remind me about the dentist" both
+found by "dentist"; the note result opens straight into its editor (back, back returns to
+Jeeves); the chat result opens the chat.
+
+- [ ] UNVERIFIED: document and memory hits on a device (none existed on the emulator)
+- [ ] Next: phase 6 — remove superseded screens/routes, cut docs to ~6, full device pass
+
 ## 2026-11-01 — rebuild phase 4: Today briefing, Ideas, Watches
 
 Today opens on a briefing from real data (`TodayViewModel`, `data/today`): next alarm
