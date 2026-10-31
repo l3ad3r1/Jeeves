@@ -10,7 +10,6 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Science
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.material.icons.outlined.TaskAlt
@@ -24,6 +23,7 @@ enum class TopLevelDestination(
     val icon: ImageVector,
 ) {
     // The four tabs: Talk (the main conversation), Today (the old Home), Library, Activity.
+    // Every other entry is a pushed screen reached from a tab; only the tabs use label/icon.
     // Settings is opened from the avatar on each tab rather than from the bar.
     TALK(         route = "talk_main?conversationId={conversationId}", label = "Talk", icon = Icons.Outlined.Forum),
     HOME(         route = "home",                 label = "Today",      icon = Icons.Outlined.WbSunny),
@@ -31,15 +31,15 @@ enum class TopLevelDestination(
     ACTIVITY(     route = "activity",             label = "Activity",   icon = Icons.Outlined.TaskAlt),
     CONVERSATIONS(route = "conversations",         label = "Chats",      icon = Icons.Outlined.Chat),
     CHAT(         route = "chat/{conversationId}", label = "Chat",       icon = Icons.Outlined.Chat),
-    DOCUMENTS(    route = "documents",             label = "Artifacts",      icon = Icons.Outlined.Description),
+    DOCUMENTS(    route = "documents",             label = "Documents",      icon = Icons.Outlined.Description),
     SKILLS(       route = "skills",               label = "Skills & Tools", icon = Icons.Outlined.Stars),
     CONNECT(      route = "connect",              label = "Messaging",      icon = Icons.Outlined.Link),
-    SCHEDULE(     route = "schedule",             label = "CRON",           icon = Icons.Outlined.Schedule),
-    DELEGATE(     route = "delegate",             label = "Delegate",   icon = Icons.AutoMirrored.Outlined.Send),
+    SCHEDULE(     route = "schedule",             label = "Routines",       icon = Icons.Outlined.Schedule),
+    DELEGATE(     route = "delegate",             label = "Background tasks", icon = Icons.AutoMirrored.Outlined.Send),
     EXPERIMENT(   route = "experiment",           label = "Experiment", icon = Icons.Outlined.Science),
     SETTINGS(     route = "settings",             label = "Settings",   icon = Icons.Outlined.Settings),
     MEMORY(       route = "memory",               label = "Memory",     icon = Icons.Outlined.Psychology),
-    KANBAN(       route = "kanban",               label = "Board",      icon = Icons.Outlined.ViewColumn),
+    KANBAN(       route = "kanban",               label = "Task board", icon = Icons.Outlined.ViewColumn),
     TICKET(       route = "ticket/{ticketId}",     label = "Ticket",     icon = Icons.Outlined.ViewColumn);
 
     companion object {

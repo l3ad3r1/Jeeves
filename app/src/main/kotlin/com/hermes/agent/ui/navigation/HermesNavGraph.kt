@@ -339,6 +339,7 @@ fun HermesNavGraph(
             composable(TopLevelDestination.KANBAN.route) {
                 KanbanBoardScreen(
                     onTicketClick = { navController.navigate(TopLevelDestination.ticketRoute(it)) },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(
@@ -353,7 +354,7 @@ fun HermesNavGraph(
             composable(TopLevelDestination.SKILLS.route)   { SkillsScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.CONNECT.route)  { ConnectScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.SCHEDULE.route) { CronScreen(onBack = { navController.popBackStack() }) }
-            composable(TopLevelDestination.DELEGATE.route) { DelegateScreen() }
+            composable(TopLevelDestination.DELEGATE.route) { DelegateScreen(onBack = { navController.popBackStack() }) }
             composable(TopLevelDestination.EXPERIMENT.route) { ExperimentScreen(onBack = { navController.popBackStack() }) }
             
             // Settings parent and children

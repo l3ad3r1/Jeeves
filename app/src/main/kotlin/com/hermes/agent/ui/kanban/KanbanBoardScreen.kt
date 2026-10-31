@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -67,6 +68,8 @@ import com.hermes.agent.service.AgentServiceController
 @Composable
 fun KanbanBoardScreen(
     onTicketClick: (String) -> Unit,
+    /** The board was a tab; it is now opened from Activity and needs a way back. */
+    onBack: (() -> Unit)? = null,
     viewModel: KanbanViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -78,10 +81,16 @@ fun KanbanBoardScreen(
             TopAppBar(
                 title = {
                     Text(
-                        "Kanban Board",
-                        fontFamily = FontFamily.Monospace,
+                        "Task board",
                         fontWeight = FontWeight.Bold,
                     )
+                },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Navigate back")
+                        }
+                    }
                 },
                 actions = {
                     // Start/stop the background agent that works the board.

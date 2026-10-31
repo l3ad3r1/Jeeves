@@ -77,7 +77,7 @@ fun CronScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("CRON") },
+                title = { Text("Routines") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
