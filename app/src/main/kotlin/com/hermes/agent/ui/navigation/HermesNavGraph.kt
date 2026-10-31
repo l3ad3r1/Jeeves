@@ -258,7 +258,22 @@ fun HermesNavGraph(
                 )
             }
             composable(TopLevelDestination.LIBRARY.route) {
-                LibraryScreen(onNavigate = { navController.navigate(it) }, onOpenProfile = openProfile)
+                LibraryScreen(
+                    onNavigate = { navController.navigate(it) },
+                    onOpenProfile = openProfile,
+                    onOpenChat = { id ->
+                        // The main thread opens in its tab, so it keeps the bottom bar.
+                        if (id == mainConversationId) {
+                            navController.navigate(TALK_ROUTE_BASE) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        } else {
+                            navController.navigate(TopLevelDestination.chatRoute(id))
+                        }
+                    },
+                )
             }
             composable(TopLevelDestination.ACTIVITY.route) {
                 ActivityScreen(onNavigate = { navController.navigate(it) }, onOpenProfile = openProfile)

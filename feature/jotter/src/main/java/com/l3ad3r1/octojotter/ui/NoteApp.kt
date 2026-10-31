@@ -246,7 +246,11 @@ import java.util.Locale
 import java.io.File
 
 @Composable
-fun NoteApp(viewModel: NoteViewModel) {
+fun NoteApp(
+    viewModel: NoteViewModel,
+    /** Opens this note's editor once on start, e.g. from a Jeeves Library search result. */
+    initialNoteId: Int? = null,
+) {
     val navController = rememberNavController()
     val appLockEnabled by viewModel.appLockEnabled.collectAsState()
     val appUnlocked by viewModel.appUnlocked.collectAsState()
@@ -265,6 +269,11 @@ fun NoteApp(viewModel: NoteViewModel) {
         onAuthenticated = viewModel::completeNoteAuthentication,
         onRejected = viewModel::rejectNoteAuthentication
     )
+
+    // A locked note still goes through loadNote's authentication gate in the editor.
+    androidx.compose.runtime.LaunchedEffect(initialNoteId) {
+        if (initialNoteId != null && initialNoteId > 0) navController.navigate("editor/$initialNoteId")
+    }
 
     // Settings is a pushed screen reached from the top-bar gear, not a bottom-nav
     // destination - a 2-item bottom bar wasn't worth the permanent vertical cost.

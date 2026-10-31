@@ -106,5 +106,6 @@ The release rule still applies to every version bump: a signed APK published to 
 1. The uncommitted work on `ccr-b107e716-mc0grf` was committed (`24ee1ae`; agent-core `37fcf48`) and merged into
    master (`3234493`) before the rebuild started.
 2. Lab features are hidden behind a Lab switch in Settings, not removed.
-3. The Alarms list and editor move to Compose; the ringing path stays View-based.
+3. The Alarms list and editor move to Compose; the ringing path stays View-based. (Phase 5 found they already were
+   Compose on the shared `jeevesColorScheme`; no rewrite was needed. The "View-based" note above was stale.)
 4. The PC as the "agent computer" is undecided and left for after Phase 3.

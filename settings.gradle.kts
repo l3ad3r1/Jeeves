@@ -5,7 +5,7 @@
  * Module layout:
  *   :app             — host: launcher, navigation, single Hilt graph (the Hermes Agent base)
  *   :feature:jotter  — Octo Jotter as an Android library (Compose)
- *   :feature:butler  — Sassy Butler as an Android library (View-based, no Compose)
+ *   :feature:butler  — Sassy Butler (Alarms) as an Android library (Compose screens; ringing activity/service)
  *
  * The two feature modules are empty scaffolds as of Phase 2; sources are ported
  * into them in Phase 3.

@@ -32,6 +32,12 @@ class MainActivity : FragmentActivity() {
     if (savedInstanceState == null) {
       handleSharedText(intent)
     }
+    // Only on a fresh start: after rotation the editor is already restored by navigation state.
+    val initialNoteId = if (savedInstanceState == null) {
+      intent.getIntExtra(EXTRA_OPEN_NOTE_ID, -1).takeIf { it > 0 }
+    } else {
+      null
+    }
     enableEdgeToEdge()
     setContent {
       val themeMode by viewModel.themeMode.collectAsState()
@@ -44,7 +50,7 @@ class MainActivity : FragmentActivity() {
         fontFamilyName = fontFamily,
         fontScalePercent = fontScalePercent,
       ) {
-        NoteApp(viewModel = viewModel)
+        NoteApp(viewModel = viewModel, initialNoteId = initialNoteId)
       }
     }
   }
@@ -65,5 +71,10 @@ class MainActivity : FragmentActivity() {
       title = subject.ifBlank { sharedText.lineSequence().firstOrNull()?.take(60).orEmpty() },
       sharedText = sharedText
     )
+  }
+
+  companion object {
+    /** Int note id to open in the editor on start (Jeeves Library search). */
+    const val EXTRA_OPEN_NOTE_ID = "EXTRA_OPEN_NOTE_ID"
   }
 }
