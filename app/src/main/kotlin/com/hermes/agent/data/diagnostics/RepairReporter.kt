@@ -104,7 +104,8 @@ class RepairReporter @Inject constructor(
     }
 
     companion object {
-        const val REPO = "l3ad3r1/jeeves-reports"
+        /** From `jeeves.reportsRepo` in gradle.properties (L-004: no personal literals in code). */
+        val REPO: String = com.hermes.agent.BuildConfig.REPORTS_REPO
 
         /** Which app filed the report; the repair pipeline picks the code repo from it. */
         const val APP = "Jeeves"

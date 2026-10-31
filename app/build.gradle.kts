@@ -114,6 +114,10 @@ android {
         val updateRepo = (project.findProperty("jeeves.updateRepo") as String?).orEmpty().trim()
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
         buildConfigField("boolean", "OTA_ENABLED", updateRepo.isNotBlank().toString())
+
+        // Self-repair reports go to this private "owner/repo" (L-004: kept out of product code).
+        val reportsRepo = (project.findProperty("jeeves.reportsRepo") as String?).orEmpty().trim()
+        buildConfigField("String", "REPORTS_REPO", "\"$reportsRepo\"")
     }
 
     buildTypes {
