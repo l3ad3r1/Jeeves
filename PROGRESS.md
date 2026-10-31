@@ -1,5 +1,24 @@
 # Jeeves — Progress
 
+## 2026-11-01 — rebuild phase 3: Talk upgrades
+
+`FollowUpQueue`: a message sent mid-reply used to be cleared and dropped (L-007); it now
+waits above the composer (removable) and goes out after the reply. Stop or a failed turn
+pauses the queue; "Send queued" resumes. A queue button sits beside Stop mid-reply; the PC
+bots chat keeps an unsendable draft instead of clearing it. Talk's bar has Jeeves' face as
+its status (thinking / listening, opens Activity) and the Settings button. Chats opened by
+a fresh id (Talk, "new chat") now get their auto-title (the rename ran before the row existed).
+
+**VERIFIED:** `:app:testDebugUnitTest` 716 tests, 0 failures (`FollowUpQueueTest` +5,
+`ChatViewModelTest` +2). Emulator: status face opens Activity, profile opens Settings, a new
+chat is titled after its first message, the composer sits directly above the soft keyboard
+(closes the phase-1 keyboard item).
+
+- [ ] UNVERIFIED: the queue during a real streaming reply (no model on the emulator; the
+  reply fails instantly, so there is no mid-reply window)
+- [ ] Not done: typed result cards in chat (plan §4.3), deferred to a later phase
+- [ ] Next: phase 4 — Today briefing, Ideas, Watches
+
 ## 2026-11-01 — rebuild phase 2: one Activity list, approvals everywhere
 
 `data/work/WorkItem` + `WorkRepository`: a live read model over Kanban tickets, delegated
