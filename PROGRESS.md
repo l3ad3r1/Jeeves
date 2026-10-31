@@ -1,5 +1,25 @@
 # Jeeves — Progress
 
+## 2026-11-01 — phase 7a/7b: the agent's browser, live, with Take control
+
+Plan: `docs/REBUILD_PLAN.md` §7 (the phone is the agent's computer). agent-core `69f9ff9`
+(branch `rebuild/phone-computer`, local): `BrowserSessionMonitor` shares the live WebView;
+`BrowserTool` refuses every action while the user is in control and drops stale refs after a
+hand-back; snapshots never read password / cc-* / one-time-code values. App: `BrowserScreen`
+hosts the same WebView, swallows touches while Jeeves drives, Take control / Hand back,
+leaving hands back; "Browsing host · Watch" strip on Talk and Activity. Debug-only
+`BrowserTestReceiver` drives the real tool from adb (open/snapshot/back/close).
+
+**VERIFIED:** `:app:testDebugUnitTest` 726, agent-core `BrowserToolTest` 10 (+4), 0 failures.
+S24 Ultra: agent opened example.com; strip shown on Talk; Browser screen shows the live page;
+a swipe while Jeeves drives does not move it, after Take control it does; the agent's snapshot
+is refused while in control and works after Hand back; close clears the strip and the screen;
+no crash. Also on the S24 Ultra: Ideas (a commitment shows with its source, "Add to tasks"
+moves it to Activity).
+
+- [ ] UNVERIFIED: signing in to a real site during Take control; a model driving the browser
+- [ ] Next: 7c receipts, 7d app-control overlay with Stop/Take over, 7e Files in Library
+
 ## 2026-11-01 — rebuild phase 6: cleanup, docs, preflight, S24 Ultra pass
 
 No route was dead (each is still reached from a tab, Settings or Lab), so none was removed;
