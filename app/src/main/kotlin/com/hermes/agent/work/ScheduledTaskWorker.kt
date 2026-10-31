@@ -1,5 +1,8 @@
 package com.hermes.agent.work
 
+import com.hermes.agent.data.today.Watches
+import kotlinx.coroutines.flow.first
+
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -57,6 +60,16 @@ class ScheduledTaskWorker @AssistedInject constructor(
         Timber.d("ScheduledTaskWorker: running '$label'")
 
         return try {
+            // A watch checks against what the previous run found and stays quiet when nothing
+            // changed; any other routine runs its prompt as written.
+            val isWatch = Watches.isWatch(prompt)
+            val previousFinding = if (isWatch) {
+                cronRepository.observe().first().firstOrNull { it.id == taskId }?.lastResult
+            } else {
+                null
+            }
+            val runPrompt = if (isWatch) Watches.runPrompt(prompt, previousFinding) else prompt
+
             // Create a throw-away conversation for this run.
             val convId = conversationRepository.createConversation(label)
 
@@ -66,7 +79,7 @@ class ScheduledTaskWorker @AssistedInject constructor(
             var finalText: String? = null
             chatRepository.sendMessageOrchestrated(
                 conversationId = convId,
-                content = prompt,
+                content = runPrompt,
                 origin = ExecutionOrigin.BACKGROUND,
             ).collect { event ->
                 when (event) {
@@ -78,6 +91,11 @@ class ScheduledTaskWorker @AssistedInject constructor(
             }
             val result = (finalText ?: tokens.toString()).take(200).ifBlank { "Task completed." }
 
+            if (isWatch && Watches.isNoChange(result)) {
+                // Keep the previous finding as the baseline for the next check; no ping.
+                cronRepository.recordRun(taskId, previousFinding ?: result)
+                return Result.success()
+            }
             cronRepository.recordRun(taskId, result)
             // Route through the proactive gate (roadmap v0.12): the annoyance
             // budget may suppress the ping, but the run and its result are

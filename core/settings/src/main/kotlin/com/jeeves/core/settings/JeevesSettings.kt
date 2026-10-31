@@ -59,6 +59,7 @@ object JeevesSettings {
     const val KEY_FAVORITE_MODELS = "favorite_models"
     const val KEY_MAIN_CONVERSATION_ID = "main_conversation_id"
     const val KEY_LAB_ENABLED = "lab_enabled"
+    const val KEY_DISMISSED_IDEAS = "dismissed_ideas"
     val FONT_FAMILIES: Set<String> = setOf(FONT_GEIST, FONT_SYSTEM, FONT_SERIF, FONT_MONO, FONT_RUBIK, FONT_IBM_PLEX, FONT_OUTFIT)
     const val DEFAULT_FONT_SCALE_PERCENT = 100
     const val MIN_FONT_SCALE_PERCENT = 85
@@ -346,6 +347,17 @@ object JeevesSettings {
 
     fun labEnabledFlow(context: Context): Flow<Boolean> =
         prefFlow(context) { it.getBoolean(KEY_LAB_ENABLED, false) }
+
+    /** Ideas (memory ids) the user dismissed from Today, so they do not come back. */
+    fun dismissedIdeasFlow(context: Context): Flow<Set<String>> =
+        prefFlow(context) { it.getStringSet(KEY_DISMISSED_IDEAS, emptySet()).orEmpty().toSet() }
+
+    fun dismissIdea(context: Context, id: String) {
+        val p = prefs(context)
+        // Copy: the set getStringSet returns must not be modified in place.
+        val next = p.getStringSet(KEY_DISMISSED_IDEAS, emptySet()).orEmpty().toMutableSet().apply { add(id) }
+        p.edit().putStringSet(KEY_DISMISSED_IDEAS, next).apply()
+    }
 
     // ─── Flows for the settings UI ──────────────────────────────────────────
 

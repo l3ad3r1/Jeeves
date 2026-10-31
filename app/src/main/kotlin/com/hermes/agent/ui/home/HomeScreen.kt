@@ -65,6 +65,7 @@ fun HomeScreen(
     onNewChat: (conversationId: String) -> Unit,
     onOpenHaDashboard: () -> Unit = {},
     onOpenProfile: () -> Unit = {},
+    onOpenActivity: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val showHa by viewModel.showHaDashboard.collectAsStateWithLifecycle()
@@ -120,6 +121,15 @@ fun HomeScreen(
             }
             com.hermes.agent.ui.navigation.ProfileButton(onOpenProfile)
         }
+
+        TodayBriefing(
+            onOpenActivity = onOpenActivity,
+            onOpenAlarms = viewModel.appEntries.firstOrNull { it.route == "butler_alarms" }
+                ?.targetActivityClassName
+                ?.let { className -> { com.hermes.agent.ui.library.launchFeatureActivity(context, className) } },
+        )
+
+        Spacer(Modifier.height(16.dp))
 
         // Active-model card. Cortex sweeps two of its accents for a splash of
         // colour; Material You fills flat with one wallpaper accent, matching
