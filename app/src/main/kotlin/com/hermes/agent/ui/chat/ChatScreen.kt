@@ -99,11 +99,8 @@ import com.hermes.agent.data.terminal.HermesCliProbe
 fun ChatScreen(
     conversationId: String,
     onBack: () -> Unit,
-    onNewChat: () -> Unit,
     /** Open another conversation, e.g. the one produced by a fork. */
     onOpenConversation: (String) -> Unit = {},
-    /** Adds Settings to the ☰ menu. */
-    onOpenProfile: (() -> Unit)? = null,
     /** Opens the live browser; shows a "Browsing …" strip above the composer while a session is open. */
     onOpenBrowser: (() -> Unit)? = null,
     viewModel: ChatViewModel = hiltViewModel(),
@@ -222,13 +219,11 @@ fun ChatScreen(
                         ContextMeter.label(uiState.estimatedTokens, uiState.activeModel),
                     ).filter { it.isNotBlank() }.joinToString("  ·  "),
                     onOpenChats = onBack,
-                    onNewChat = onNewChat,
                     onOpenPlan = if (uiState.currentPlan != null) {
                         { planDrawerOpen = true }
                     } else null,
                     terminalActive = chatTab == 1,
                     onToggleTerminal = { chatTab = if (chatTab == 1) 0 else 1 },
-                    onOpenSettings = onOpenProfile,
                     menuItems = listOf(
                         "Options for this chat" to { optionsOpen = true },
                         (if (chatTab == 1) "Back to chat" else "Terminal") to { chatTab = if (chatTab == 1) 0 else 1 },
@@ -421,21 +416,18 @@ private class InfoSheetState(val info: com.hermes.agent.data.chat.MessageInfo?)
 
 /**
  * Two floating pills: the conversation (☰, title, and the active model beneath it) on the left,
- * this chat's ⋮ menu on the right. ☰ holds the ways out of this chat: a new chat, the chat list
- * and Settings. Tapping the title opens the plan when there is one, otherwise the chat list.
- * Jeeves' face lives on Home, not here: the bar is for the conversation.
+ * this chat's ⋮ menu on the right. ☰ opens the chat list, where new chats start. Tapping the
+ * title opens the plan when there is one, otherwise the chat list. Jeeves' face and Settings live
+ * on Home: the bar is for the conversation.
  */
 @Composable
 private fun ReferenceChatTopBar(
     title: String,
     subtitle: String,
     onOpenChats: () -> Unit,
-    onNewChat: () -> Unit,
     onOpenPlan: (() -> Unit)?,
     terminalActive: Boolean,
     onToggleTerminal: () -> Unit,
-    /** Adds Settings to the ☰ menu. */
-    onOpenSettings: (() -> Unit)? = null,
     /** The ⋮ menu: label and action, in order. */
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
     /** This chat has its own options set; the ⋮ button is tinted so that is visible. */
@@ -459,30 +451,9 @@ private fun ReferenceChatTopBar(
                 modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                var navMenuOpen by remember { mutableStateOf(false) }
-                Box {
-                    IconButton(onClick = { navMenuOpen = true }, modifier = Modifier.size(40.dp)) {
-                        Icon(Icons.Outlined.Menu, contentDescription = "Menu: new chat, chats, settings")
-                    }
-                    androidx.compose.material3.DropdownMenu(expanded = navMenuOpen, onDismissRequest = { navMenuOpen = false }) {
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("New chat") },
-                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                            onClick = { navMenuOpen = false; onNewChat() },
-                        )
-                        androidx.compose.material3.DropdownMenuItem(
-                            text = { Text("All chats") },
-                            leadingIcon = { Icon(Icons.Outlined.Menu, contentDescription = null) },
-                            onClick = { navMenuOpen = false; onOpenChats() },
-                        )
-                        if (onOpenSettings != null) {
-                            androidx.compose.material3.DropdownMenuItem(
-                                text = { Text("Settings") },
-                                leadingIcon = { Icon(Icons.Outlined.AccountCircle, contentDescription = null) },
-                                onClick = { navMenuOpen = false; onOpenSettings() },
-                            )
-                        }
-                    }
+                // The chat list has its own "New conversation" button, so ☰ just opens it.
+                IconButton(onClick = onOpenChats, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.Menu, contentDescription = "All chats")
                 }
                 Spacer(Modifier.size(4.dp))
                 Column {

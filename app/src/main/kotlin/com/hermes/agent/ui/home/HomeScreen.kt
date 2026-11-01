@@ -97,7 +97,6 @@ fun HomeScreen(
             ) {
                 JeevesInCoat(
                     mood = presence.mood,
-                    size = 116.dp,
                     // Poke Jeeves: the body collapses and the particles spiral in.
                     modifier = Modifier.clickable(
                         interactionSource = remember { MutableInteractionSource() },

@@ -24,7 +24,7 @@ enum class TopLevelDestination(
 ) {
     // The four tabs: Home (where you meet Jeeves: briefing, plans, what it noticed), Talk (the
     // main conversation), Library, Activity. Every other entry is a pushed screen reached from a
-    // tab; only the tabs use label/icon. Settings opens from Home's avatar and from Talk's ☰ menu.
+    // tab; only the tabs use label/icon. Settings opens from the avatar on Home.
     TALK(         route = "talk_main?conversationId={conversationId}", label = "Talk", icon = Icons.Outlined.Forum),
     HOME(         route = "home",                 label = "Home",       icon = Icons.Outlined.Home),
     LIBRARY(      route = "library",              label = "Library",    icon = Icons.AutoMirrored.Outlined.LibraryBooks),

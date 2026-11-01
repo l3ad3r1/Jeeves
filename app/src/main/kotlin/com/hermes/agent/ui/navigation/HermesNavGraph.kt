@@ -241,14 +241,9 @@ fun HermesNavGraph(
                     conversationId = entry.arguments?.getString("conversationId") ?: mainConversationId,
                     // The chat bar's left button opens the chat list.
                     onBack = { navController.navigate(TopLevelDestination.CONVERSATIONS.route) },
-                    onNewChat = {
-                        val newId = java.util.UUID.randomUUID().toString()
-                        navController.navigate(TopLevelDestination.chatRoute(newId))
-                    },
                     onOpenConversation = { id ->
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
-                    onOpenProfile = openProfile,
                     onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }
@@ -335,14 +330,9 @@ fun HermesNavGraph(
                 ChatScreen(
                     conversationId = entry.arguments?.getString("conversationId").orEmpty(),
                     onBack = { navController.popBackStack() },
-                    onNewChat = {
-                        val newId = java.util.UUID.randomUUID().toString()
-                        navController.navigate(TopLevelDestination.chatRoute(newId))
-                    },
                     onOpenConversation = { id ->
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
-                    onOpenProfile = openProfile,
                     onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }

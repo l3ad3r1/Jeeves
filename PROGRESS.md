@@ -1,5 +1,17 @@
 # Jeeves — Progress
 
+## 2026-11-01 — Jeeves smaller, in the icon's torso; ☰ opens the chat list
+
+User feedback on 8a. Jeeves on Home is smaller (face viewBox 84 dp) and wears the launcher
+icon's torso (bow tie, round lapels under a V-neck, three buttons), drawn from the same path as
+`ic_launcher_foreground` in the face's ink, so face and torso are one figure in either theme.
+Talk's ☰ opens the chat list directly (it has its own New conversation button); New chat and
+Settings left the ☰ menu (Settings stays on Home's avatar). Unused `onNewChat`/`onOpenProfile`
+removed from `ChatScreen`.
+
+**VERIFIED:** unit tests 0 failures. S24 Ultra: Home shows the smaller figure with the icon torso
+in white on the dark theme; ☰ on Talk opens Conversations with New conversation.
+
 ## 2026-11-01 — phase 8a: Home is where you meet Jeeves
 
 Home (was "Today") is now the first tab and the start screen. Its header is the butler:
