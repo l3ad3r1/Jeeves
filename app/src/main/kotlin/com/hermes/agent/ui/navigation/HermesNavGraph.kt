@@ -106,7 +106,9 @@ fun HermesNavGraph(
 
     // Share-to-Jeeves / notification-reply / voice quick-tile: jump straight
     // into a fresh chat. ChatScreen itself consumes the queued PendingChatIntent
-    // action (send the text, or arm voice listening) once it opens.
+    // action (send the text, or arm voice listening) once it opens. Nothing else may
+    // react to it: a second listener once sent it to the main chat first, and the new
+    // chat opened empty on top.
     androidx.compose.runtime.LaunchedEffect(startPendingChatIntent) {
         if (startPendingChatIntent) {
             val newId = java.util.UUID.randomUUID().toString()
@@ -116,20 +118,6 @@ fun HermesNavGraph(
     }
 
     val showBottomBar = currentRoute in bottomNavDestinations.map { it.route }.toSet()
-
-    // Home is the first screen now, but shared text, a notification reply or the voice tile
-    // is meant for the conversation: take it to Talk, which consumes it when it opens.
-    androidx.compose.runtime.LaunchedEffect(navController) {
-        com.hermes.agent.ui.chat.PendingChatIntent.pending.collect { action ->
-            val route = navController.currentDestination?.route
-            if (action != null && route != TopLevelDestination.TALK.route && route != TopLevelDestination.CHAT.route) {
-                navController.navigate(TALK_ROUTE_BASE) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                    launchSingleTop = true
-                }
-            }
-        }
-    }
 
     // A tool call waiting for approval used to surface only inside a chat or the Bots screen,
     // so a request raised by background work (a routine, a delegated task) timed out unseen

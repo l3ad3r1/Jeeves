@@ -1,5 +1,27 @@
 # Jeeves — Progress
 
+## 2026-11-01 — device test pass: chat, menu, share; three fixes
+
+Full pass on the S24 Ultra through the Hermes relay (NVIDIA Nemotron selected).
+
+Fixes found by it:
+- The composer's model name ("Nemotron 3 Ultra 550b A55b") wrapped and pushed the effort brain
+  and send button out of the bar; it now takes one line with an ellipsis.
+- A plain question went out with 31 full tool descriptions (~26K characters). `ToolSchemaDiet`
+  sends full instructions only for tools the message names and a first-sentence form for the
+  rest; all stay directly callable (approvals see real names). Reply info "Sent" now counts tool
+  schemas. The per-reply "Conversational" badge moved into Reply info as a Type row.
+- Shared text opened an empty new chat: the phase 8a listener that sent pending chat actions to
+  the main chat raced the existing "open a fresh chat" path. The duplicate is removed.
+
+**VERIFIED on the S24 Ultra:** reply "19 times 4 is 76." through the relay; Reply info shows Type,
+model, ~5.5K sent, 24.8 s; Regenerate title renamed the chat "Math and Daily Planning"; Rename
+saves (and was set back); Share opens the system chooser with the Markdown export; Terminal opens
+from ⋮ and its icon returns to the chat; Share to Jeeves → Summarize puts the text in a new chat's
+composer; Delete confirms, removes a throwaway chat and returns to Home. Unit tests 0 failures.
+
+- [ ] Note: the relay answers in ~20 s per request (CLI per call); tool turns take several
+
 ## 2026-11-01 — pair with the Hermes relay by QR
 
 Adding the relay meant copying its token by hand. Now the relay (hermes-compute-relay, outside
