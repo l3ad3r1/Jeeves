@@ -28,10 +28,23 @@ class BrowserTestReceiver : BroadcastReceiver() {
     @Inject lateinit var browser: BrowserTool
     @Inject lateinit var appSession: com.hermes.agent.data.appagent.AppInteractionSession
     @Inject lateinit var confirmations: com.hermes.agent.domain.tool.ToolConfirmationService
+    @Inject lateinit var voice: com.hermes.agent.data.voice.VoiceOutputManager
 
     override fun onReceive(context: Context, intent: Intent) {
         // adb shell am broadcast -a com.jeeves.debug.APP_SESSION --es package com.android.settings   (or --ez clear true)
         // adb shell am broadcast -a com.jeeves.debug.ASK_BACKGROUND   (asks only; no tool runs)
+        // adb shell am broadcast -a com.jeeves.debug.SPEAK   (says one fixed line with the reply voice)
+        if (intent.action == "com.jeeves.debug.SPEAK") {
+            voice.initialize { ready ->
+                Timber.tag("GATE").i("speak: engine ready=%s", ready)
+                if (ready) scope.launch {
+                    voice.speak("Good afternoon. Jeeves at your service. How may I help?").collect { event ->
+                        Timber.tag("GATE").i("speak: %s", event)
+                    }
+                }
+            }
+            return
+        }
         if (intent.action == "com.jeeves.debug.ASK_BACKGROUND") {
             scope.launch {
                 val call = com.hermes.agent.domain.llm.ToolCall(

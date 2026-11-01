@@ -8,10 +8,9 @@ agent-core `VoiceOutputManager.preferredVoices` + `chooseVoice`; Jeeves sets
 `JEEVES_VOICES` at startup: British male (en-gb-x-rjs, gbd), then American male (en-us-x-iom,
 tpd). Voices are chosen by name because Android reports no gender.
 
-**VERIFIED:** `chooseVoice` tests; unit tests 0 failures; APK installed on the S24 Ultra.
-
-- [ ] UNVERIFIED: hearing it on the phone (the phone was in use); whether Google TTS has these
-  voices installed there (else it falls back to a network voice or keeps the default)
+**VERIFIED:** `chooseVoice` tests; unit tests 0 failures. S24 Ultra (debug seam
+`com.jeeves.debug.SPEAK`): log "Voice: en-gb-x-rjs-local" (first choice, installed, offline) and
+the test line spoken Start→Done in 4 s.
 
 ## 2026-11-01 — device test pass: chat, menu, share; three fixes
 
