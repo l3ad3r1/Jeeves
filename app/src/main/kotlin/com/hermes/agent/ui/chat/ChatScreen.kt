@@ -362,7 +362,9 @@ fun ChatScreen(
                                                     viewModel.forkFrom(message, onOpenConversation)
                                                 },
                                                 onShowInfo = { message ->
-                                                    scope.launch { infoSheet = InfoSheetState(viewModel.messageInfo(message.id)) }
+                                                    scope.launch {
+                                                        infoSheet = InfoSheetState(viewModel.messageInfo(message.id), message.agentRole?.displayName)
+                                                    }
                                                 },
                                                 searchQuery = if (searchOpen) searchQuery else "",
                                                 showThinking = showThinking,
@@ -407,12 +409,12 @@ fun ChatScreen(
         )
     }
     infoSheet?.let { state ->
-        MessageInfoSheet(info = state.info, onDismiss = { infoSheet = null })
+        MessageInfoSheet(info = state.info, type = state.type, onDismiss = { infoSheet = null })
     }
 }
 
 /** An open reply-Info sheet; [info] is null when nothing was recorded for that reply. */
-private class InfoSheetState(val info: com.hermes.agent.data.chat.MessageInfo?)
+private class InfoSheetState(val info: com.hermes.agent.data.chat.MessageInfo?, val type: String?)
 
 /**
  * Two floating pills: the conversation (☰, title, and the active model beneath it) on the left,

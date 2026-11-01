@@ -81,6 +81,23 @@ class ChatSettingsLogicTest {
         assertEquals(listOf(4 to 9, 14 to 19), spans)
     }
 
+    @Test
+    fun `the sent estimate counts tool schemas, which are most of a tool turn`() {
+        val tool = com.hermes.agent.domain.tool.ToolDescriptor(
+            name = "web_search",
+            description = "Search the web for current information.",
+            parameters = listOf(
+                com.hermes.agent.domain.tool.ToolParameter(
+                    "query", com.hermes.agent.domain.tool.ToolParameterType.STRING, "What to search for",
+                ),
+            ),
+        )
+        val one = com.hermes.agent.data.agent.toolSchemaChars(listOf(tool))
+        assertTrue("a schema is not free", one > tool.description.length)
+        assertEquals(31 * one, com.hermes.agent.data.agent.toolSchemaChars(List(31) { tool }))
+        assertEquals(0, com.hermes.agent.data.agent.toolSchemaChars(emptyList()))
+    }
+
     private fun message(i: Int, text: String) = Message(
         id = "m$i",
         conversationId = "c",

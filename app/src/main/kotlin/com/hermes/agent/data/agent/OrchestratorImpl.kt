@@ -337,7 +337,9 @@ class OrchestratorImpl @Inject constructor(
                 availableTools,
                 contextWindowTokens = ASSUMED_CONTEXT_TOKENS,
             )
-            val tools = disclosure.modelVisibleDescriptors
+            // Only tools that match the message keep their full instructions; the rest are sent
+            // short (ToolSchemaDiet). All stay directly callable, so approvals are unchanged.
+            val tools = ToolSchemaDiet.forTurn(disclosure.modelVisibleDescriptors, userMessage)
             // The bridge may only reach names this step already has grants for.
             // Its scope is installed around the tool loop below so concurrent
             // orchestrations cannot replace one another's grants.
@@ -465,7 +467,9 @@ class OrchestratorImpl @Inject constructor(
             }
             AgentActivity.setPhase(AgentPhase.THINKING)
             lastModel = provider.model
-            lastContextTokens = llmMessages.sumOf { it.content.length } / 4
+            // Messages plus the tool schemas sent with them: with 30-odd tools the schemas are most
+            // of the request, and leaving them out showed ~1.7K for a request of ~6.6K tokens.
+            lastContextTokens = (llmMessages.sumOf { it.content.length } + toolSchemaChars(tools)) / 4
             val loopOutcome = try {
                 withContext(generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) {
                 deferredToolScope.withScope(deferredToolNames) {
@@ -660,6 +664,19 @@ private data class ContextLookups(
  * sent. When the step that follows fails, the user has to be told what already
  * happened, or they repeat an action that has already taken effect.
  */
+/** Rough size of [tools] as an OpenAI `tools` array (names, descriptions, parameters, JSON). */
+internal fun toolSchemaChars(tools: List<com.hermes.agent.domain.tool.ToolDescriptor>): Int =
+    tools.sumOf { tool ->
+        TOOL_JSON_OVERHEAD + tool.name.length + tool.description.length +
+            tool.parameters.sumOf { p ->
+                PARAM_JSON_OVERHEAD + p.name.length + p.description.length +
+                    (p.enumValues?.sumOf { it.length + 3 } ?: 0)
+            }
+    }
+
+private const val TOOL_JSON_OVERHEAD = 90
+private const val PARAM_JSON_OVERHEAD = 45
+
 internal fun withCompletedWork(reason: String, completedWork: List<String>): String {
     if (completedWork.isEmpty()) return reason
     val names = completedWork.distinct().joinToString(", ")

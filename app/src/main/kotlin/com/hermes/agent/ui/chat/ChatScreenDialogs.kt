@@ -143,7 +143,7 @@ internal fun DeleteChatDialog(title: String, onDelete: () -> Unit, onDismiss: ()
 /** A reply's Info: model, size, time. [info] is null for replies made before this was recorded. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun MessageInfoSheet(info: MessageInfo?, onDismiss: () -> Unit) {
+internal fun MessageInfoSheet(info: MessageInfo?, type: String?, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -154,6 +154,9 @@ internal fun MessageInfoSheet(info: MessageInfo?, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Reply info", style = MaterialTheme.typography.titleLarge)
+            // Which kind of agent answered (Conversational, Research, …); it used to sit as a
+            // badge above every reply.
+            type?.let { InfoRow("Type", it) }
             if (info == null) {
                 Text(
                     "No details were recorded for this reply. Replies written before this update, and replies " +
@@ -162,12 +165,7 @@ internal fun MessageInfoSheet(info: MessageInfo?, onDismiss: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
-                info.rows().forEach { (label, value) ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(value, style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+                info.rows().forEach { (label, value) -> InfoRow(label, value) }
                 Text(
                     "Token counts are estimates (about four characters a token). Time includes any tools Jeeves used.",
                     style = MaterialTheme.typography.bodySmall,
@@ -175,5 +173,13 @@ internal fun MessageInfoSheet(info: MessageInfo?, onDismiss: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -179,13 +179,8 @@ fun MessageBubble(
             },
         horizontalAlignment = alignment,
     ) {
-        val role = message.agentRole
-        if (!isUser && role != null) {
-            AgentRoleBadge(
-                role = role,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
+        // The reply's type (Conversational, Research, …) is shown in its Info sheet, not above
+        // every reply.
 
 
         message.evidenceState?.let { evidence ->
@@ -379,13 +374,6 @@ fun StreamingBubble(
             },
         horizontalAlignment = Alignment.Start,
     ) {
-        item.agentRole?.let { role ->
-            AgentRoleBadge(
-                role = role,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
-
         Box(
             modifier = Modifier
                 .widthIn(max = 320.dp)
