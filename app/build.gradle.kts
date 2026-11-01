@@ -350,6 +350,8 @@ dependencies {
     implementation(project(":core:jeeves-settings"))
     implementation(project(":core:theme"))
     implementation(libs.material.color.utilities)
+    // Scans the Hermes relay's pairing QR (Settings -> Providers); no camera permission needed.
+    implementation(libs.play.services.code.scanner)
     implementation(project(":core:util"))
     implementation(project(":core:domain"))
     implementation(project(":core:plugin"))

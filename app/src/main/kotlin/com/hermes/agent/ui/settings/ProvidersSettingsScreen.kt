@@ -194,6 +194,9 @@ private fun AddProviderDialog(
     var customName by remember { mutableStateOf("") }
     var baseUrl by remember { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
+    // What the last pairing scan did, shown under the scan button; null before any scan.
+    var pairingNote by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val isCustom = selectedPresetId == "custom"
     val selectedDefinition = remember(selectedPresetId) {
@@ -270,6 +273,30 @@ private fun AddProviderDialog(
                         singleLine = true,
                         colors = hermesFieldColors(),
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                if (selectedPresetId == CloudProviderRegistry.RELAY_ID) {
+                    // The relay's pairing page (http://127.0.0.1:8643/pair on the PC) shows a QR
+                    // with its address and token, so the token never has to be copied by hand.
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            RelayPairing.scan(
+                                context,
+                                onCode = { code ->
+                                    baseUrl = code.baseUrl
+                                    apiKey = code.token
+                                    pairingNote = "Paired: address and token filled in. Check the address, then tap Add."
+                                },
+                                onError = { pairingNote = it },
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("Scan pairing code") }
+                    Text(
+                        pairingNote ?: "On your PC, open http://127.0.0.1:8643/pair and scan the code for the network this phone is on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 

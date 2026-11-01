@@ -1,5 +1,22 @@
 # Jeeves — Progress
 
+## 2026-11-01 — pair with the Hermes relay by QR
+
+Adding the relay meant copying its token by hand. Now the relay (hermes-compute-relay, outside
+this repo: new `pairing.py`, `/pair` route) serves a page with a QR per reachable address
+(Tailscale, Wi-Fi) carrying `hermesrelay://pair?url=&token=`, only to a browser on the PC that
+asked for localhost (403 to LAN/tailnet clients and to a foreign Host, i.e. DNS rebinding).
+Jeeves' relay Add dialog has **Scan pairing code** (Google code scanner, Play services; no camera
+permission); `RelayPairing.parse` accepts only that scheme, an http(s) URL with a host and a
+one-word token, then fills address and token for the user to check and Add.
+
+**VERIFIED:** unit tests 0 failures (+2 `RelayPairingTest`); relay: page 200 on localhost, 403 for
+`Host: evil.example` and for a request over Tailscale; 2 QR codes rendered (segno installed for
+the relay's Python 3.10).
+
+- [ ] UNVERIFIED on device: scanning the code and a test request through the relay (the phone
+  disconnected from adb before install)
+
 ## 2026-11-01 — Hermes Relay preset (borrow the PC's model)
 
 Settings → Assistant → Providers → Add now lists **Hermes Relay (your PC)** (agent-core
