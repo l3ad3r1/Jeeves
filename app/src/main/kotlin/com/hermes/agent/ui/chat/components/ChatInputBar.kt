@@ -30,7 +30,6 @@ import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -353,11 +352,13 @@ fun ChatInputBar(
                     if (onReasoningEffortChange != null) {
                         Box {
                             IconButton(onClick = { effortMenuOpen = true }) {
-                                Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.Outlined.Psychology,
-                                    contentDescription = "Reasoning effort: " +
-                                        reasoningEffort.replaceFirstChar { it.uppercase() },
-                                    tint = MaterialTheme.colorScheme.primary,
+                                // Lights up with the level: unlit, half, outline, full.
+                                EffortBrain(
+                                    light = BrainLight.forEffort(reasoningEffort),
+                                    modifier = Modifier.semantics {
+                                        contentDescription = "Reasoning effort: " +
+                                            reasoningEffort.replaceFirstChar { it.uppercase() }
+                                    },
                                 )
                             }
                             DropdownMenu(

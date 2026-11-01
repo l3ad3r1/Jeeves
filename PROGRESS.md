@@ -1,5 +1,15 @@
 # Jeeves — Progress
 
+## 2026-11-01 — the effort brain lights up with the level
+
+The composer's reasoning-effort button is a drawn brain (`EffortBrain`) that shows the level:
+minimal unlit, low left half lit, medium outline lit, high fully lit (app accent; unlit is a dim
+ink). Mock-up approved by the user first. TalkBack reads "Reasoning effort: <level>".
+
+**VERIFIED:** unit tests 0 failures (+1 `EffortBrainTest`); APK installed on the S24 Ultra.
+
+- [ ] UNVERIFIED on device: the brain at each level (the phone was in use)
+
 ## 2026-11-01 — gear for Settings, Chats tab, brain icon, head above the bow tie
 
 User feedback. The Settings button on Home, Library and Activity is a gear (was a profile
