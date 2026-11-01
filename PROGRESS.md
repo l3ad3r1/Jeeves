@@ -1,5 +1,25 @@
 # Jeeves — Progress
 
+## 2026-11-01 — chat options and settings (ideas from Agora)
+
+Design taken from newo-ether/Agora (GPL-3.0; no code copied). Each chat's ⋮ menu: Options for
+this chat (own instructions, screened like standing instructions; temperature; longest reply;
+history budget 2K–64K), Search in chat (highlight, previous/next), Rename, Regenerate title
+(`ChatTitler`, model-suggested), Share, Delete (confirms, then goes back). Replies get an Info
+action (model, ~tokens sent/returned, time, ~tokens/s) from `MessageInfoStore`. Settings → Chat:
+Stick to bottom, Show thinking, Show tool call details (moved from Assistant), Haptic feedback,
+Reduce motion. agent-core `2dded90`: `GenerationOverrides` (cloud only) and reply details on
+`ReplyComplete`. Messages are plain text, so Agora's "wrap code blocks" was not applicable.
+
+**VERIFIED:** preflight passed in `E:/jb`: `:app:testDebugUnitTest` 742 (+9), 0 failures;
+agent-core `GenerationOverridesTest` 4. Orchestrator test: a chat's instructions reach the
+system prompt and its temperature/reply cap reach the model call. Debug APK installed on the S24 Ultra.
+
+- [ ] UNVERIFIED on device: the ⋮ menu, Options sheet, search, Info sheet, Settings → Chat
+  (the phone was in use; not driven)
+- [ ] UNVERIFIED: a real cloud request carrying temperature/max_tokens (unit-tested only)
+- [ ] Limit: with the PC gateway on (remote chat), per-chat options and Info do not apply
+
 ## 2026-11-01 — phase 7f: background work asks by notification
 
 Background runs (routines, watches, delegated tasks) used to refuse every tool that needs

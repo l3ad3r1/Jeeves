@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.ColorLens
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Link
@@ -94,6 +95,7 @@ fun SettingsScreen(
                 "You & Jeeves",
                 listOf(
                     NavItem(Icons.Outlined.AccountCircle, "Assistant", "Providers, local model, voice, standing instructions", nav("settings_assistant")),
+                    NavItem(Icons.Outlined.Forum, "Chat", "Stick to bottom, thinking, tool details, haptics, motion", nav("settings_chat")),
                     NavItem(Icons.Outlined.ColorLens, "Appearance", "Theme, dark mode, and accent colour", nav("settings_appearance")),
                     NavItem(Icons.Outlined.Face, "Assistant face", "Body shape, colour, and resting expression", nav("settings_bot_face")),
                     NavItem(Icons.Outlined.Notifications, "Proactive", "Digest, nudges, quiet hours, ping budget", nav("settings_proactive")),

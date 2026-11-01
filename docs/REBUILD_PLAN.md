@@ -130,6 +130,12 @@ control); this phase adds what OpenMuse is good at: seeing the work and taking i
 | 7e | **Files** in Library for the agent's workspace, with PDFs in and out | On device |
 | 7f | **Approvals for background work** by notification (Allow needs unlock, 5-minute wait, then deny) instead of an instant refusal. Not durable across a process restart: a run that dies takes its question with it. | Notification Allow/Deny on device |
 
+### Chat options (from Agora, 2026-11-01)
+
+Per-chat Options (instructions, temperature, longest reply, history budget), a ⋮ menu (search,
+rename, regenerate title, share, delete), reply Info, and Settings → Chat (stick to bottom,
+thinking, tool details, haptics, reduce motion). Agora is GPL-3.0: ideas only, no code.
+
 Rules that do not change: opening and reading pages needs no approval; every click, typing, shell command and app
 action goes through the approval gate. The browser still only reaches public http(s) addresses, and a session's
 cookies are forgotten when it closes.

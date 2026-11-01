@@ -114,6 +114,7 @@ class OrchestratorImpl @Inject constructor(
     private val activityLedger: ActivityLedger,
     private val settingsRepository: com.hermes.agent.domain.settings.SettingsRepository,
     private val localBotStore: LocalBotStore,
+    private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
@@ -129,6 +130,7 @@ class OrchestratorImpl @Inject constructor(
     // flow refuses that ("Flow invariant is violated") and kills the turn on any deferred tool
     // call; channelFlow's send is context-safe.
     ): Flow<OrchestratorEvent> = channelFlow {
+        val startedAt = System.currentTimeMillis()
 
         // High-confidence phone commands bypass model inference entirely.
         // The same execution policy, confirmation UI, ledger, and tool registry
@@ -287,8 +289,16 @@ class OrchestratorImpl @Inject constructor(
         val supplementalPrompts = runCatching { supplementalPromptRepository.getAll() }
             .getOrDefault(emptyMap())
 
+        // This conversation's own options (ChatOptionsStore): extra instructions, and the
+        // temperature and reply length that cloud requests in this run carry.
+        val chatOptions = runCatching { chatOptionsStore?.get(conversationId) }.getOrNull() ?: com.hermes.agent.data.chat.ChatOptions()
+        val chatBlock = chatOptions.promptBlock()
+        val generationOverrides = chatOptions.generationOverrides()
+
         // 4. Execute each step; collect all tool names used for learning.
         val aggregator = StringBuilder()
+        var lastModel = ""
+        var lastContextTokens = 0
         val reasoningParts = mutableListOf<String>()
         var reasoningMillis = 0L
         val allToolsUsed = mutableListOf<String>()
@@ -399,7 +409,7 @@ class OrchestratorImpl @Inject constructor(
             } else {
                 agent.systemPrompt
             }
-            val stableSystem = persona + standingBlock + supplementalBlock + toolInstruction
+            val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction
             val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock
             // A persona chat is replayed to a small model as history, so what it once said badly
             // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
@@ -454,7 +464,10 @@ class OrchestratorImpl @Inject constructor(
                 }
             }
             AgentActivity.setPhase(AgentPhase.THINKING)
+            lastModel = provider.model
+            lastContextTokens = llmMessages.sumOf { it.content.length } / 4
             val loopOutcome = try {
+                withContext(generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) {
                 deferredToolScope.withScope(deferredToolNames) {
                     agentLoopRunner.run(
                     provider = provider,
@@ -502,6 +515,7 @@ class OrchestratorImpl @Inject constructor(
                         AgentActivity.setPhase(AgentPhase.THINKING)
                     },
                     )
+                }
                 }
             } catch (cancelled: CancellationException) {
                 withContext(NonCancellable) {
@@ -556,6 +570,9 @@ class OrchestratorImpl @Inject constructor(
                 isOnDevice = lastProviderWasOnDevice,
                 reasoning = reasoningParts.joinToString("\n\n"),
                 reasoningMillis = reasoningMillis,
+                model = lastModel,
+                contextTokens = lastContextTokens,
+                elapsedMillis = System.currentTimeMillis() - startedAt,
             )
         )
 

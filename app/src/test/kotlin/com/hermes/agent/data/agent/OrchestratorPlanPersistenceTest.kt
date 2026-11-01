@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -205,11 +207,46 @@ class OrchestratorPlanPersistenceTest {
         assertEquals(listOf("yes", "yes"), userTurns(earlier + LlmMessage("user", "yes")))
     }
 
+    @Test
+    fun `a chat's own instructions and temperature reach the model call`() = runTest {
+        val fixture = fixture(
+            AgentLoopOutcome.Completed("ok", emptyList()),
+            chatOptions = com.hermes.agent.data.chat.ChatOptions(
+                instructions = "Reply in French.",
+                temperature = 0.2,
+                maxReplyTokens = 512,
+            ),
+        )
+        val events = fixture.orchestrator.run("c1", "hello", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
+
+        val system = fixture.shownToModel.single().first { it.role == "system" }.content
+        assertTrue(system, system.contains("## Instructions for this conversation"))
+        assertTrue(system, system.contains("Reply in French."))
+        val overrides = fixture.seenOverrides()!!
+        assertEquals(0.2, overrides.temperature!!, 0.0)
+        assertEquals(512, overrides.maxTokens)
+        val done = events.filterIsInstance<OrchestratorEvent.ReplyComplete>().single()
+        assertTrue("elapsed time is recorded", done.elapsedMillis >= 0)
+        assertTrue("what was sent is estimated", done.contextTokens > 0)
+    }
+
+    @Test
+    fun `a chat with no options of its own runs exactly as before`() = runTest {
+        val fixture = fixture(AgentLoopOutcome.Completed("ok", emptyList()))
+        fixture.orchestrator.run("c1", "hello", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
+
+        val system = fixture.shownToModel.single().first { it.role == "system" }.content
+        assertFalse(system.contains("Instructions for this conversation"))
+        assertNull(fixture.seenOverrides())
+    }
+
     private fun fixture(
         outcome: AgentLoopOutcome,
         personaChat: Boolean = false,
         routerWouldPick: AgentRole = AgentRole.CONVERSATIONAL,
+        chatOptions: com.hermes.agent.data.chat.ChatOptions? = null,
     ): Fixture {
+        var seenOverrides: com.hermes.agent.domain.llm.GenerationOverrides? = null
         // Phase observed at each stage, recorded from inside the producer
         // coroutine where it is actually accurate.
         val phases = mutableMapOf<String, AgentPhase>()
@@ -239,6 +276,7 @@ class OrchestratorPlanPersistenceTest {
         val loopRunner = mockk<AgentLoopRunner>()
         coEvery { loopRunner.run(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             mark("inference")
+            seenOverrides = kotlinx.coroutines.currentCoroutineContext()[com.hermes.agent.domain.llm.GenerationOverrides]
             outcome
         }
 
@@ -289,8 +327,11 @@ class OrchestratorPlanPersistenceTest {
             localBotStore = mockk<com.hermes.agent.data.local.LocalBotStore>(relaxed = true) {
                 every { isLocalBot(any()) } returns personaChat
             },
+            chatOptionsStore = chatOptions?.let { options ->
+                mockk<com.hermes.agent.data.chat.ChatOptionsStore>().also { store -> every { store.get(any()) } returns options }
+            },
         )
-        return Fixture(orchestrator, plans, agentRouter, agentRegistry, shownToModel) { phases.toMap() }
+        return Fixture(orchestrator, plans, agentRouter, agentRegistry, shownToModel, { seenOverrides }) { phases.toMap() }
     }
 
     private data class Fixture(
@@ -299,6 +340,7 @@ class OrchestratorPlanPersistenceTest {
         val router: AgentRouter,
         val registry: AgentRegistry,
         val shownToModel: List<List<LlmMessage>>,
+        val seenOverrides: () -> com.hermes.agent.domain.llm.GenerationOverrides?,
         val phases: () -> Map<String, AgentPhase>,
     )
 }

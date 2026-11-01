@@ -102,19 +102,6 @@ fun AssistantSettingsScreen(
             OnDeviceAiCard(settings = settings, viewModel = viewModel)
             ToolCallerCard(settings = settings, viewModel = viewModel)
 
-            SectionHeader(text = "Chat")
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ToggleRow(
-                        title = "Show tool call details",
-                        subtitle = "See what the agent does mid-reply (web search, calendar, etc.) " +
-                            "instead of just the final answer",
-                        checked = settings.showToolCalls,
-                        onCheckedChange = viewModel::setShowToolCalls,
-                    )
-                }
-            }
-
             SectionHeader(text = "Voice")
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

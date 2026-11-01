@@ -164,6 +164,8 @@ object RemoteRepositoryProviderModule {
         compressor: com.hermes.agent.data.llm.ConversationCompressor,
         dispatchers: DispatcherProvider,
         reasoningStore: com.hermes.agent.data.chat.ReasoningStore,
+        chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore,
+        messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore,
     ): ChatRepository = ChatRepositoryImpl(
         conversationRepository,
         memoryRepository,
@@ -172,5 +174,7 @@ object RemoteRepositoryProviderModule {
         compressor,
         dispatchers,
         reasoningStore,
+        chatOptionsStore = chatOptionsStore,
+        messageInfoStore = messageInfoStore,
     )
 }

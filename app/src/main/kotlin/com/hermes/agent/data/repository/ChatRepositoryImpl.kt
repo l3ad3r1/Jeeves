@@ -47,6 +47,8 @@ class ChatRepositoryImpl @Inject constructor(
     private val dispatchers: DispatcherProvider,
     private val reasoningStore: com.hermes.agent.data.chat.ReasoningStore,
     private val imageAttachments: com.hermes.agent.data.tools.ImageAttachments? = null,
+    private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
+    private val messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore? = null,
 ) : ChatRepository {
 
     /**
@@ -86,6 +88,16 @@ class ChatRepositoryImpl @Inject constructor(
 
     companion object {
         const val CONTEXT_WINDOW_MESSAGES = 20
+
+        /**
+         * A bigger budget is only worth having if more turns may fill it: twenty one-liners
+         * never reach 32K. Scale the count with the budget, within what was scanned.
+         */
+        fun historyMessageLimit(budgetTokens: Int?): Int = when {
+            budgetTokens == null || budgetTokens <= ContextWindowPlanner.DEFAULT_BUDGET_TOKENS -> CONTEXT_WINDOW_MESSAGES
+            else -> (CONTEXT_WINDOW_MESSAGES * budgetTokens / ContextWindowPlanner.DEFAULT_BUDGET_TOKENS)
+                .coerceAtMost(COMPRESSION_SCAN_MESSAGES)
+        }
 
         /** How far back to look for older turns to fold into the brief. */
         const val COMPRESSION_SCAN_MESSAGES = 120
@@ -223,10 +235,13 @@ class ChatRepositoryImpl @Inject constructor(
             limit = COMPRESSION_SCAN_MESSAGES,
         )
         // By size, not count: twenty pasted documents are not twenty one-liners.
+        // A chat can send more (or less) of itself than the default (its Options sheet).
+        val historyBudget = chatOptionsStore?.get(conversationId)?.historyBudgetTokens
         val (older, recent) = ContextWindowPlanner.split(
             scanned,
             tokensOf = { ContextWindowPlanner.estimateTokens(it.tokens, it.content) },
-            maxMessages = CONTEXT_WINDOW_MESSAGES,
+            budgetTokens = historyBudget ?: ContextWindowPlanner.DEFAULT_BUDGET_TOKENS,
+            maxMessages = historyMessageLimit(historyBudget),
         )
         val brief = compressor.brief(
             conversationId,
@@ -270,6 +285,17 @@ class ChatRepositoryImpl @Inject constructor(
                         )
                         conversationRepository.addMessage(conversationId, assistantMessage)
                         reasoningStore.save(assistantMessage.id, event.reasoning, event.reasoningMillis)
+                        messageInfoStore?.save(
+                            assistantMessage.id,
+                            com.hermes.agent.data.chat.MessageInfo(
+                                model = event.model,
+                                onDevice = event.isOnDevice,
+                                contextTokens = event.contextTokens,
+                                replyTokens = assistantMessage.tokens,
+                                elapsedMillis = event.elapsedMillis,
+                                finishedAt = assistantMessage.timestamp,
+                            ),
+                        )
                     }
                     is OrchestratorEvent.Failed -> {
                         Timber.tag("ChatRepo").w("orchestration failed: %s", event.message)

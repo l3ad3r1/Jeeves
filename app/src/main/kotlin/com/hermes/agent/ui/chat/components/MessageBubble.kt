@@ -2,6 +2,8 @@ package com.hermes.agent.ui.chat.components
 import com.hermes.agent.domain.settings.*
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CallSplit
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Psychology
@@ -91,6 +94,13 @@ fun MessageBubble(
     reasoning: com.hermes.agent.data.chat.StoredReasoning? = null,
     branch: com.hermes.agent.data.chat.BranchInfo? = null,
     onSwitchBranch: ((com.hermes.agent.data.chat.BranchInfo, Int) -> Unit)? = null,
+    /** Opens the reply's Info sheet (model, size, time). Replies only. */
+    onShowInfo: ((Message) -> Unit)? = null,
+    /** Text being searched for in this chat; matches are highlighted. */
+    searchQuery: String = "",
+    showThinking: Boolean = true,
+    hapticsEnabled: Boolean = true,
+    reduceMotion: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
@@ -189,7 +199,7 @@ fun MessageBubble(
             BranchSwitcher(branch, onSwitchBranch)
         }
 
-        if (!isUser && reasoning != null) {
+        if (!isUser && reasoning != null && showThinking) {
             ThoughtChip(reasoning)
         }
 
@@ -209,7 +219,7 @@ fun MessageBubble(
                     // Tap reveals the actions for this message and hides them
                     // again, so the transcript stays clean until you reach for
                     // something. Long-press is left to text selection.
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     actionsVisible = !actionsVisible
                 }
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -243,8 +253,12 @@ fun MessageBubble(
                     LocalTextSelectionColors provides selectionColors,
                 ) {
                     SelectionContainer {
+                        val highlight = MaterialTheme.colorScheme.tertiaryContainer
+                        val onHighlight = MaterialTheme.colorScheme.onTertiaryContainer
                         Text(
-                            text = message.content,
+                            text = remember(message.content, searchQuery, highlight) {
+                                highlightMatches(message.content, searchQuery, highlight, onHighlight)
+                            },
                             color = textColor,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -258,8 +272,8 @@ fun MessageBubble(
         // stay hidden until the message is tapped to keep the transcript quiet.
         AnimatedVisibility(
             visible = actionsVisible,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = if (reduceMotion) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduceMotion) ExitTransition.None else fadeOut() + shrinkVertically(),
         ) {
             Row(
                 // Sits right under the bubble: the row belongs to that message,
@@ -290,6 +304,12 @@ fun MessageBubble(
                 }
                 MessageAction(Icons.Outlined.History, "Rewind to here") {
                     confirmRewind = true
+                }
+                if (!isUser && onShowInfo != null) {
+                    MessageAction(Icons.Outlined.Info, "Reply info") {
+                        actionsVisible = false
+                        onShowInfo(message)
+                    }
                 }
                 if (isUser) {
                     MessageAction(Icons.Outlined.Edit, "Edit and retry") {
@@ -449,5 +469,29 @@ private class SnippetTextToolbar(private val delegate: TextToolbar) : TextToolba
         onSelectAllRequested: (() -> Unit)?,
     ) {
         delegate.showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, null)
+    }
+}
+
+/**
+ * [text] with every case-insensitive occurrence of [query] highlighted. Offsets are taken on
+ * [text] itself (L-010), so the highlighted span is exactly the characters that matched.
+ */
+internal fun highlightMatches(
+    text: String,
+    query: String,
+    background: androidx.compose.ui.graphics.Color,
+    foreground: androidx.compose.ui.graphics.Color,
+): AnnotatedString {
+    val q = query.trim()
+    if (q.isEmpty()) return AnnotatedString(text)
+    return androidx.compose.ui.text.buildAnnotatedString {
+        append(text)
+        var from = 0
+        while (true) {
+            val at = text.indexOf(q, from, ignoreCase = true)
+            if (at < 0) break
+            addStyle(androidx.compose.ui.text.SpanStyle(background = background, color = foreground), at, at + q.length)
+            from = at + q.length
+        }
     }
 }

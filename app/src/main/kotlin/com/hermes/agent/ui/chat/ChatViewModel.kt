@@ -57,6 +57,9 @@ class ChatViewModel @Inject constructor(
     private val executionPlanRepository: ExecutionPlanRepository,
     private val ultraSkillInterceptor: com.hermes.agent.domain.agent.UltraSkillInterceptor,
     private val sessionRepository: com.hermes.agent.data.repository.SessionRepository,
+    private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
+    private val messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore? = null,
+    private val chatTitler: com.hermes.agent.data.chat.ChatTitler? = null,
     private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
         com.hermes.agent.data.tools.SubagentMonitor(),
 ) : ViewModel() {
@@ -80,6 +83,61 @@ class ChatViewModel @Inject constructor(
             runCatching { sessionRepository.exportToMarkdown(conversationId) }
                 .onSuccess(onResult)
                 .onFailure { timber.log.Timber.w(it, "could not export conversation %s", conversationId) }
+        }
+    }
+
+    /** This chat's own options (its Options sheet); defaults when nothing is set. */
+    val chatOptions: StateFlow<com.hermes.agent.data.chat.ChatOptions> =
+        (chatOptionsStore?.observe(conversationId) ?: kotlinx.coroutines.flow.flowOf(com.hermes.agent.data.chat.ChatOptions()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.hermes.agent.data.chat.ChatOptions())
+
+    fun setChatOptions(options: com.hermes.agent.data.chat.ChatOptions) {
+        val store = chatOptionsStore ?: return
+        runCatching { store.set(conversationId, options) }
+            .onSuccess { _ephemeral.value = _ephemeral.value.copy(notice = "Options saved for this chat") }
+            .onFailure {
+                Timber.tag("Chat").w(it, "could not save chat options")
+                _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not save this chat's options.")
+            }
+    }
+
+    /** How a reply was made (model, size, time) for its Info sheet; null when it was not recorded. */
+    suspend fun messageInfo(messageId: String): com.hermes.agent.data.chat.MessageInfo? =
+        messageInfoStore?.load(messageId)
+
+    /** Ask the model for a better title than the first line of the first message. */
+    fun regenerateTitle() {
+        val titler = chatTitler ?: return
+        viewModelScope.launch {
+            _ephemeral.value = _ephemeral.value.copy(notice = "Thinking of a title…")
+            titler.suggest(uiState.value.messages)
+                .onSuccess { title ->
+                    runCatching { conversationRepository.renameConversation(conversationId, title) }
+                        .onSuccess { _ephemeral.value = _ephemeral.value.copy(notice = "Renamed to \"$title\"") }
+                        .onFailure { _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not rename this chat.") }
+                }
+                .onFailure { t ->
+                    Timber.tag("Chat").w(t, "title suggestion failed")
+                    _ephemeral.value = _ephemeral.value.copy(
+                        errorMessage = "Could not suggest a title: ${t.message ?: "no model available"}",
+                    )
+                }
+        }
+    }
+
+    /** Delete this chat for good (the screen asks first), then leave it. */
+    fun deleteConversation(onDeleted: () -> Unit) {
+        if (_ephemeral.value.isSending) cancel()
+        viewModelScope.launch {
+            runCatching { conversationRepository.deleteConversation(conversationId) }
+                .onSuccess {
+                    runCatching { chatOptionsStore?.clear(conversationId) }
+                    onDeleted()
+                }
+                .onFailure {
+                    Timber.tag("Chat").w(it, "could not delete conversation %s", conversationId)
+                    _ephemeral.value = _ephemeral.value.copy(errorMessage = "Could not delete this chat.")
+                }
         }
     }
 

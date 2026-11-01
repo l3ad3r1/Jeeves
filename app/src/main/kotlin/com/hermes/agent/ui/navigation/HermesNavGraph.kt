@@ -382,6 +382,9 @@ fun HermesNavGraph(
                 )
             }
             composable("settings_providers") { ProvidersSettingsScreen(onBack = { navController.popBackStack() }) }
+            composable("settings_chat") {
+                com.hermes.agent.ui.settings.ChatSettingsScreen(onBack = { navController.popBackStack() })
+            }
             composable("settings_appearance") { AppearanceSettingsScreen(onBack = { navController.popBackStack() }) }
             composable("settings_bot_face") { BotFaceSettingsScreen(onBack = { navController.popBackStack() }) }
             composable("settings_alarms") { AlarmSettingsScreen(onBack = { navController.popBackStack() }) }

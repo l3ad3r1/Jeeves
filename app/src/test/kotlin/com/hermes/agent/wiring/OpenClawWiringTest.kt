@@ -141,8 +141,8 @@ class OpenClawWiringTest {
     fun `the system prompt is split into a cacheable stable half and a per-turn half`() {
         val orchestrator = source("data/agent/OrchestratorImpl.kt")
         assertTrue(
-            "stable content (persona + standing + tool-call format) must be one system message",
-            orchestrator.contains("val stableSystem = persona + standingBlock + supplementalBlock + toolInstruction"),
+            "stable content (persona + standing + this chat's instructions + tool-call format) must be one system message",
+            orchestrator.contains("val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction"),
         )
         assertTrue(
             "per-turn recall must be a separate system message",

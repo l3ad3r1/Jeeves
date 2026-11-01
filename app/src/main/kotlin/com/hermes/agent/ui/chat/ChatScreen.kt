@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.foundation.shape.CircleShape
@@ -117,6 +118,31 @@ fun ChatScreen(
     var planDrawerOpen by remember { mutableStateOf(false) }
     var chatTab by remember { mutableStateOf(0) } // 0=Chat, 1=Terminal
     val pendingConfirmation by viewModel.pendingToolConfirmation.collectAsStateWithLifecycle()
+    val chatOptions by viewModel.chatOptions.collectAsStateWithLifecycle()
+    val stickToBottom = ChatDisplay.state(ChatDisplay.Pref.STICK_TO_BOTTOM)
+    val showThinking = ChatDisplay.state(ChatDisplay.Pref.SHOW_THINKING)
+    val hapticsEnabled = ChatDisplay.state(ChatDisplay.Pref.HAPTICS)
+    val reduceMotion = ChatDisplay.state(ChatDisplay.Pref.REDUCE_MOTION)
+    var optionsOpen by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchIndex by remember { mutableStateOf(0) }
+    // A reply's Info sheet: null while closed; open with the loaded info, which may itself be null.
+    var infoSheet by remember { mutableStateOf<InfoSheetState?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val shareChat: () -> Unit = {
+        viewModel.exportMarkdown { markdown ->
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                putExtra(android.content.Intent.EXTRA_TEXT, markdown)
+                type = "text/plain"
+            }
+            context.startActivity(android.content.Intent.createChooser(send, "Share chat"))
+        }
+    }
 
     // Act on a pending intent-driven action (share-to-Jeeves, notification
     // reply, voice quick-tile) exactly once when this screen opens — see
@@ -139,9 +165,28 @@ fun ChatScreen(
         }
     }
     LaunchedEffect(uiState.visibleItems.size, uiState.streamingText) {
-        if (uiState.visibleItems.isNotEmpty() && isNearBottom.value) {
-            listState.animateScrollToItem(uiState.visibleItems.lastIndex)
+        // Settings → Chat → Stick to bottom; never while searching, which moves the list itself.
+        if (stickToBottom && !searchOpen && uiState.visibleItems.isNotEmpty() && isNearBottom.value) {
+            if (reduceMotion) listState.scrollToItem(uiState.visibleItems.lastIndex)
+            else listState.animateScrollToItem(uiState.visibleItems.lastIndex)
         }
+    }
+
+    // A light buzz when a reply finishes (Settings → Chat → Haptic feedback).
+    var wasSending by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.isSending) {
+        if (wasSending && !uiState.isSending && hapticsEnabled) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        }
+        wasSending = uiState.isSending
+    }
+
+    val matches = remember(uiState.visibleItems, searchQuery) { searchMatches(uiState.visibleItems, searchQuery) }
+    LaunchedEffect(matches, searchIndex) {
+        // Newest match first: what you are looking for is usually recent.
+        if (matches.isEmpty()) return@LaunchedEffect
+        val target = matches[matches.lastIndex - searchIndex.coerceIn(0, matches.lastIndex)]
+        if (reduceMotion) listState.scrollToItem(target) else listState.animateScrollToItem(target)
     }
 
     // Surface errors as a Snackbar.
@@ -171,6 +216,7 @@ fun ChatScreen(
     ) {
         Scaffold(
             topBar = {
+              Column {
                 ReferenceChatTopBar(
                     title = uiState.title,
                     subtitle = listOf(
@@ -191,7 +237,28 @@ fun ChatScreen(
                         uiState.isSending -> com.hermes.agent.ui.home.HermesPersona.Mood.THINKING
                         else -> com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL
                     },
+                    menuItems = listOf(
+                        "Options for this chat" to { optionsOpen = true },
+                        "Search in chat" to { searchOpen = true },
+                        "Rename" to { renameOpen = true },
+                        "Regenerate title" to viewModel::regenerateTitle,
+                        "Share" to shareChat,
+                        "Delete chat" to { deleteOpen = true },
+                    ),
+                    optionsActive = !chatOptions.isDefault,
                 )
+                if (searchOpen) {
+                    ChatSearchBar(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it; searchIndex = 0 },
+                        matchCount = matches.size,
+                        current = searchIndex.coerceIn(0, (matches.size - 1).coerceAtLeast(0)),
+                        onPrevious = { if (matches.isNotEmpty()) searchIndex = (searchIndex + 1) % matches.size },
+                        onNext = { if (matches.isNotEmpty()) searchIndex = (searchIndex - 1 + matches.size) % matches.size },
+                        onClose = { searchOpen = false; searchQuery = ""; searchIndex = 0 },
+                    )
+                }
+              }
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
@@ -245,7 +312,6 @@ fun ChatScreen(
                                 onSendNow = viewModel::sendQueuedNow,
                             )
                         }
-                        val exportContext = androidx.compose.ui.platform.LocalContext.current
                         ChatInputBar(
                             queueWhileSending = true,
                             isSending = uiState.isSending,
@@ -262,15 +328,7 @@ fun ChatScreen(
                             reasoningEffort = uiState.reasoningEffort,
                             onReasoningEffortChange = viewModel::setReasoningEffort,
                             modelName = uiState.activeModel,
-                            onExportConversation = {
-                                viewModel.exportMarkdown { markdown ->
-                                    val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                                        putExtra(android.content.Intent.EXTRA_TEXT, markdown)
-                                        type = "text/plain"
-                                    }
-                                    exportContext.startActivity(android.content.Intent.createChooser(send, "Export Chat Transcript"))
-                                }
-                            },
+                            onExportConversation = shareChat,
                         )
                     }
                 }
@@ -315,6 +373,13 @@ fun ChatScreen(
                                                 onForkFrom = { message ->
                                                     viewModel.forkFrom(message, onOpenConversation)
                                                 },
+                                                onShowInfo = { message ->
+                                                    scope.launch { infoSheet = InfoSheetState(viewModel.messageInfo(message.id)) }
+                                                },
+                                                searchQuery = if (searchOpen) searchQuery else "",
+                                                showThinking = showThinking,
+                                                hapticsEnabled = hapticsEnabled,
+                                                reduceMotion = reduceMotion,
                                             )
                                             is ChatListItem.StreamingItem -> StreamingBubble(item = item)
                                         }
@@ -331,7 +396,35 @@ fun ChatScreen(
     pendingConfirmation?.let { pending ->
         com.hermes.agent.ui.components.ToolApprovalDialog(pending, viewModel::submitToolConfirmation)
     }
+
+    if (optionsOpen) {
+        com.hermes.agent.ui.chat.components.ChatOptionsSheet(
+            current = chatOptions,
+            onSave = { viewModel.setChatOptions(it); optionsOpen = false },
+            onDismiss = { optionsOpen = false },
+        )
+    }
+    if (renameOpen) {
+        RenameChatDialog(
+            current = uiState.title,
+            onRename = { viewModel.renameConversation(it); renameOpen = false },
+            onDismiss = { renameOpen = false },
+        )
+    }
+    if (deleteOpen) {
+        DeleteChatDialog(
+            title = uiState.title,
+            onDelete = { deleteOpen = false; viewModel.deleteConversation(onBack) },
+            onDismiss = { deleteOpen = false },
+        )
+    }
+    infoSheet?.let { state ->
+        MessageInfoSheet(info = state.info, onDismiss = { infoSheet = null })
+    }
 }
+
+/** An open reply-Info sheet; [info] is null when nothing was recorded for that reply. */
+private class InfoSheetState(val info: com.hermes.agent.data.chat.MessageInfo?)
 
 /**
  * Two floating pills instead of a flat bar: the conversation (menu, title, and the active model
@@ -350,6 +443,10 @@ private fun ReferenceChatTopBar(
     onOpenProfile: (() -> Unit)? = null,
     onOpenActivity: (() -> Unit)? = null,
     statusMood: com.hermes.agent.ui.home.HermesPersona.Mood = com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL,
+    /** The ⋮ menu: label and action, in order. */
+    menuItems: List<Pair<String, () -> Unit>> = emptyList(),
+    /** This chat has its own options set; the ⋮ button is tinted so that is visible. */
+    optionsActive: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -434,6 +531,25 @@ private fun ReferenceChatTopBar(
                         active = false,
                         onClick = onOpenProfile,
                     )
+                }
+                if (menuItems.isNotEmpty()) {
+                    var menuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        TopBarActionIcon(
+                            icon = Icons.Outlined.MoreVert,
+                            description = if (optionsActive) "Chat menu (this chat has its own options)" else "Chat menu",
+                            active = optionsActive,
+                            onClick = { menuOpen = true },
+                        )
+                        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            menuItems.forEach { (label, action) ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = { menuOpen = false; action() },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
