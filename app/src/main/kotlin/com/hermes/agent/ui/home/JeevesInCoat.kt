@@ -46,10 +46,10 @@ fun JeevesInCoat(
         val faceMood = if (mood == Mood.THINKING) Mood.FOCUSED else mood
         HermesBot(mood = faceMood, size = size, arrival = arrival, appearance = appearance, label = null)
         // The face's viewBox leaves room under the ball for its orbit rings; tuck the bow tie up
-        // into that margin so the head sits just above it, as in the icon.
+        // into part of that margin so the head floats a little above it, as in the icon.
         Canvas(
             modifier = Modifier
-                .offset(y = -(size * 0.2f))
+                .offset(y = -(size * 0.13f))
                 .size(width = size * 0.92f, height = size * 0.92f * TORSO_H / TORSO_W),
         ) {
             scale(this.size.width / TORSO_W, this.size.height / TORSO_H, pivot = Offset.Zero) {

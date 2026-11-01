@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -16,8 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /**
- * The title row of a tab root. Settings is no longer a tab, so every tab carries the same
- * profile button at its top-right to reach it.
+ * The title row of a tab root. Settings is not a tab, so the tabs that need it carry the same
+ * gear button at their top-right.
  */
 @Composable
 fun ShellHeader(title: String, onOpenProfile: () -> Unit, modifier: Modifier = Modifier) {
@@ -36,6 +36,6 @@ fun ShellHeader(title: String, onOpenProfile: () -> Unit, modifier: Modifier = M
 @Composable
 fun ProfileButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        Icon(Icons.Outlined.AccountCircle, contentDescription = "Settings")
+        Icon(Icons.Outlined.Settings, contentDescription = "Settings")
     }
 }

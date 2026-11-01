@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.AddToQueue
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -347,20 +348,16 @@ fun ChatInputBar(
                         modifier = Modifier.padding(horizontal = 6.dp),
                     )
 
-                    // Effort — a button showing the current level, with a slider
-                    // inside the popup it opens.
+                    // Effort — a brain icon (the level's name took a word's width of the bar);
+                    // the popup it opens shows the level and the slider.
                     if (onReasoningEffortChange != null) {
                         Box {
-                            TextButton(
-                                onClick = { effortMenuOpen = true },
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                    horizontal = 8.dp,
-                                    vertical = 4.dp,
-                                ),
-                            ) {
-                                Text(
-                                    text = reasoningEffort.replaceFirstChar { it.uppercase() },
-                                    style = MaterialTheme.typography.labelLarge,
+                            IconButton(onClick = { effortMenuOpen = true }) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Outlined.Psychology,
+                                    contentDescription = "Reasoning effort: " +
+                                        reasoningEffort.replaceFirstChar { it.uppercase() },
+                                    tint = MaterialTheme.colorScheme.primary,
                                 )
                             }
                             DropdownMenu(

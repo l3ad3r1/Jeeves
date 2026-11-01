@@ -1,5 +1,17 @@
 # Jeeves — Progress
 
+## 2026-11-01 — gear for Settings, Chats tab, brain icon, head above the bow tie
+
+User feedback. The Settings button on Home, Library and Activity is a gear (was a profile
+figure); the Talk tab is now "Chats" (route unchanged); Home's Side chat tile is gone (new chats
+start from Chats); in the chat composer the reasoning-effort word is a brain icon (its popup still
+names the level and has the slider); Jeeves' head sits a little above the bow tie.
+
+**VERIFIED:** unit tests 0 failures. S24 Ultra: gear on Home, "Chats" in the tab bar, head above
+the bow tie.
+
+- [ ] UNVERIFIED on device: the brain icon in the composer (not opened; the phone was in use)
+
 ## 2026-11-01 — Jeeves smaller, in the icon's torso; ☰ opens the chat list
 
 User feedback on 8a. Jeeves on Home is smaller (face viewBox 84 dp) and wears the launcher

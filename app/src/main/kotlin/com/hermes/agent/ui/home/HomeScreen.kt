@@ -187,11 +187,8 @@ fun HomeScreen(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         val tileColumns = tileColumnsFor(maxWidth)
         val quickTiles = buildList {
-            // Talk is the main conversation; this starts a separate side chat. Messaging,
-            // Post Office and PC bots moved to Settings → Connections and the Activity tab.
-            add(QuickTile("Side chat", "A new, separate thread", Icons.AutoMirrored.Filled.Chat, 2) {
-                viewModel.createNewConversation(onNewChat)
-            })
+            // New chats start from the Chats tab. Messaging, Post Office and PC bots moved to
+            // Settings → Connections and the Activity tab.
             if (showHa) add(QuickTile("Home Assistant", "Smart-home dashboard", Icons.Filled.Dashboard, 3, onOpenHaDashboard))
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
