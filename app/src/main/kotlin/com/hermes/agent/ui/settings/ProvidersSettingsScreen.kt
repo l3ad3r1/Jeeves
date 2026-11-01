@@ -251,7 +251,9 @@ private fun AddProviderDialog(
                                 onClick = {
                                     selectedPresetId = preset.id
                                     customName = preset.name
-                                    baseUrl = preset.defaultBaseUrl
+                                    // The relay's default host is a placeholder: leave the field
+                                    // empty so its hint shows and the user types the PC's address.
+                                    baseUrl = if (preset.id == CloudProviderRegistry.RELAY_ID) "" else preset.defaultBaseUrl
                                     expanded = false
                                 },
                             )
@@ -278,7 +280,17 @@ private fun AddProviderDialog(
                     placeholder = {
                         Text(if (isCustom) "http://192.168.1.100:11434/v1" else selectedDefinition?.defaultBaseUrl.orEmpty())
                     },
-                    supportingText = { Text("OpenAI-compatible /v1 endpoint") },
+                    supportingText = {
+                        Text(
+                            if (selectedPresetId == CloudProviderRegistry.RELAY_ID) {
+                                "Your PC's address on Wi-Fi or Tailscale, port ${CloudProviderRegistry.RELAY_PORT}, " +
+                                    "e.g. http://192.168.1.20:${CloudProviderRegistry.RELAY_PORT}/v1. The PC must be awake " +
+                                    "and running compute_server.py."
+                            } else {
+                                "OpenAI-compatible /v1 endpoint"
+                            },
+                        )
+                    },
                     singleLine = true,
                     colors = hermesFieldColors(),
                     modifier = Modifier.fillMaxWidth(),
@@ -287,8 +299,16 @@ private fun AddProviderDialog(
                 OutlinedTextField(
                     value = apiKey,
                     onValueChange = { apiKey = it },
-                    label = { Text("API Key") },
-                    placeholder = { Text(if (isCustom) "Optional for local endpoints" else "Paste API Key") },
+                    label = { Text(if (selectedPresetId == CloudProviderRegistry.RELAY_ID) "Relay token" else "API Key") },
+                    placeholder = {
+                        Text(
+                            when {
+                                selectedPresetId == CloudProviderRegistry.RELAY_ID -> "From relay-token.txt on your PC"
+                                isCustom -> "Optional for local endpoints"
+                                else -> "Paste API Key"
+                            },
+                        )
+                    },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     colors = hermesFieldColors(),
@@ -306,7 +326,8 @@ private fun AddProviderDialog(
                     val finalUrl = baseUrl.ifBlank { selectedDefinition?.defaultBaseUrl.orEmpty() }
                     onAdd(selectedPresetId, finalName, finalUrl, apiKey, "")
                 },
-                enabled = baseUrl.isNotBlank() || !isCustom,
+                // Custom and the relay have no usable default address, so they need one typed in.
+                enabled = baseUrl.isNotBlank() || (!isCustom && selectedPresetId != CloudProviderRegistry.RELAY_ID),
             ) {
                 Text("Add")
             }

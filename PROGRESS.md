@@ -1,5 +1,17 @@
 # Jeeves — Progress
 
+## 2026-11-01 — Hermes Relay preset (borrow the PC's model)
+
+Settings → Assistant → Providers → Add now lists **Hermes Relay (your PC)** (agent-core
+preset `hermes-relay`: model `hermes-relay`, vision, port 8643, host placeholder). Choosing it
+leaves Base URL empty with a hint (the PC's Wi-Fi or Tailscale address, port 8643) and asks for
+the "Relay token" from `relay-token.txt`; Add stays disabled until an address is typed.
+
+**VERIFIED:** agent-core `:core:llm` tests (+1), app unit tests 0 failures, APK builds.
+
+- [ ] UNVERIFIED: a real request through the relay from Jeeves (needs the user's PC address and
+  token entered on the phone, and the relay running)
+
 ## 2026-11-01 — the effort brain lights up with the level
 
 The composer's reasoning-effort button is a drawn brain (`EffortBrain`) that shows the level:
