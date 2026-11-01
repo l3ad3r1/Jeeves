@@ -336,15 +336,18 @@ fun ChatInputBar(
                         }
                     }
 
-                    Spacer(Modifier.weight(1f))
-
                     // Shortened model name — display only, mirrors the router's
-                    // active choice.
+                    // active choice. It takes the free space and is cut short on one
+                    // line: a long name ("Nemotron 3 Ultra 550b A55b") wrapped and pushed
+                    // the effort and send buttons out of the bar.
                     Text(
                         text = shortModelName(modelName),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
                     )
 
                     // Effort — a brain icon (the level's name took a word's width of the bar);
