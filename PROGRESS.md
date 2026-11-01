@@ -1,5 +1,26 @@
 # Jeeves — Progress
 
+## 2026-11-01 — phase 7c–7e: receipts, driving overlay, Files
+
+7c: ledger details start with what was asked (`ToolActionSummary`, secrets/typed text
+hidden); "What Jeeves did" has Browser / Shell / Apps filters. 7d: agent-core `c2e76fa`
+publishes the driven app (`AppInteractionSession.driving`); `DrivingOverlay` (accessibility
+overlay) shows "Jeeves is driving ‹app› · Stop", Stop ends the session. Allowed apps = the
+existing per-launch `app_launch` approval. 7e: Library → Files lists the agent workspace,
+opens/shares via a workspace-only FileProvider root, adds picked files. Debug-only
+`com.jeeves.debug.APP_SESSION` seam.
+
+**VERIFIED:** `:app:testDebugUnitTest` 733 (+7), agent-core `:core:tools` 237 (+4), 0 failures.
+S24 Ultra: Files lists the workspace and a file in it (size/date), Share opens the system
+chooser; the debug session seam starts and clears a session.
+
+- [ ] UNVERIFIED: the driving overlay on a device — the debug app's accessibility service
+  could not be enabled on the S24 Ultra (Android reports none enabled; likely restricted
+  settings for sideloaded apps)
+- [ ] UNVERIFIED: receipts written by a real model run (unit-tested only); importing a file
+- [ ] Note for testers: a workspace folder created by `adb shell mkdir` is shell-owned and
+  invisible to the app; let the app create it first
+
 ## 2026-11-01 — phase 7a/7b: the agent's browser, live, with Take control
 
 Plan: `docs/REBUILD_PLAN.md` §7 (the phone is the agent's computer). agent-core `69f9ff9`
