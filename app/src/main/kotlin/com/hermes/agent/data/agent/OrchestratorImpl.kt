@@ -466,7 +466,12 @@ class OrchestratorImpl @Inject constructor(
                         send(OrchestratorEvent.ToolCallRequested(call, requiresConfirmation))
                     },
                     confirmationGate = ToolCallExecutor.ConfirmationGate { call, requiresConfirmation ->
-                        if (requiresConfirmation) toolConfirmationService.awaitConfirmation(call) else true
+                        if (requiresConfirmation) {
+                            // A background run is asked by notification and waits longer (ApprovalNotifier).
+                            toolConfirmationService.awaitConfirmation(call, background = origin == ExecutionOrigin.BACKGROUND)
+                        } else {
+                            true
+                        }
                     },
                     onToolResult = { call, result ->
                         activityLedger.record(

@@ -118,6 +118,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     @Inject
     lateinit var cloudBackupStoreProvider: Provider<com.hermes.agent.data.export.CloudBackupStore>
 
+    @Inject
+    lateinit var approvalNotifierProvider: Provider<com.hermes.agent.data.approvals.ApprovalNotifier>
+
     private val applicationScope = CoroutineScope(Dispatchers.Default)
 
     private fun onCreate(restored: Boolean) {
@@ -126,6 +129,9 @@ class HermesAppStartup private constructor(private val app: Application) {
                 .onFailure { Timber.e(it, "Could not re-arm alarms after restore") }
         }
         DebugScreenAwake.install(app)
+        // Background runs ask by notification instead of refusing (phase 7f).
+        runCatching { approvalNotifierProvider.get().start() }
+            .onFailure { Timber.e(it, "Approval notifications unavailable; background approvals stay denied") }
         // Capture logs to a file (all build types) so the user can pull them
         // from Settings → Logs; keep the console DebugTree in debug builds.
         Timber.plant(FileLogTree(logManager))

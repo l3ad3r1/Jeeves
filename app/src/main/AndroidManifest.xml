@@ -290,6 +290,11 @@
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
             tools:node="remove" />
 
+        <!-- Allow/Deny from the background-approval notification; only our PendingIntents reach it. -->
+        <receiver
+            android:name=".data.approvals.ApprovalActionReceiver"
+            android:exported="false" />
+
         <!-- WorkManager is initialized by HermesAppStartup with the HiltWorkerFactory -->
         <provider
             android:name="androidx.startup.InitializationProvider"

@@ -33,6 +33,7 @@
             <intent-filter>
                 <action android:name="com.jeeves.debug.BROWSER" />
                 <action android:name="com.jeeves.debug.APP_SESSION" />
+                <action android:name="com.jeeves.debug.ASK_BACKGROUND" />
             </intent-filter>
         </receiver>
     </application>

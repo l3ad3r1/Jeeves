@@ -27,9 +27,23 @@ class BrowserTestReceiver : BroadcastReceiver() {
 
     @Inject lateinit var browser: BrowserTool
     @Inject lateinit var appSession: com.hermes.agent.data.appagent.AppInteractionSession
+    @Inject lateinit var confirmations: com.hermes.agent.domain.tool.ToolConfirmationService
 
     override fun onReceive(context: Context, intent: Intent) {
         // adb shell am broadcast -a com.jeeves.debug.APP_SESSION --es package com.android.settings   (or --ez clear true)
+        // adb shell am broadcast -a com.jeeves.debug.ASK_BACKGROUND   (asks only; no tool runs)
+        if (intent.action == "com.jeeves.debug.ASK_BACKGROUND") {
+            scope.launch {
+                val call = com.hermes.agent.domain.llm.ToolCall(
+                    "debug-ask",
+                    "browser",
+                    mapOf("action" to JsonPrimitive("click"), "ref" to JsonPrimitive("e1")),
+                )
+                val approved = confirmations.awaitConfirmation(call, background = true)
+                Timber.tag("GATE").i("background ask answered approved=%s", approved)
+            }
+            return
+        }
         if (intent.action == "com.jeeves.debug.APP_SESSION") {
             if (intent.getBooleanExtra("clear", false)) appSession.clear()
             else intent.getStringExtra("package")?.let(appSession::authorize)
