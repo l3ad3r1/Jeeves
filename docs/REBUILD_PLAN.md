@@ -128,6 +128,7 @@ control); this phase adds what OpenMuse is good at: seeing the work and taking i
 | 7c | **Receipts**: each browser, shell and app-control step is recorded and listed under its run in Activity | Receipt tests |
 | 7d | **"Jeeves is driving" overlay** for app control, with Stop and Take over; app control limited to apps you allow | On device, Stop works mid-run |
 | 7e | **Files** in Library for the agent's workspace, with PDFs in and out | On device |
+| 7f | **Approvals for background work** by notification (Allow needs unlock, 5-minute wait, then deny) instead of an instant refusal. Not durable across a process restart: a run that dies takes its question with it. | Notification Allow/Deny on device |
 
 Rules that do not change: opening and reading pages needs no approval; every click, typing, shell command and app
 action goes through the approval gate. The browser still only reaches public http(s) addresses, and a session's

@@ -1,5 +1,22 @@
 # Jeeves — Progress
 
+## 2026-11-01 — phase 7f: background work asks by notification
+
+Background runs (routines, watches, delegated tasks) used to refuse every tool that needs
+approval. agent-core `9d0b887`: `BackgroundApprovals` (opt-in; Hermes unchanged) turns that
+into a Confirm with `background = true` and a 5-minute wait (inside WorkManager's ~10 min
+limit), then deny. Jeeves opts in while notifications are allowed: `ApprovalNotifier` posts
+"Jeeves needs your OK" with the redacted request and Allow (unlock required) / Deny.
+Never-autonomous and app-control tools stay denied in the background.
+
+**VERIFIED:** `:app:testDebugUnitTest` 733, agent-core `:core:domain` 167 (+6), 0 failures.
+S24 Ultra (debug seam `ASK_BACKGROUND`, no tool runs): the notification is posted on the
+`approvals` channel with two actions; Deny and Allow on the notification both reach the
+waiting request ("Answered … from notification") and clear it; with Jeeves open, the same
+request is also answerable from the in-app dialog.
+
+- [ ] UNVERIFIED on device: the 5-minute timeout (unit-tested), a real routine asking
+
 ## 2026-11-01 — phase 7c–7e: receipts, driving overlay, Files
 
 7c: ledger details start with what was asked (`ToolActionSummary`, secrets/typed text
