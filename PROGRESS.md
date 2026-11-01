@@ -15,8 +15,15 @@ Reduce motion. agent-core `2dded90`: `GenerationOverrides` (cloud only) and repl
 agent-core `GenerationOverridesTest` 4. Orchestrator test: a chat's instructions reach the
 system prompt and its temperature/reply cap reach the model call. Debug APK installed on the S24 Ultra.
 
-- [ ] UNVERIFIED on device: the ⋮ menu, Options sheet, search, Info sheet, Settings → Chat
-  (the phone was in use; not driven)
+S24 Ultra: the ⋮ menu lists all items; Options saves (stored `{"temperature":0.2,
+"historyBudgetTokens":16000}`), reopens with the saved choice, and Reset + Save clears it;
+Search shows "1 of 1" and highlights both matches; a reply's ⓘ opens Info ("no details" for a
+reply from before the update); Settings → Chat lists the five toggles and Reduce motion saves
+both ways. The fourth bar icon squeezed the title to one letter, so Terminal moved into the ⋮
+menu (its icon shows only while the terminal is open).
+
+- [ ] UNVERIFIED on device: Info with real numbers (no model configured on the phone), Rename,
+  Regenerate title, Share, Delete, the Terminal menu item
 - [ ] UNVERIFIED: a real cloud request carrying temperature/max_tokens (unit-tested only)
 - [ ] Limit: with the PC gateway on (remote chat), per-chat options and Info do not apply
 

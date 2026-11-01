@@ -239,6 +239,7 @@ fun ChatScreen(
                     },
                     menuItems = listOf(
                         "Options for this chat" to { optionsOpen = true },
+                        (if (chatTab == 1) "Back to chat" else "Terminal") to { chatTab = if (chatTab == 1) 0 else 1 },
                         "Search in chat" to { searchOpen = true },
                         "Rename" to { renameOpen = true },
                         "Regenerate title" to viewModel::regenerateTitle,
@@ -512,12 +513,16 @@ private fun ReferenceChatTopBar(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TopBarActionIcon(
-                    icon = Icons.Outlined.Terminal,
-                    description = "Terminal",
-                    active = terminalActive,
-                    onClick = onToggleTerminal,
-                )
+                // Terminal lives in the ⋮ menu so the title keeps its room; while it is open,
+                // its icon stays here as the way back to the chat.
+                if (terminalActive) {
+                    TopBarActionIcon(
+                        icon = Icons.Outlined.Terminal,
+                        description = "Back to chat",
+                        active = true,
+                        onClick = onToggleTerminal,
+                    )
+                }
                 TopBarActionIcon(
                     icon = Icons.Outlined.Add,
                     description = "Start new chat",
