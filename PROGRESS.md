@@ -14,8 +14,23 @@ one-word token, then fills address and token for the user to check and Add.
 `Host: evil.example` and for a request over Tailscale; 2 QR codes rendered (segno installed for
 the relay's Python 3.10).
 
-- [ ] UNVERIFIED on device: scanning the code and a test request through the relay (the phone
-  disconnected from adb before install)
+Then: Settings → Connections → Tailnet → **Pair with your PC** (tick box "Also add Hermes Relay
+as an AI provider", on by default; Scan PC pairing code). With it ticked a scan adds/updates the
+relay provider (address + token, enabled) with no Add tap; a Tailscale address with the node
+stopped gets a "start the node" hint.
+
+Two fixes found on the device: the page cropped the QR (fixed width/height scaled by CSS, no
+viewBox; now `omitsize` + quiet zone 4), and the code carried the raw Tailscale IP, which the app's
+network security config refuses for plain HTTP (only `*.ts.net`/`*.local` names are allowed). The
+page now pairs with the PC's MagicDNS name (from `tailscale status --json`) and `<host>.local`.
+
+**VERIFIED on the S24 Ultra:** scanning the Tailscale code from Connections added Hermes Relay with
+the token; Test model through `http://<pc>.<tailnet>.ts.net:8643/v1` passed 5 of 5 (relay log:
+5 requests from the phone's tailnet node, ~20 s each); 7 relay models listed.
+
+- [ ] UNVERIFIED: the Wi-Fi code (`<host>.local`); whether this phone resolves .local names
+- [ ] Note: the relay is started by a scheduled task that restarts it; restart it by stopping the
+  process, not by launching a second copy
 
 ## 2026-11-01 — Hermes Relay preset (borrow the PC's model)
 

@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.hermes.agent.data.remote.TailnetStatus
 import androidx.compose.ui.Alignment
+import com.hermes.agent.data.llm.CloudProviderRegistry
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
@@ -537,6 +538,9 @@ private fun TailnetSection(viewModel: SettingsViewModel) {
                 Text(logs, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
+            androidx.compose.material3.HorizontalDivider()
+            PcPairing(viewModel = viewModel, nodeRunning = current?.running == true)
+
             InfoNote(
                 "About this node",
                 "Experimental. The node runs inside this app only — no VPN permission, and " +
@@ -544,6 +548,67 @@ private fun TailnetSection(viewModel: SettingsViewModel) {
                     "so signing in is a one-time step.",
             )
         }
+    }
+}
+
+/**
+ * Pair with your PC: scan the QR the Hermes relay shows at http://127.0.0.1:8643/pair on the PC.
+ * With the box ticked, the scan adds (or updates) the Hermes Relay provider with that address
+ * and token and turns it on, so the token is never copied by hand.
+ */
+@Composable
+private fun PcPairing(viewModel: SettingsViewModel, nodeRunning: Boolean) {
+    val context = LocalContext.current
+    var addProvider by rememberSaveable { mutableStateOf(true) }
+    var result by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+
+    Text("Pair with your PC", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "On your PC, open http://127.0.0.1:8643/pair (the Hermes relay's pairing page) and scan " +
+            "the code for the network this phone is on.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Checkbox(checked = addProvider, onCheckedChange = { addProvider = it })
+        Text("Also add Hermes Relay as an AI provider", style = MaterialTheme.typography.bodyMedium)
+    }
+    Button(
+        onClick = {
+            RelayPairing.scan(
+                context,
+                onCode = { code ->
+                    val host = runCatching { java.net.URI(code.baseUrl).host }.getOrNull().orEmpty()
+                    val onTailnet = host.startsWith("100.") || host.endsWith(".ts.net")
+                    val reach = if (onTailnet && !nodeRunning) {
+                        " This is a Tailscale address: start the node above so the phone can reach it."
+                    } else ""
+                    failed = false
+                    result = if (addProvider) {
+                        viewModel.addProvider(
+                            definitionId = CloudProviderRegistry.RELAY_ID,
+                            customBaseUrl = code.baseUrl,
+                            apiKey = code.token,
+                        )
+                        "Hermes Relay added for $host and turned on. Test it in Assistant → Providers.$reach"
+                    } else {
+                        "Paired with $host. Tick the box and scan again to use it as an AI provider.$reach"
+                    }
+                },
+                onError = { failed = true; result = it },
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text("Scan PC pairing code")
+    }
+    result?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
