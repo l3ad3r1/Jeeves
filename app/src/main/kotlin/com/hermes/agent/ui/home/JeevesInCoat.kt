@@ -27,7 +27,7 @@ import com.hermes.agent.ui.home.HermesPersona.Mood
  * the app icon. The face is the live [HermesBot] (moods, customised shape and colour); the coat is
  * drawn here and never changes, so the butler reads the same in every theme.
  *
- * [size] is the face's viewBox, as for [HermesBot]; the coat is drawn about 1.25× as wide.
+ * [size] is the face's viewBox, as for [HermesBot]; the coat is drawn about 1.1× as wide.
  */
 @Composable
 fun JeevesInCoat(
@@ -42,13 +42,16 @@ fun JeevesInCoat(
         modifier = modifier.semantics(mergeDescendants = true) { contentDescription = "Jeeves, your butler" },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        HermesBot(mood = mood, size = size, arrival = arrival, label = null)
+        // The thinking state draws three dots instead of a face, which leaves a headless coat;
+        // in the coat Jeeves keeps his face and looks focused (the status line says he is busy).
+        val faceMood = if (mood == Mood.THINKING) Mood.FOCUSED else mood
+        HermesBot(mood = faceMood, size = size, arrival = arrival, label = null)
         // The face's viewBox leaves room under the ball for its orbit rings; tuck the collar up
         // into that margin so the head sits just above the collar, as in the icon.
         Canvas(
             modifier = Modifier
-                .offset(y = -(size * 0.14f))
-                .size(width = size * 1.25f, height = size * 0.9f),
+                .offset(y = -(size * 0.2f))
+                .size(width = size * 1.1f, height = size * 0.8f),
         ) { drawCoat(outline) }
     }
 }

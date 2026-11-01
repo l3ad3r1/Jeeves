@@ -10,10 +10,16 @@ replies and the voice tile now jump to Talk, since Talk is no longer the first s
 Phase 8 (the butler: briefings, noticers, suggestions with prepared actions) is planned in
 docs/REBUILD_PLAN.md §8.
 
-**VERIFIED:** `:app:testDebugUnitTest` 0 failures; debug APK built and installed on the S24 Ultra.
+**VERIFIED:** `:app:testDebugUnitTest` 0 failures. S24 Ultra: the app opens on Home (first
+tab, house icon); Jeeves stands in the coat with the user's chosen face shape; the coat is visible on
+the dark theme; Talk's bar is ☰ · title · ⋮ and ☰ lists New chat / All chats / Settings. The
+"thinking" state drew three dots in place of a face (a headless coat), so in the coat THINKING
+shows the focused face instead.
 
-- [ ] UNVERIFIED on device: the new Home header and coat, Talk's ☰ menu, share-to-Jeeves landing
-  on Talk (the phone was in use)
+- [ ] UNVERIFIED on device: share-to-Jeeves and the voice tile landing on Talk; the coat on the
+  light theme
+- [ ] Testing note: `adb shell monkey -p <pkg> 1` injects one random event after launching; it
+  opened the shade and Settings on the user's phone. Launch with `am start -n` instead.
 
 ## 2026-11-01 — chat options and settings (ideas from Agora)
 
