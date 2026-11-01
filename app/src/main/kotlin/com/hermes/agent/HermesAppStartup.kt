@@ -121,6 +121,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     @Inject
     lateinit var approvalNotifierProvider: Provider<com.hermes.agent.data.approvals.ApprovalNotifier>
 
+    @Inject
+    lateinit var voiceOutputManagerProvider: Provider<com.hermes.agent.data.voice.VoiceOutputManager>
+
     private val applicationScope = CoroutineScope(Dispatchers.Default)
 
     private fun onCreate(restored: Boolean) {
@@ -132,6 +135,9 @@ class HermesAppStartup private constructor(private val app: Application) {
         // Background runs ask by notification instead of refusing (phase 7f).
         runCatching { approvalNotifierProvider.get().start() }
             .onFailure { Timber.e(it, "Approval notifications unavailable; background approvals stay denied") }
+        // Jeeves speaks replies as a man, British first (a butler), then American. Google TTS
+        // voice names; Android reports no gender, and an engine without these keeps its default.
+        runCatching { voiceOutputManagerProvider.get().preferredVoices = JEEVES_VOICES }
         // Capture logs to a file (all build types) so the user can pull them
         // from Settings → Logs; keep the console DebugTree in debug builds.
         Timber.plant(FileLogTree(logManager))
@@ -405,3 +411,8 @@ interface HermesAppStartupEntryPoint {
     fun workerFactory(): HiltWorkerFactory
     fun inject(startup: HermesAppStartup)
 }
+
+/** Male English voices of Google's speech engine, best first: British, then American. */
+internal val JEEVES_VOICES = listOf(
+    "en-gb-x-rjs", "en-gb-x-gbd", "en-us-x-iom", "en-us-x-tpd",
+)

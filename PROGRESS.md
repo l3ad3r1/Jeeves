@@ -1,5 +1,18 @@
 # Jeeves — Progress
 
+## 2026-11-01 — Jeeves speaks with a male English voice
+
+Spoken chat and Talk replies use Android's TTS (Google Speech Services on the S24 Ultra), which
+spoke in its default, female voice; the alarm/briefing voice (Kokoro George) was already male.
+agent-core `VoiceOutputManager.preferredVoices` + `chooseVoice`; Jeeves sets
+`JEEVES_VOICES` at startup: British male (en-gb-x-rjs, gbd), then American male (en-us-x-iom,
+tpd). Voices are chosen by name because Android reports no gender.
+
+**VERIFIED:** `chooseVoice` tests; unit tests 0 failures; APK installed on the S24 Ultra.
+
+- [ ] UNVERIFIED: hearing it on the phone (the phone was in use); whether Google TTS has these
+  voices installed there (else it falls back to a network voice or keeps the default)
+
 ## 2026-11-01 — device test pass: chat, menu, share; three fixes
 
 Full pass on the S24 Ultra through the Hermes relay (NVIDIA Nemotron selected).
