@@ -45,7 +45,8 @@ class TtsEngine(private val context: Context) : Closeable {
     // Voice style tables loaded on demand from the .npz: name → [510][256]
     private val voiceCache = mutableMapOf<String, Array<FloatArray>>()
 
-    private val phonemeEncoder = PhonemeEncoder()
+    private val lexicon = KokoroLexicon(context)
+    private val phonemeEncoder = PhonemeEncoder(lexicon::lookup)
 
     init {
         try {
