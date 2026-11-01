@@ -140,6 +140,37 @@ Rules that do not change: opening and reading pages needs no approval; every cli
 action goes through the approval gate. The browser still only reaches public http(s) addresses, and a session's
 cookies are forgotten when it closes.
 
+## 8. Phase 8: Jeeves the butler (planned 2026-11-01)
+
+> A butler is noticed for what he has already taken care of. Jeeves should think ahead about your
+> day, tell you what matters before you ask, and have the fix ready for one tap, but never act on
+> the world without your OK.
+
+**Already there to build on:** the Home briefing (next alarm, weather, calendar, what needs you,
+Ideas, Watches); `ProactiveNotifier`, the single gate for pings, with consent, DND, quiet hours,
+daily and per-source caps and "Less of this"; `DailyDigestWorker` and `CommitmentNudgeWorker`;
+presence places; the consolidator's commitments; the approval gate (in-app and by notification);
+the alarm's voice (`ButlerSpeech`).
+
+**One new idea: a Suggestion.** A small rule (a "noticer") looks at your data and proposes
+something specific: *"Meeting at 9:00 across town, no alarm set: wake at 7:15?"* Each
+suggestion has why (the evidence), a prepared action, and an expiry. It shows as a card on Home with
+**Do it / Not now / Never this**, and only as a notification when it is time-critical and the
+ping budget allows. "Do it" runs the action through the normal approval gate.
+
+| Step | What | Done when |
+|---|---|---|
+| 8a | **Home is where you meet Jeeves.** Home is the first tab and the start screen; Bloub wears the coat; Talk's bar loses the face, + and profile (☰ holds New chat / All chats / Settings) | Shown on the S24 Ultra (done 2026-11-01) |
+| 8b | **Morning and evening briefings.** Morning: after the wake alarm is dismissed (or at a set time), Jeeves says and shows the day: weather, first event and when to leave, what is due. Evening: what got done, tomorrow's first thing, and a check that an alarm is set for it | Briefing generated from device data with no model needed; spoken once after an alarm; budgeted |
+| 8c | **Suggestions and the first noticers**, all on-device: no alarm before an early event; leave-by for an event with a place; rain during your commute → umbrella; double-booked events; a commitment due within 24 h; low battery before a long day | Unit tests per noticer; cards on Home; at most N pings a day through `ProactiveNotifier` |
+| 8d | **Prepared actions.** "Do it" sets the alarm, adds the reminder, drafts the message or opens the route, through the approval gate; every result lands in Activity | One tap from card to done; nothing outward-facing without approval |
+| 8e | **Learning what you want.** Not now / Never this and ignored cards lower a noticer's weight; a "What Jeeves watches for" page lists every noticer with an on/off switch | Settings page; weights persist; a muted noticer never fires |
+| 8f | **Routines Jeeves learns** (later, opt-in): usual leave times by place and weekday from presence, so leave-by and "running late?" use your real habits | Needs a week of presence data; off by default |
+
+Rules: every ping goes through `ProactiveNotifier` (budget, quiet hours); suggestions are context,
+not permission (L-008, L-009); private notes and locked items never feed a noticer; no personal
+literals (L-004): places, times and names come from the user's own data.
+
 ## 6. Decisions (2026-11-01)
 
 1. The uncommitted work on `ccr-b107e716-mc0grf` was committed (`24ee1ae`; agent-core `37fcf48`) and merged into

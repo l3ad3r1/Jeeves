@@ -102,10 +102,8 @@ fun ChatScreen(
     onNewChat: () -> Unit,
     /** Open another conversation, e.g. the one produced by a fork. */
     onOpenConversation: (String) -> Unit = {},
-    /** Set on the Talk tab: adds the profile (Settings) button to the bar. */
+    /** Adds Settings to the ☰ menu. */
     onOpenProfile: (() -> Unit)? = null,
-    /** Set on the Talk tab: Jeeves' face in the bar shows its state and opens Activity. */
-    onOpenActivity: (() -> Unit)? = null,
     /** Opens the live browser; shows a "Browsing …" strip above the composer while a session is open. */
     onOpenBrowser: (() -> Unit)? = null,
     viewModel: ChatViewModel = hiltViewModel(),
@@ -230,13 +228,7 @@ fun ChatScreen(
                     } else null,
                     terminalActive = chatTab == 1,
                     onToggleTerminal = { chatTab = if (chatTab == 1) 0 else 1 },
-                    onOpenProfile = onOpenProfile,
-                    onOpenActivity = onOpenActivity,
-                    statusMood = when {
-                        uiState.isListening || uiState.voiceChatActive -> com.hermes.agent.ui.home.HermesPersona.Mood.LISTENING
-                        uiState.isSending -> com.hermes.agent.ui.home.HermesPersona.Mood.THINKING
-                        else -> com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL
-                    },
+                    onOpenSettings = onOpenProfile,
                     menuItems = listOf(
                         "Options for this chat" to { optionsOpen = true },
                         (if (chatTab == 1) "Back to chat" else "Terminal") to { chatTab = if (chatTab == 1) 0 else 1 },
@@ -428,9 +420,10 @@ fun ChatScreen(
 private class InfoSheetState(val info: com.hermes.agent.data.chat.MessageInfo?)
 
 /**
- * Two floating pills instead of a flat bar: the conversation (menu, title, and the active model
- * beneath it) on the left, and the actions (terminal, new chat) on the right. Tapping the left
- * pill opens the plan when there is one, otherwise the chat list.
+ * Two floating pills: the conversation (☰, title, and the active model beneath it) on the left,
+ * this chat's ⋮ menu on the right. ☰ holds the ways out of this chat: a new chat, the chat list
+ * and Settings. Tapping the title opens the plan when there is one, otherwise the chat list.
+ * Jeeves' face lives on Home, not here: the bar is for the conversation.
  */
 @Composable
 private fun ReferenceChatTopBar(
@@ -441,9 +434,8 @@ private fun ReferenceChatTopBar(
     onOpenPlan: (() -> Unit)?,
     terminalActive: Boolean,
     onToggleTerminal: () -> Unit,
-    onOpenProfile: (() -> Unit)? = null,
-    onOpenActivity: (() -> Unit)? = null,
-    statusMood: com.hermes.agent.ui.home.HermesPersona.Mood = com.hermes.agent.ui.home.HermesPersona.Mood.NEUTRAL,
+    /** Adds Settings to the ☰ menu. */
+    onOpenSettings: (() -> Unit)? = null,
     /** The ⋮ menu: label and action, in order. */
     menuItems: List<Pair<String, () -> Unit>> = emptyList(),
     /** This chat has its own options set; the ⋮ button is tinted so that is visible. */
@@ -457,20 +449,6 @@ private fun ReferenceChatTopBar(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onOpenActivity != null) {
-            // Jeeves' face is its status: thinking while it works, listening in voice; tap for Activity.
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = "Open Activity", onClick = onOpenActivity)
-                    .semantics { contentDescription = "Jeeves status" },
-                contentAlignment = Alignment.Center,
-            ) {
-                com.hermes.agent.ui.bloub.HermesBot(mood = statusMood, size = 48.dp)
-            }
-            Spacer(Modifier.size(6.dp))
-        }
         Surface(
             onClick = onOpenPlan ?: onOpenChats,
             modifier = Modifier.weight(1f),
@@ -481,8 +459,30 @@ private fun ReferenceChatTopBar(
                 modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onOpenChats, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Outlined.Menu, contentDescription = "Chats")
+                var navMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { navMenuOpen = true }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Outlined.Menu, contentDescription = "Menu: new chat, chats, settings")
+                    }
+                    androidx.compose.material3.DropdownMenu(expanded = navMenuOpen, onDismissRequest = { navMenuOpen = false }) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("New chat") },
+                            leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                            onClick = { navMenuOpen = false; onNewChat() },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text("All chats") },
+                            leadingIcon = { Icon(Icons.Outlined.Menu, contentDescription = null) },
+                            onClick = { navMenuOpen = false; onOpenChats() },
+                        )
+                        if (onOpenSettings != null) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text("Settings") },
+                                leadingIcon = { Icon(Icons.Outlined.AccountCircle, contentDescription = null) },
+                                onClick = { navMenuOpen = false; onOpenSettings() },
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.size(4.dp))
                 Column {
@@ -521,20 +521,6 @@ private fun ReferenceChatTopBar(
                         description = "Back to chat",
                         active = true,
                         onClick = onToggleTerminal,
-                    )
-                }
-                TopBarActionIcon(
-                    icon = Icons.Outlined.Add,
-                    description = "Start new chat",
-                    active = false,
-                    onClick = onNewChat,
-                )
-                if (onOpenProfile != null) {
-                    TopBarActionIcon(
-                        icon = Icons.Outlined.AccountCircle,
-                        description = "Settings",
-                        active = false,
-                        onClick = onOpenProfile,
                     )
                 }
                 if (menuItems.isNotEmpty()) {

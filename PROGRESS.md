@@ -1,5 +1,20 @@
 # Jeeves — Progress
 
+## 2026-11-01 — phase 8a: Home is where you meet Jeeves
+
+Home (was "Today") is now the first tab and the start screen. Its header is the butler:
+`JeevesInCoat` draws Bloub's live face over a tailcoat, shirt, bow tie and studs after the app
+icon (faint outline on dark backgrounds, L-011). Talk's bar lost Jeeves' face, + and the profile
+button; ☰ now opens New chat / All chats / Settings (side chats too). Shared text, notification
+replies and the voice tile now jump to Talk, since Talk is no longer the first screen.
+Phase 8 (the butler: briefings, noticers, suggestions with prepared actions) is planned in
+docs/REBUILD_PLAN.md §8.
+
+**VERIFIED:** `:app:testDebugUnitTest` 0 failures; debug APK built and installed on the S24 Ultra.
+
+- [ ] UNVERIFIED on device: the new Home header and coat, Talk's ☰ menu, share-to-Jeeves landing
+  on Talk (the phone was in use)
+
 ## 2026-11-01 — chat options and settings (ideas from Agora)
 
 Design taken from newo-ether/Agora (GPL-3.0; no code copied). Each chat's ⋮ menu: Options for

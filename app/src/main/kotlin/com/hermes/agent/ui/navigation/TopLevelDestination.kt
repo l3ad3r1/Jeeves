@@ -14,7 +14,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stars
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.ViewColumn
-import androidx.compose.material.icons.outlined.WbSunny
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class TopLevelDestination(
@@ -22,11 +22,11 @@ enum class TopLevelDestination(
     val label: String,
     val icon: ImageVector,
 ) {
-    // The four tabs: Talk (the main conversation), Today (the old Home), Library, Activity.
-    // Every other entry is a pushed screen reached from a tab; only the tabs use label/icon.
-    // Settings is opened from the avatar on each tab rather than from the bar.
+    // The four tabs: Home (where you meet Jeeves: briefing, plans, what it noticed), Talk (the
+    // main conversation), Library, Activity. Every other entry is a pushed screen reached from a
+    // tab; only the tabs use label/icon. Settings opens from Home's avatar and from Talk's ☰ menu.
     TALK(         route = "talk_main?conversationId={conversationId}", label = "Talk", icon = Icons.Outlined.Forum),
-    HOME(         route = "home",                 label = "Today",      icon = Icons.Outlined.WbSunny),
+    HOME(         route = "home",                 label = "Home",       icon = Icons.Outlined.Home),
     LIBRARY(      route = "library",              label = "Library",    icon = Icons.AutoMirrored.Outlined.LibraryBooks),
     ACTIVITY(     route = "activity",             label = "Activity",   icon = Icons.Outlined.TaskAlt),
     CONVERSATIONS(route = "conversations",         label = "Chats",      icon = Icons.Outlined.Chat),

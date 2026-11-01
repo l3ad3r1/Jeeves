@@ -67,8 +67,8 @@ import com.hermes.agent.ui.settings.ModulesSettingsScreen
 import com.hermes.agent.ui.skills.SkillsScreen
 
 private val bottomNavDestinations = listOf(
-    TopLevelDestination.TALK,
     TopLevelDestination.HOME,
+    TopLevelDestination.TALK,
     TopLevelDestination.LIBRARY,
     TopLevelDestination.ACTIVITY,
 )
@@ -116,6 +116,20 @@ fun HermesNavGraph(
     }
 
     val showBottomBar = currentRoute in bottomNavDestinations.map { it.route }.toSet()
+
+    // Home is the first screen now, but shared text, a notification reply or the voice tile
+    // is meant for the conversation: take it to Talk, which consumes it when it opens.
+    androidx.compose.runtime.LaunchedEffect(navController) {
+        com.hermes.agent.ui.chat.PendingChatIntent.pending.collect { action ->
+            val route = navController.currentDestination?.route
+            if (action != null && route != TopLevelDestination.TALK.route && route != TopLevelDestination.CHAT.route) {
+                navController.navigate(TALK_ROUTE_BASE) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                }
+            }
+        }
+    }
 
     // A tool call waiting for approval used to surface only inside a chat or the Bots screen,
     // so a request raised by background work (a routine, a delegated task) timed out unseen
@@ -206,7 +220,7 @@ fun HermesNavGraph(
     ) { innerPadding: PaddingValues ->
         NavHost(
             navController = navController,
-            startDestination = TopLevelDestination.TALK.route,
+            startDestination = TopLevelDestination.HOME.route,
             modifier = Modifier
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
@@ -235,13 +249,6 @@ fun HermesNavGraph(
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
                     onOpenProfile = openProfile,
-                    onOpenActivity = {
-                        navController.navigate(TopLevelDestination.ACTIVITY.route) {
-                            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
                     onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }
@@ -335,6 +342,7 @@ fun HermesNavGraph(
                     onOpenConversation = { id ->
                         navController.navigate(TopLevelDestination.chatRoute(id))
                     },
+                    onOpenProfile = openProfile,
                     onOpenBrowser = { navController.navigate(BROWSER_ROUTE) { launchSingleTop = true } },
                 )
             }

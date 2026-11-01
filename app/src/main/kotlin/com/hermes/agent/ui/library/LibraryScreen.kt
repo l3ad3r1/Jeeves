@@ -216,7 +216,7 @@ private fun SearchResults(hits: List<LibraryHit>, onOpen: (LibraryHit) -> Unit) 
 /** Notes' "open this note" extra. */
 private const val NOTES_OPEN_NOTE_EXTRA = com.l3ad3r1.octojotter.MainActivity.EXTRA_OPEN_NOTE_ID
 
-/** Opens a bundled feature module's activity inside Jeeves, as the Today tiles do. */
+/** Opens a bundled feature module's activity inside Jeeves, as the Home tiles do. */
 internal fun launchFeatureActivity(context: Context, className: String, extras: Intent.() -> Unit = {}) {
     val intent = Intent().setClassName(context.packageName, className).apply {
         putExtra("EXTRA_EMBEDDED", true)
