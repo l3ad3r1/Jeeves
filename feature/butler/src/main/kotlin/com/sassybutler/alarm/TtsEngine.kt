@@ -196,9 +196,12 @@ class TtsEngine(private val context: Context) : Closeable {
         Log.d(TAG, "Phoneme IDs ($tokenCount): ${phonemeIds.take(20).joinToString()}")
 
         // 2. Style row — Kokoro indexes the voice table by unpadded token count
-        val styleTable = loadVoice(voiceName) ?: loadVoice(DEFAULT_VOICE)
+        // The app ships one voice (BUNDLED_VOICE); the others come with the optional full download.
+        // A voice that is not there falls back to the bundled one: the old last resort, an all-zero
+        // style row, gave a flat voice of no clear sex, which is how George "became" female.
+        val styleTable = loadVoice(voiceName) ?: loadVoice(DEFAULT_VOICE) ?: loadVoice(BUNDLED_VOICE)
         val embedding  = styleTable?.let { it[tokenCount.coerceIn(0, it.size - 1)] }
-            ?: FloatArray(STYLE_DIM) // silent fallback: neutral (zero) style
+            ?: FloatArray(STYLE_DIM) // no voice data at all (asset missing): neutral (zero) style
 
         // 3. Build input tensors
         val tokenTensor = OnnxTensor.createTensor(
@@ -266,6 +269,8 @@ class TtsEngine(private val context: Context) : Closeable {
         // is generated with espeak en-gb to match — keep dialect and voice
         // family in sync (tools/generate_phoneme_encoder.py).
         const val DEFAULT_VOICE     = "bm_george"
+        /** The one voice inside the app's own voices-v1.0.bin (British male). */
+        const val BUNDLED_VOICE     = "bm_daniel"
         private const val STYLE_DIM  = 256       // Kokoro style vector width
         private const val MAX_TOKENS = 510       // style table rows / model context
     }

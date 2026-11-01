@@ -43,6 +43,7 @@ class VoiceOutputManager @Inject constructor(
             ready = status == TextToSpeech.SUCCESS
             if (ready) {
                 tts?.language = Locale.US
+                useMaleEnglishVoice()
                 Log.i("VoiceOutput", "TTS engine ready")
             } else {
                 Log.w("VoiceOutput", "TTS init failed: status=$status")
@@ -56,6 +57,24 @@ class VoiceOutputManager @Inject constructor(
      * immediately, [VoiceOutputEvent.Done] when the engine finishes, or
      * [VoiceOutputEvent.Error] on failure.
      */
+    /**
+     * Jeeves is a man: the first of [MALE_ENGLISH] (Google TTS names, British first) the engine has,
+     * installed before network. Android reports no gender, so voices are named; without any of them
+     * the engine keeps its default.
+     */
+    private fun useMaleEnglishVoice() {
+        val engine = tts ?: return
+        val voices = runCatching { engine.voices?.toList() }.getOrNull().orEmpty()
+            .filterNot { "notInstalled" in it.features.orEmpty() }
+        val pick = MALE_ENGLISH.firstNotNullOfOrNull { prefix ->
+            val matches = voices.filter { it.name.startsWith(prefix, ignoreCase = true) }
+            matches.firstOrNull { !it.isNetworkConnectionRequired } ?: matches.firstOrNull()
+        } ?: return
+        if (runCatching { engine.voice?.name }.getOrNull() == pick.name) return
+        runCatching { engine.voice = pick }
+            .onSuccess { Log.i("VoiceOutput", "Voice: ${pick.name}") }
+    }
+
     fun speak(text: String, utteranceId: String = UUID.randomUUID().toString()): Flow<VoiceOutputEvent> = callbackFlow {
         val engine = tts
         if (engine == null || !ready) {
@@ -69,6 +88,7 @@ class VoiceOutputManager @Inject constructor(
             return@callbackFlow
         }
 
+        useMaleEnglishVoice()
         trySend(VoiceOutputEvent.Start)
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -101,6 +121,9 @@ class VoiceOutputManager @Inject constructor(
         ready = false
     }
 }
+
+/** Male English voices of Google's speech engine, best first (en-gb-x-rjs chosen by ear). */
+internal val MALE_ENGLISH = listOf("en-gb-x-rjs", "en-gb-x-gbd", "en-us-x-iom", "en-us-x-tpd")
 
 sealed class VoiceOutputEvent {
     object Start : VoiceOutputEvent()

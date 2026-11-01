@@ -1,5 +1,23 @@
 # Jeeves — Progress
 
+## 2026-11-01 — replies use the Butler's own voice; the "female" voice was a missing voice file
+
+The user heard a female voice and asked for the Butler engine. Replies (Chats, Talk, voice
+chat) now go through `ButlerReplyVoice` → `ButlerSpeech` (Kokoro, on-device) via agent-core's
+`VoiceOutputManager.speaker`; Google TTS (male British en-gb-x-rjs) is only the fallback.
+
+Root cause of "not male": the app's `voices-v1.0.bin` holds only `bm_daniel`, but the default is
+`bm_george` (in the optional full download). With George missing, `TtsEngine` used an all-zero
+style row: a flat voice of no clear sex, for alarms too. It now falls back to `BUNDLED_VOICE`
+(bm_daniel, British male).
+
+**VERIFIED on the S24 Ultra:** debug SPEAK through the reply path: "Loaded voice 'bm_daniel'",
+ButlerSpeech playback complete, Done. Unit tests 0 failures (+3 `AppSpeakerTest`, which also
+found speak() never completing when no platform engine is ready; fixed).
+
+- [ ] UNVERIFIED by ear: the user hearing Daniel in a real voice-chat reply
+- [ ] Follow-up: Voice settings list George etc. as choices though only Daniel is bundled
+
 ## 2026-11-01 — Jeeves speaks with a male English voice
 
 Spoken chat and Talk replies use Android's TTS (Google Speech Services on the S24 Ultra), which

@@ -34,11 +34,19 @@ class BrowserTestReceiver : BroadcastReceiver() {
         // adb shell am broadcast -a com.jeeves.debug.APP_SESSION --es package com.android.settings   (or --ez clear true)
         // adb shell am broadcast -a com.jeeves.debug.ASK_BACKGROUND   (asks only; no tool runs)
         // adb shell am broadcast -a com.jeeves.debug.SPEAK   (says one fixed line with the reply voice)
+        //   --es voice en-gb-x-gbd   tries that voice first;  --es text "…"  says that instead;
+        //   --ez list true  logs the English voices
         if (intent.action == "com.jeeves.debug.SPEAK") {
+            intent.getStringExtra("voice")?.let { voice.preferredVoices = listOf(it) }
+            if (intent.getBooleanExtra("list", false)) {
+                voice.initialize { voice.englishVoiceNames().forEach { Timber.tag("GATE").i("voice: %s", it) } }
+                return
+            }
+            voice.shutdown()
             voice.initialize { ready ->
                 Timber.tag("GATE").i("speak: engine ready=%s", ready)
                 if (ready) scope.launch {
-                    voice.speak("Good afternoon. Jeeves at your service. How may I help?").collect { event ->
+                    voice.speak(intent.getStringExtra("text") ?: "Good afternoon. Jeeves at your service. How may I help?").collect { event ->
                         Timber.tag("GATE").i("speak: %s", event)
                     }
                 }
