@@ -1,5 +1,19 @@
 # Jeeves — Progress
 
+## 2026-11-08 — release 1.1.7 (1e6ef8f) on the S24 Ultra; debug app removed
+
+Signed release APK built by a Sonnet subagent from E:/jb (signer 99255c31, versionCode 115) and
+installed over the user's Jeeves (data kept). The user asked to move the debug app's data across;
+a full restore replaces everything, and the release app (in use since 29 Sep) held the real data
+while debug held only test data, so nothing was restored (user's choice). The release app already
+had the relay ("Antigravity", MagicDNS URL); its in-app Tailscale node was NeedsLogin until the
+user signed in.
+
+**VERIFIED on the S24 Ultra:** release app Test model through the relay 5 of 5 (relay log: 5
+requests from 100.117.244.25 answered); `com.jeeves.app.debug` and `.debug.test` uninstalled.
+
+- [ ] NVIDIA provider exists only in the removed debug app; re-add it in the release app if wanted
+
 ## 2026-11-08 — original Bloub restored on Home
 
 The user asked to drop the coat and restore the original Bloub. `JeevesInCoat` is deleted; Home's
