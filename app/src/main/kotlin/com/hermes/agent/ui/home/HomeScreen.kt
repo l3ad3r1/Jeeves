@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hermes.agent.domain.model.Conversation
+import com.hermes.agent.ui.bloub.HermesBot
 import com.hermes.agent.ui.components.HermesDiamond
 import com.jeeves.core.theme.GeistMono
 import androidx.compose.material.icons.Icons
@@ -55,9 +56,9 @@ import com.hermes.agent.ui.theme.alt.tileAccent
 import com.jeeves.core.settings.JeevesSettings
 
 /**
- * Home — where you meet Jeeves: the butler in his coat with his greeting, the day's briefing
- * (what is next, what needs you, what he noticed), the active model, quick actions and recent
- * threads. The app opens here.
+ * Home — where you meet Jeeves: his face and greeting, the day's briefing (what is next, what
+ * needs you, what he noticed), the active model, quick actions and recent threads. The app
+ * opens here.
  */
 @Composable
 fun HomeScreen(
@@ -88,44 +89,39 @@ fun HomeScreen(
             .padding(horizontal = 18.dp)
             .padding(top = 8.dp, bottom = 26.dp),
     ) {
-        // Header: Home is where you meet Jeeves. The butler stands centre stage in his coat, with
-        // his greeting and what he is up to beneath; Settings sits in the corner.
-        Box(Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                JeevesInCoat(
-                    mood = presence.mood,
-                    // Poke Jeeves: the body collapses and the particles spiral in.
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClickLabel = "Poke Jeeves",
-                        onClick = viewModel::poke,
-                    ),
-                )
-                Text(
-                    presence.greeting,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+        // Header: the bot's face + context-aware greeting.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 86.dp is the whole viewBox, not the ball: the bot itself is about
+            // 0.63 of it, and the margin is what the orbit rings need to stay in
+            // frame. Colour and shape come from the customiser.
+            HermesBot(
+                mood = presence.mood,
+                size = 86.dp,
+                // Poke Jeeves: the body collapses and the particles spiral in.
+                modifier = Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = viewModel::poke,
+                ),
+            )
+            Spacer(Modifier.size(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(presence.greeting, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 Text(
                     presence.statusLine,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = scheme.onBackground,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
-            // Settings is not a tab: Home reaches it from this button, Talk from its ☰ menu.
-            Box(Modifier.align(Alignment.TopEnd)) {
-                com.hermes.agent.ui.navigation.ProfileButton(onOpenProfile)
-            }
+            // Settings is not a tab: Home reaches it from this gear.
+            com.hermes.agent.ui.navigation.ProfileButton(onOpenProfile)
         }
-        Spacer(Modifier.height(12.dp))
 
         TodayBriefing(
             onOpenActivity = onOpenActivity,

@@ -1,5 +1,15 @@
 # Jeeves — Progress
 
+## 2026-11-08 — original Bloub restored on Home
+
+The user asked to drop the coat and restore the original Bloub. `JeevesInCoat` is deleted; Home's
+header is the original row again (HermesBot 86 dp, greeting and status beside it, Settings at the
+end), keeping the later changes the user asked for: the gear icon and no Side chat tile.
+
+**VERIFIED:** builds; unit tests 0 failures; debug APK installed on the S24 Ultra.
+
+- [ ] UNVERIFIED on screen (the phone was in use)
+
 ## 2026-11-01 — replies use the Butler's own voice; the "female" voice was a missing voice file
 
 The user heard a female voice and asked for the Butler engine. Replies (Chats, Talk, voice
