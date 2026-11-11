@@ -111,7 +111,7 @@ fun HaDashboardScreen(
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
-                                if (token.isNotBlank() && url != null && url.startsWith(baseUrl)) {
+                                if (token.isNotBlank() && isHaOrigin(baseUrl, url)) {
                                     view.evaluateJavascript(seedTokenJs(baseUrl, token), null)
                                 }
                             }

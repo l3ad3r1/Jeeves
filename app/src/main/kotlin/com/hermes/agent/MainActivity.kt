@@ -57,6 +57,9 @@ class MainActivity : FragmentActivity() {
     lateinit var features: Set<@JvmSuppressWildcards com.hermes.agent.domain.agent.AgentFeature>
 
     @Inject
+    lateinit var postOfficeFeedFetcher: com.hermes.agent.data.postoffice.PostOfficeFeedFetcher
+
+    @Inject
     lateinit var repairReporter: com.hermes.agent.data.diagnostics.RepairReporter
 
     private val restorePermissions =
@@ -87,6 +90,12 @@ class MainActivity : FragmentActivity() {
         }
         val missing = wanted.filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) restorePermissions.launch(missing.toTypedArray())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Throttled and a no-op while "Fetch Post Office mail" is off.
+        lifecycleScope.launch { runCatching { postOfficeFeedFetcher.fetchIfDue() } }
     }
 
     /** Set by [handleIntent] on cold start (onCreate) or a re-delivered intent (onNewIntent). */

@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,10 +57,12 @@ import kotlinx.coroutines.flow.stateIn
 import java.text.DateFormat
 import java.util.Date
 import javax.inject.Inject
+import javax.inject.Named
 
 @HiltViewModel
 class PostOfficeViewModel @Inject constructor(
-    conversationRepository: ConversationRepository,
+    // Always the phone's own database: pulled mail is stored there even in remote-gateway mode.
+    @Named("local") conversationRepository: ConversationRepository,
 ) : ViewModel() {
 
     /**
@@ -83,8 +86,10 @@ fun PostOfficeScreen(
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
     viewModel: PostOfficeViewModel = hiltViewModel(),
+    feedViewModel: PostOfficeFeedViewModel = hiltViewModel(),
 ) {
     BackHandler(onBack = onBack)
+    LaunchedEffect(Unit) { feedViewModel.refreshIfDue() }
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current

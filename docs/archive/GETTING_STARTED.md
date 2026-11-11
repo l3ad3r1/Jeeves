@@ -165,22 +165,11 @@ show your phone's model name.
 The app works out of the box with a **mock on-device LLM** that returns
 canned responses. To get real LLM replies, configure a cloud API key:
 
-### Option A — Build-time (recommended for personal use)
+### Option A — Build-time (REMOVED)
 
-1. In the project root (next to `settings.gradle.kts`), create a file
-   named `hermes.local.properties`.
-2. Add these lines (replace with your actual key):
-
-   ```properties
-   hermes.cloudApiKey=sk-your-openai-key-here
-   hermes.cloudBaseUrl=https://api.openai.com/v1
-   hermes.cloudModel=gpt-4o-mini
-   ```
-
-3. Save the file. It's gitignored — it won't be committed.
-4. **Re-sync Gradle** (click the 🐘 elephant icon with the sync arrows
-   in the top toolbar) so `BuildConfig.CLOUD_API_KEY` picks up the new
-   value.
+Baking an API key in at build time (`hermes.cloudApiKey` / `BuildConfig.CLOUD_API_KEY`)
+is no longer supported: no key is ever compiled into the app. Use Option B and
+enter the key in Settings.
 
 ### Option B — Runtime (recommended if sharing the build)
 

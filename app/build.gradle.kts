@@ -102,8 +102,7 @@ android {
         // Surface Gradle properties into BuildConfig so runtime code can read them.
         buildConfigField("String", "CLOUD_BASE_URL", "\"${project.findProperty("hermes.cloudBaseUrl") ?: "https://api.openai.com/v1"}\"")
         buildConfigField("String", "CLOUD_MODEL", "\"${project.findProperty("hermes.cloudModel") ?: "gpt-4o-mini"}\"")
-        // API key is read from local properties only — never committed.
-        buildConfigField("String", "CLOUD_API_KEY", "\"${localProps.getProperty("hermes.cloudApiKey") ?: ""}\"")
+        // No API key is ever compiled in: the cloud key comes only from what the user enters in Settings.
 
         // JX-01 (docs/archive/UX_AUDIT.md): the ONE update channel for the whole app.
         // Jotter and Butler are parts of Jeeves, not separate products, so they no longer
@@ -431,6 +430,7 @@ dependencies {
 
     // --- Unit tests ---
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.mockk)
     testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.coroutines.test)

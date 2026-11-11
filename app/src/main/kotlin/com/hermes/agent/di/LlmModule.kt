@@ -146,6 +146,20 @@ object RemoteRepositoryProviderModule {
     }
 
     /**
+     * The Room-backed [ConversationRepository], regardless of
+     * [UserSettings.remoteGatewayEnabled]. In remote mode the unqualified binding is
+     * [com.hermes.agent.data.remote.RemoteConversationRepository], which reads the PC gateway and
+     * drops writes, so anything that must live on this phone (Post Office mail pulled from the
+     * night desk feed and the screens that list/read it) injects this one.
+     */
+    @Provides
+    @Singleton
+    @Named("local")
+    fun provideLocalOnlyConversationRepository(
+        localImpl: ConversationRepositoryImpl,
+    ): ConversationRepository = localImpl
+
+    /**
      * A [ChatRepository] that always runs on this phone's own model, regardless of
      * [UserSettings.remoteGatewayEnabled]. [ChatRepositoryImpl] itself always resolves the
      * `Orchestrator` binding — which [OrchestratorProviderModule] switches to

@@ -101,6 +101,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     lateinit var presenceBeaconSchedulerProvider: Provider<com.hermes.agent.work.PresenceBeaconScheduler>
 
     @Inject
+    lateinit var postOfficeFeedSchedulerProvider: Provider<com.hermes.agent.work.PostOfficeFeedScheduler>
+
+    @Inject
     lateinit var features: Set<@JvmSuppressWildcards AgentFeature>
 
     @Inject
@@ -372,6 +375,8 @@ class HermesAppStartup private constructor(private val app: Application) {
                 heartbeatSchedulerProvider.get()
                     .updateSchedule(settings.heartbeatEnabled, settings.heartbeatIntervalMinutes)
                 presenceBeaconSchedulerProvider.get().updateSchedule(settings.presenceEnabled)
+                // Off by default; re-applies the stored "Fetch Post Office mail" toggle.
+                postOfficeFeedSchedulerProvider.get().apply()
             }.onFailure { Timber.tag("HermesApp").w(it, "ambient worker scheduling failed") }
         }
     }

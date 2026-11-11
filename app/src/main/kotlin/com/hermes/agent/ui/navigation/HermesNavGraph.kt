@@ -52,6 +52,7 @@ import com.hermes.agent.ui.logs.LogScreen
 import com.hermes.agent.ui.memory.MemoryScreen
 import com.hermes.agent.ui.plugins.PluginsScreen
 import com.hermes.agent.ui.postoffice.PostOfficeScreen
+import com.hermes.agent.ui.postoffice.PostOfficeThreadScreen
 import com.hermes.agent.ui.sessions.SessionBrowserScreen
 import com.hermes.agent.ui.settings.AboutSettingsScreen
 import com.hermes.agent.ui.settings.AdvancedSettingsScreen
@@ -282,10 +283,15 @@ fun HermesNavGraph(
             composable("post_office") {
                 PostOfficeScreen(
                     onBack = { navController.popBackStack() },
+                    // A read-only view over the phone's own database: the chat screen uses the
+                    // gateway repository in remote mode and cannot show a phone-local po- thread.
                     onOpenConversation = { id ->
-                        navController.navigate(TopLevelDestination.chatRoute(id))
+                        navController.navigate("post_office_thread/${android.net.Uri.encode(id)}")
                     },
                 )
+            }
+            composable("post_office_thread/{conversationId}") {
+                PostOfficeThreadScreen(onBack = { navController.popBackStack() })
             }
             composable("ha_dashboard") {
                 com.hermes.agent.ui.dashboard.HaDashboardScreen(onBack = { navController.popBackStack() })

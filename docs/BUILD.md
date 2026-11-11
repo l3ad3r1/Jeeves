@@ -81,20 +81,22 @@ sdk.dir=/path/to/Android/Sdk
 The cloud provider is wired for any OpenAI-compatible endpoint. Three
 parameters configure it: **API key**, **base URL**, and **model name**.
 
-### Option A — Build-time (recommended for CI / shared dev devices)
+### Option A — Build-time defaults (base URL and model only)
 
-Create `hermes.local.properties` at the repo root (gitignored):
+The base URL and model name default from Gradle properties (`gradle.properties`,
+or override with `-P` / `hermes.local.properties`) and are surfaced as
+`BuildConfig.CLOUD_BASE_URL` and `BuildConfig.CLOUD_MODEL`:
 
 ```properties
-hermes.cloudApiKey=sk-your-openai-key-here
 hermes.cloudBaseUrl=https://api.openai.com/v1
 hermes.cloudModel=gpt-4o-mini
 ```
 
-These are read by `app/build.gradle.kts` and surfaced as
-`BuildConfig.CLOUD_API_KEY`, `CLOUD_BASE_URL`, `CLOUD_MODEL`.
+**No API key is ever compiled into the app.** There is no `hermes.cloudApiKey`
+build property and no `BuildConfig.CLOUD_API_KEY`; a key can only come from what
+you enter in the app (Option B), where it is stored sealed by the Android Keystore.
 
-### Option B — Runtime (recommended for personal devices)
+### Option B — Runtime (the only way to supply a key)
 
 Run the app, open **Settings → Cloud LLM**, toggle **Cloud fallback** on,
 and paste your API key. The value is persisted in DataStore; nothing is
@@ -296,6 +298,5 @@ jobs:
       - run: ./gradlew assembleDebug test
 ```
 
-Add `hermes.cloudApiKey` as a repository secret and inject it via
-`-Phermes.cloudApiKey=$CLOUD_KEY` if you want CI to build a fully-wired
-debug APK.
+CI builds never carry a cloud API key (none can be compiled in); enter one in the
+app at runtime if you need a wired-up device.

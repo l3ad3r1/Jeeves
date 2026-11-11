@@ -77,4 +77,25 @@ class PostOfficeViewModelTest {
         val filtered = viewModel.conversations.value
         assertEquals(0, filtered.size)
     }
+
+    @Test
+    fun `thread view model reads title and messages from the repository it is given`() = runTest {
+        val msg = com.hermes.agent.domain.model.Message(
+            id = "pomail-1", conversationId = "po-x",
+            role = com.hermes.agent.domain.model.MessageRole.USER,
+            content = "hi", timestamp = 1L, tokens = 1, isOnDevice = true,
+        )
+        every { conversationRepository.observeConversation("po-x") } returns
+            flowOf(Conversation(id = "po-x", title = "PO: x", createdAt = 1, updatedAt = 1))
+        every { conversationRepository.observeMessages("po-x") } returns flowOf(listOf(msg))
+        val vm = PostOfficeThreadViewModel(
+            androidx.lifecycle.SavedStateHandle(mapOf("conversationId" to "po-x")),
+            conversationRepository,
+        )
+        backgroundScope.launch(testDispatcher) { vm.conversation.collect {} }
+        backgroundScope.launch(testDispatcher) { vm.messages.collect {} }
+        advanceUntilIdle()
+        assertEquals("PO: x", vm.conversation.value?.title)
+        assertEquals(listOf("hi"), vm.messages.value.map { it.content })
+    }
 }
