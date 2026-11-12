@@ -137,6 +137,9 @@ fun ConnectionsSettingsScreen(
             SectionHeader(text = "Post Office mail")
             PostOfficeFeedSection()
 
+            SectionHeader(text = HaPresenceText.HEADER)
+            HaPresenceSection()
+
             SectionHeader(text = "MCP servers")
             McpServersSection()
         }

@@ -270,6 +270,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- Home Assistant presence: the PendingIntent behind the system Wi-Fi callback, plus re-arming
+             after boot and app update. Not exported; the system reaches it as this app. Does nothing
+             unless the user switched the feature on. -->
+        <receiver
+            android:name=".receiver.HaPresenceReceiver"
+            android:exported="false"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Serves the downloaded update APK to the system installer (in-app OTA). -->
         <provider
             android:name="androidx.core.content.FileProvider"
