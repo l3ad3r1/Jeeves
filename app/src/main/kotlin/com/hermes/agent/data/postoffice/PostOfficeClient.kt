@@ -59,6 +59,19 @@ class PostOfficeClient @Inject constructor(
             .callTimeout(25, TimeUnit.SECONDS)
             .build()
 
+    /**
+     * Call once per pull, before the first [fetch]. When [baseUrl] points at a tailnet host this
+     * waits (at most [timeoutMs]) for the embedded tailnet node: a background run starts the
+     * process cold, and a request sent while the node is still coming up gets HTTP 502 from the
+     * local proxy. Returns null when it is fine to send, or a failure message when the node is
+     * not running (nothing should be sent; the next period retries). Other hosts never wait.
+     */
+    suspend fun awaitTailnet(baseUrl: String, timeoutMs: Long = TAILNET_WAIT_MS): String? {
+        val host = baseUrl.trim().toHttpUrlOrNull()?.host
+        if (!TailnetNode.isTailnetHost(host)) return null
+        return if (tailnet.awaitRunning(timeoutMs)) null else TAILNET_NOT_READY
+    }
+
     suspend fun fetch(baseUrl: String, token: String, after: Long, limit: Int = PAGE_SIZE): FeedPage =
         withContext(Dispatchers.IO) {
             val url = "${baseUrl.trim().trimEnd('/')}/v1/outbox".toHttpUrlOrNull()
@@ -109,5 +122,9 @@ class PostOfficeClient @Inject constructor(
 
     companion object {
         const val PAGE_SIZE = 50
+
+        /** Background runs have a 10 minute WorkManager budget; 20 s covers a cold node start. */
+        const val TAILNET_WAIT_MS = 20_000L
+        const val TAILNET_NOT_READY = "tailnet node is not running yet, will retry"
     }
 }

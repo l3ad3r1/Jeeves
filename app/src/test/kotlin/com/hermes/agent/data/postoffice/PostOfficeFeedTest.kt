@@ -12,7 +12,12 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.delay
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -186,5 +191,81 @@ class PostOfficeFeedTest {
         assertEquals("hello", m.content)
         assertEquals(com.hermes.agent.domain.model.MessageRole.USER, m.role)
         coVerify(exactly = 1) { repo.addMessage(any(), any()) }
+    }
+
+    // --- tailnet wait -------------------------------------------------------------------------
+
+    /** A client that never touches the network: counts requests and answers an empty feed. */
+    private fun fakeTailnetFetcher(awaitRunning: suspend () -> Boolean): Triple<PostOfficeFeedFetcher, TailnetNode, () -> Int> {
+        var sent = 0
+        val fake = Interceptor { chain ->
+            sent++
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"ok":true,"items":[],"cursor":0}""".toByteArray().let { it.toResponseBody() }).build()
+        }
+        val tailnet = mockk<TailnetNode>()
+        every { tailnet.wrap(any()) } answers { firstArg() }
+        coEvery { tailnet.awaitRunning(any()) } coAnswers { awaitRunning() }
+        store.url = "http://hermes-pc.tail1234.ts.net:8650/"
+        val c = PostOfficeClient(OkHttpClient.Builder().addInterceptor(fake).build(), tailnet, Json { ignoreUnknownKeys = true })
+        return Triple(PostOfficeFeedFetcher(store, c, repo), tailnet, { sent })
+    }
+
+    @Test
+    fun `tailnet host with the node already running sends the request`() = runTest {
+        val (f, tailnet, sent) = fakeTailnetFetcher { true }
+        assertEquals(FetchOutcome.Fetched(0), f.fetchNow())
+        assertEquals(1, sent())
+        coVerify(exactly = 1) { tailnet.awaitRunning(PostOfficeClient.TAILNET_WAIT_MS) }
+    }
+
+    @Test
+    fun `tailnet node that comes up after a delay still sends the request`() = runTest {
+        val (f, _, sent) = fakeTailnetFetcher { delay(100); true }
+        assertEquals(FetchOutcome.Fetched(0), f.fetchNow())
+        assertEquals(1, sent())
+    }
+
+    @Test
+    fun `tailnet node that never comes up sends nothing and leaves the cursor alone`() = runTest {
+        store.cursor = 7
+        val (f, tailnet, sent) = fakeTailnetFetcher { false }
+        val out = f.fetchNow()
+        assertEquals(FetchOutcome.Failed(PostOfficeClient.TAILNET_NOT_READY), out)
+        assertEquals(0, sent())
+        assertEquals(7L, store.cursor)
+        assertTrue(store.lastResult.endsWith("tailnet node is not running yet, will retry"))
+        coVerify(exactly = 1) { tailnet.awaitRunning(any()) }
+    }
+
+    @Test
+    fun `non tailnet host never waits for the node`() = runTest {
+        val tailnet = mockk<TailnetNode>()
+        every { tailnet.wrap(any()) } answers { firstArg() }
+        val c = PostOfficeClient(OkHttpClient(), tailnet, Json { ignoreUnknownKeys = true })
+        server.enqueue(feed(cursor = 0))
+        assertEquals(FetchOutcome.Fetched(0), PostOfficeFeedFetcher(store, c, repo).fetchNow())
+        coVerify(exactly = 0) { tailnet.awaitRunning(any()) }
+    }
+
+    @Test
+    fun `several pages wait for the node only once`() = runTest {
+        val tailnet = mockk<TailnetNode>()
+        every { tailnet.wrap(any()) } answers { firstArg() }
+        coEvery { tailnet.awaitRunning(any()) } returns true
+        var sent = 0
+        val full = (1..PostOfficeClient.PAGE_SIZE).joinToString(",") { item(it, "s$it", "t") }
+        val fake = Interceptor { chain ->
+            sent++
+            val body = if (sent == 1) """{"ok":true,"items":[$full],"cursor":${PostOfficeClient.PAGE_SIZE}}"""
+            else """{"ok":true,"items":[],"cursor":${PostOfficeClient.PAGE_SIZE}}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }
+        store.url = "http://100.101.102.103:8650/"
+        val c = PostOfficeClient(OkHttpClient.Builder().addInterceptor(fake).build(), tailnet, Json { ignoreUnknownKeys = true })
+        PostOfficeFeedFetcher(store, c, repo).fetchNow()
+        assertEquals(2, sent)
+        coVerify(exactly = 1) { tailnet.awaitRunning(any()) }
     }
 }

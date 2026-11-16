@@ -69,6 +69,8 @@ class PostOfficeFeedFetcher @Inject constructor(
     }
 
     private suspend fun pull(token: String): FetchOutcome {
+        // Once per run, not per page: only the first request can race the node's cold start.
+        client.awaitTailnet(store.url)?.let { return FetchOutcome.Failed(it) }
         var total = 0
         repeat(MAX_PAGES) {
             when (val page = client.fetch(store.url, token, store.cursor)) {
