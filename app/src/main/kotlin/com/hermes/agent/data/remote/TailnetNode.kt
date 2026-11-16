@@ -160,6 +160,30 @@ class TailnetNode @Inject constructor(
         )
     }
 
+    /**
+     * For a WebView, which cannot use the token-protected proxy and cannot resolve `.ts.net`
+     * names: opens a loopback TCP forward to [hostPort] ("host:port", a tailnet host) inside the
+     * node and returns its "127.0.0.1:port". Waits for the node to be connected, at most
+     * [timeoutMs]; null when it is not, or on a device without the node. The forward has no
+     * credential of its own, so callers must only pass the saved Home Assistant address, and call
+     * [releaseForward] when the screen is left.
+     */
+    suspend fun forward(hostPort: String, timeoutMs: Long = 30_000): String? {
+        if (!SUPPORTED) return null
+        val up = awaitRunning(timeoutMs) && kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
+            while (status().state != "Running") kotlinx.coroutines.delay(500)
+            true
+        } == true
+        if (!up) return null
+        return runCatching { Tsbridge.forward(hostPort) }
+            .onFailure { Timber.tag(TAG).w(it, "tailnet forward failed") }
+            .getOrNull()
+    }
+
+    fun releaseForward(hostPort: String) {
+        if (SUPPORTED) runCatching { Tsbridge.stopForward(hostPort) }
+    }
+
     private fun proxyAddress(): InetSocketAddress? {
         if (!SUPPORTED) return null
         val address = runCatching { Tsbridge.proxyAddr() }.getOrDefault("")

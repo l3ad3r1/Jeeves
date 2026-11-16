@@ -1,5 +1,6 @@
 package com.hermes.agent.ui.dashboard
 
+import com.hermes.agent.data.remote.TailnetNode
 import java.net.URI
 
 /**
@@ -37,3 +38,30 @@ private fun parseOrNull(s: String): URI? = try {
 
 private fun effectivePort(uri: URI, scheme: String): Int =
     if (uri.port != -1) uri.port else if (scheme == "https") 443 else 80
+
+/**
+ * "host:port" to forward through the embedded tailnet node when [baseUrl] is a plain-HTTP URL
+ * on a tailnet host (a `*.ts.net` name or a 100.64.0.0/10 address), else null. A `.ts.net` name
+ * only resolves inside the node, so the WebView cannot load it directly. HTTPS is left alone: a
+ * loopback origin would not match the certificate.
+ */
+internal fun haForwardTarget(baseUrl: String): String? {
+    val uri = parseOrNull(baseUrl.trim()) ?: return null
+    if (uri.scheme?.lowercase() != "http") return null
+    val host = uri.host?.takeIf { TailnetNode.isTailnetHost(it) } ?: return null
+    return "${host.trimEnd('.').lowercase()}:${effectivePort(uri, "http")}"
+}
+
+/**
+ * Replaces the scheme and authority of [url] with [loopbackAddr] ("127.0.0.1:port"), keeping the
+ * path, query and fragment, so the dashboard is loaded through a node forward.
+ */
+internal fun withLoopbackOrigin(url: String, loopbackAddr: String): String {
+    val uri = parseOrNull(url.trim()) ?: return "http://$loopbackAddr/"
+    val rest = buildString {
+        append(uri.rawPath.orEmpty())
+        uri.rawQuery?.let { append('?').append(it) }
+        uri.rawFragment?.let { append('#').append(it) }
+    }
+    return "http://$loopbackAddr${rest.ifEmpty { "/" }}"
+}

@@ -1042,6 +1042,12 @@ class SettingsViewModel @Inject constructor(
     fun refreshTailnet(onResult: (com.hermes.agent.data.remote.TailnetStatus) -> Unit) =
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { onResult(tailnet.status()) }
 
+    /** Loopback "127.0.0.1:port" forwarding to a tailnet Home Assistant, or null; see [TailnetNode.forward]. */
+    suspend fun forwardHomeAssistant(hostPort: String): String? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { tailnet.forward(hostPort) }
+
+    fun releaseHomeAssistantForward(hostPort: String) = tailnet.releaseForward(hostPort)
+
     /** The node's recent log lines — the spike's only diagnostic surface. */
     fun tailnetLogs(onResult: (String) -> Unit) =
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) { onResult(tailnet.logs()) }

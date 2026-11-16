@@ -21,6 +21,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +54,29 @@ fun HaDashboardScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val baseUrl = settings.homeAssistantUrl.trim().trimEnd('/')
     val token = settings.homeAssistantToken.trim()
-    val target = if (settings.homeAssistantDashboardPath.isBlank()) {
-        "$baseUrl/"
-    } else {
-        "$baseUrl/${settings.homeAssistantDashboardPath.trim('/')}"
-    }
+    val dashboardPath = settings.homeAssistantDashboardPath.trim('/')
 
+    // A plain-HTTP tailnet URL (http://host.tailnet.ts.net:8123) only resolves inside the
+    // embedded node, so the WebView loads it through a loopback forward instead. [loadBase] is
+    // the origin actually loaded: the forward's, or the saved URL for everything else.
+    val forwardTarget = remember(baseUrl) { haForwardTarget(baseUrl) }
+    var loadBase by remember(baseUrl) { mutableStateOf(if (forwardTarget == null) baseUrl else null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(forwardTarget) {
+        if (forwardTarget == null) return@LaunchedEffect
+        val addr = viewModel.forwardHomeAssistant(forwardTarget)
+        if (addr == null) {
+            error = "Couldn't reach Home Assistant over the tailnet — the built-in tailnet node isn't " +
+                "connected. Start it in Settings → Connections and sign in, then reopen this screen."
+            loading = false
+        } else {
+            loadBase = "http://$addr"
+        }
+    }
+    DisposableEffect(forwardTarget) {
+        onDispose { if (forwardTarget != null) viewModel.releaseHomeAssistantForward(forwardTarget) }
+    }
     var webView: WebView? by remember { mutableStateOf(null) }
 
     BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
@@ -91,6 +108,21 @@ fun HaDashboardScreen(
                 return@Box
             }
 
+            val base = loadBase
+            if (base == null) {
+                if (error == null) {
+                    LinearProgressIndicator(modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth())
+                } else {
+                    Text(
+                        error.orEmpty(),
+                        modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                return@Box
+            }
+            val target = if (dashboardPath.isEmpty()) "$base/" else "$base/$dashboardPath"
+
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
@@ -111,8 +143,8 @@ fun HaDashboardScreen(
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
-                                if (token.isNotBlank() && isHaOrigin(baseUrl, url)) {
-                                    view.evaluateJavascript(seedTokenJs(baseUrl, token), null)
+                                if (token.isNotBlank() && isHaOrigin(base, url)) {
+                                    view.evaluateJavascript(seedTokenJs(base, token), null)
                                 }
                             }
 
@@ -122,7 +154,12 @@ fun HaDashboardScreen(
                                 err: WebResourceError,
                             ) {
                                 if (request.isForMainFrame) {
-                                    error = "Couldn't reach $baseUrl — check the URL and that the phone is on the same network."
+                                    error = if (forwardTarget != null) {
+                                        "Couldn't reach Home Assistant at $baseUrl over the tailnet — check " +
+                                            "that the server is up and the tailnet node is connected."
+                                    } else {
+                                        "Couldn't reach $baseUrl — check the URL and that the phone is on the same network."
+                                    }
                                     loading = false
                                 }
                             }
