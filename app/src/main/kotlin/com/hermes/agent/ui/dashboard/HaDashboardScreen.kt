@@ -62,7 +62,7 @@ fun HaDashboardScreen(
     val forwardTarget = remember(baseUrl) { haForwardTarget(baseUrl) }
     var loadBase by remember(baseUrl) { mutableStateOf(if (forwardTarget == null) baseUrl else null) }
     var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember(baseUrl) { mutableStateOf<String?>(null) }
     LaunchedEffect(forwardTarget) {
         if (forwardTarget == null) return@LaunchedEffect
         val addr = viewModel.forwardHomeAssistant(forwardTarget)
@@ -139,12 +139,13 @@ fun HaDashboardScreen(
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                                 loading = true
+                                error = null
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 loading = false
                                 if (token.isNotBlank() && isHaOrigin(base, url)) {
-                                    view.evaluateJavascript(seedTokenJs(base, token), null)
+                                    view.evaluateJavascript(seedTokenJs(base, token, target), null)
                                 }
                             }
 
@@ -192,23 +193,37 @@ fun HaDashboardScreen(
  * (the equality guard stops it looping). Long-lived tokens last ~10 years, so
  * the expiry is set well into the future.
  */
-private fun seedTokenJs(hassUrl: String, token: String): String {
+private fun seedTokenJs(hassUrl: String, token: String, target: String): String {
     val tokens = JSONObject().apply {
         put("access_token", token)
         put("token_type", "Bearer")
         put("expires_in", 315_360_000)
         put("hassUrl", hassUrl)
-        put("clientId", JSONObject.NULL)
+        // The frontend discards saved tokens whose clientId is not "<origin>/" and shows its login page.
+        put("clientId", "$hassUrl/")
         put("expires", System.currentTimeMillis() + 315_360_000_000L)
     }.toString()
     return """
         (function () {
           try {
             var want = $tokens;
-            var have = window.localStorage.getItem('hassTokens');
-            if (have !== JSON.stringify(want)) {
-              window.localStorage.setItem('hassTokens', JSON.stringify(want));
-              window.location.reload();
+            // Compare the token and URL only: `expires` is stamped fresh on every call, so
+            // comparing the whole object never matched and reloaded the page forever.
+            var have = null;
+            try { have = JSON.parse(window.localStorage.getItem('hassTokens')); } catch (e) {}
+            var stale = !have || have.access_token !== want.access_token ||
+              have.hassUrl !== want.hassUrl || have.clientId !== want.clientId;
+            // The frontend's own redirect to its login page can win the race against ours, and
+            // it clears the saved tokens when the server rejects them. So also go back when we
+            // are on the login page, but at most three times per WebView so a bad token ends on
+            // the login page instead of looping.
+            var onLogin = window.location.pathname.indexOf('/auth/') === 0;
+            if (stale || onLogin) {
+              var tries = parseInt(window.sessionStorage.getItem('jeevesSeedTries') || '0', 10);
+              if (tries >= 3) return;
+              window.sessionStorage.setItem('jeevesSeedTries', String(tries + 1));
+              if (stale) window.localStorage.setItem('hassTokens', JSON.stringify(want));
+              window.location.replace(${JSONObject.quote(target)});
             }
           } catch (e) {}
         })();
