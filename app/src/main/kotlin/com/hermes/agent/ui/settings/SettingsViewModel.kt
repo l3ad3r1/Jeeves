@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hermes.agent.BuildConfig
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import com.hermes.agent.data.export.ImportMode
 import com.hermes.agent.data.export.BackupSection
 import com.hermes.agent.data.security.CredentialVault
@@ -1174,10 +1175,10 @@ class SettingsViewModel @Inject constructor(
             return@launch
         }
         try {
-            val client = okhttp3.OkHttpClient.Builder()
-                .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
+            val client = homeAssistantTestClient(url, tailnet).let { it.client ?: run {
+                onResult(false, it.error ?: "Connection error")
+                return@launch
+            } }
             val request = okhttp3.Request.Builder()
                 .url("$url/api/")
                 .header("Authorization", "Bearer $token")
@@ -1324,3 +1325,32 @@ class SettingsViewModel @Inject constructor(
 
 /** Recorded in exported files for provenance. */
 private const val APP_ID = "jeeves"
+
+internal const val HA_TEST_TAILNET_WAIT_MS = 20_000L
+internal const val HA_TEST_TAILNET_NOT_RUNNING =
+    "Tailnet node is not running. Start it under Tailnet below, then try again."
+
+internal class HaTestClient(val client: okhttp3.OkHttpClient?, val error: String? = null)
+
+/**
+ * Client for the Home Assistant "Test connection" call. A tailnet host (`*.ts.net` / 100.64.0.0/10)
+ * resolves only through the embedded node, so wait for it and route through its proxy; every other
+ * host gets the same plain 5 s client as before.
+ */
+internal suspend fun homeAssistantTestClient(
+    baseUrl: String,
+    tailnet: com.hermes.agent.data.remote.TailnetNode,
+): HaTestClient {
+    val host = baseUrl.toHttpUrlOrNull()?.host
+    val tailnetHost = com.hermes.agent.data.remote.TailnetNode.isTailnetHost(host)
+    if (tailnetHost && !tailnet.awaitRunning(HA_TEST_TAILNET_WAIT_MS)) {
+        return HaTestClient(null, HA_TEST_TAILNET_NOT_RUNNING)
+    }
+    val base = okhttp3.OkHttpClient()
+    return HaTestClient(
+        (if (tailnetHost) tailnet.wrap(base) else base).newBuilder()
+            .connectTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(5, java.util.concurrent.TimeUnit.SECONDS)
+            .build(),
+    )
+}
