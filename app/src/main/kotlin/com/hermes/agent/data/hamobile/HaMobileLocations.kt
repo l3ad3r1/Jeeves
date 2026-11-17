@@ -74,7 +74,7 @@ class HaMobileLocations @Inject constructor(
     }
 
     /**
-     * The best fix that passes [HaLocationGate] at [now]: a recent cached one if there is one,
+     * The best fix that passes [HaLocationGate] at [now]: the newest recent cached one if there is one,
      * otherwise a fresh single fix from the fused, network then GPS provider. Null when none does.
      */
     @SuppressLint("MissingPermission")
@@ -82,9 +82,7 @@ class HaMobileLocations @Inject constructor(
         val lm = lm ?: return null
         if (!hasFine()) return null
         val cached = runCatching {
-            lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.map(::toFix)
-                .filter { HaLocationGate.acceptable(it, now()) }
-                .minByOrNull { it.accuracyM }
+            HaLocationGate.newestAcceptable(lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.map(::toFix), now())
         }.getOrNull()
         if (cached != null) return cached
         val providers = buildList {

@@ -76,7 +76,8 @@ class HaMobileStoreTest {
         store.saveRegistration(id)
         store.recordLocation(5L, 12)
         store.recordNotification(6L)
-        store.recordError("boom", 7L)
+        store.recordLocationError("boom", 7L)
+        store.recordChannelError("down", 8L)
         store.setConnected(true)
         store.clearRegistration()
         assertFalse(store.registered)
@@ -84,17 +85,22 @@ class HaMobileStoreTest {
         assertEquals(0L, s.lastLocationAt)
         assertEquals(0L, s.lastNotificationAt)
         assertEquals("", s.lastError)
+        assertEquals("", s.channelError)
         assertFalse(s.channelConnected)
     }
 
     @Test
-    fun `a good location clears the last error, and status flows`() = runBlocking {
-        store.recordError("fix too coarse", 1L)
+    fun `a good location clears only the location error, and status flows`() = runBlocking {
+        store.recordLocationError("fix too coarse", 1L)
+        store.recordChannelError("Home Assistant rejected the access token", 2L)
         store.recordLocation(10L, 25)
         val s = store.stateFlow().first()
         assertEquals(10L, s.lastLocationAt)
         assertEquals(25, s.lastLocationAccuracyM)
         assertEquals("", s.lastError)
+        assertEquals("Home Assistant rejected the access token", s.channelError)
+        store.clearChannelError()
+        assertEquals("", store.state().channelError)
     }
 
     @Test

@@ -201,4 +201,18 @@ class HaMobileProtocolTest {
         assertEquals("fix too coarse (900 m)", HaLocationGate.rejection(HaFix(17.0, 78.0, 900f, now), now))
         assertNull(HaLocationGate.rejection(HaFix(17.0, 78.0, 20f, now), now))
     }
+
+    @Test
+    fun `the newest acceptable cached fix wins over a more accurate older one`() {
+        val now = 1_000_000_000L
+        val oldPrecise = HaFix(17.0, 78.0, 5f, now - 150_000)
+        val newCoarse = HaFix(17.01, 78.01, 80f, now - 5_000)
+        val tooOld = HaFix(1.0, 1.0, 5f, now - 20 * 60_000)
+        val tooCoarse = HaFix(2.0, 2.0, 900f, now)
+        assertEquals(newCoarse, HaLocationGate.newestAcceptable(listOf(oldPrecise, newCoarse, tooOld, tooCoarse), now))
+        val same = HaFix(3.0, 3.0, 10f, now - 1_000)
+        assertEquals(same, HaLocationGate.newestAcceptable(listOf(HaFix(3.0, 3.0, 40f, now - 1_000), same), now))
+        assertNull(HaLocationGate.newestAcceptable(listOf(tooOld, tooCoarse), now))
+        assertNull(HaLocationGate.newestAcceptable(emptyList(), now))
+    }
 }

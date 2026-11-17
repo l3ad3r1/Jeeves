@@ -119,7 +119,7 @@ class HaMobileClient @Inject constructor(
         val id = HaMobileJson.webhookIdFromRegistration(reply.body)
             ?: return HaRegisterResult.Failed("Home Assistant's reply had no webhook id")
         if (!store.saveRegistration(id)) return HaRegisterResult.Failed("Could not encrypt the registration on this device, nothing saved")
-        store.clearError()
+        store.clearErrors()
         return HaRegisterResult.Registered
     }
 
@@ -157,7 +157,7 @@ class HaMobileClient @Inject constructor(
         }
 
     private fun fail(text: String, at: Long): String {
-        store.recordError(text, at)
+        store.recordLocationError(text, at)
         return text
     }
 

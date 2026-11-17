@@ -43,6 +43,22 @@ class HaMobileViewModel @Inject constructor(
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
+    private val _justRegistered = MutableStateFlow(false)
+
+    /** True once after a successful registration, so the screen (not this ViewModel) starts the permission prompts. */
+    val justRegistered: StateFlow<Boolean> = _justRegistered.asStateFlow()
+
+    fun consumeJustRegistered() { _justRegistered.value = false }
+
+    private var batteryPromptPending = false
+
+    /** The Doze exemption prompt, shown once, after the permission prompts so the two dialogs never race. */
+    fun requestBatteryExemptionIfPending() {
+        if (!batteryPromptPending) return
+        batteryPromptPending = false
+        AgentServiceController.requestBatteryOptimizationExemption(context)
+    }
+
     fun permissions() = HaMobilePermissions(
         fineLocation = locations.hasFine(),
         backgroundLocation = locations.hasBackground(),
@@ -54,8 +70,8 @@ class HaMobileViewModel @Inject constructor(
         if (!store.registered) store.deviceName = text
     }
 
-    /** Registers with Home Assistant, then starts everything. [onRegistered] runs on success, to ask for permissions. */
-    fun register(onRegistered: () -> Unit) {
+    /** Registers with Home Assistant, then starts everything. On success [justRegistered] fires. */
+    fun register() {
         if (_busy.value) return
         _busy.value = true
         _message.value = null
@@ -66,8 +82,8 @@ class HaMobileViewModel @Inject constructor(
                         scheduler.apply()
                         scheduler.enqueueLocation(force = true)
                         _message.value = "Registered. Look for a device named \"${store.deviceName}\" in Home Assistant."
-                        AgentServiceController.requestBatteryOptimizationExemption(context)
-                        onRegistered()
+                        batteryPromptPending = true
+                        _justRegistered.value = true
                     }
                     is HaRegisterResult.Failed -> _message.value = result.reason
                 }
@@ -99,7 +115,7 @@ class HaMobileViewModel @Inject constructor(
 
     /** Restarts the push service, e.g. after fixing the token it was refused with. */
     fun reconnect() {
-        store.clearError()
+        store.clearChannelError()
         scheduler.apply()
     }
 }

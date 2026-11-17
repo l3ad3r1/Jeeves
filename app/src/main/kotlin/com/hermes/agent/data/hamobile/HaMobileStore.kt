@@ -25,8 +25,12 @@ data class HaMobileUiState(
     val lastLocationAt: Long,
     val lastLocationAccuracyM: Int,
     val lastNotificationAt: Long,
+    /** Why the last location report failed; cleared by the next one that succeeds. */
     val lastError: String,
     val lastErrorAt: Long,
+    /** Why the push channel is down; cleared when it next subscribes. */
+    val channelError: String,
+    val channelErrorAt: Long,
     val channelConnected: Boolean,
 )
 
@@ -77,7 +81,7 @@ class HaMobileStore(
     /** Forget the registration and everything learned from it. HA's device must be deleted by hand. */
     fun clearRegistration() {
         prefs.edit().remove(KEY_WEBHOOK).remove(KEY_SENSORS).remove(KEY_LOC_AT).remove(KEY_LOC_ACC)
-            .remove(KEY_NOTIF_AT).remove(KEY_ERROR).remove(KEY_ERROR_AT).apply()
+            .remove(KEY_NOTIF_AT).remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).apply()
         _connected.value = false
     }
 
@@ -95,11 +99,19 @@ class HaMobileStore(
 
     fun recordNotification(at: Long) { prefs.edit().putLong(KEY_NOTIF_AT, at).apply() }
 
-    fun recordError(text: String, at: Long) {
+    fun recordLocationError(text: String, at: Long) {
         prefs.edit().putString(KEY_ERROR, text.take(160)).putLong(KEY_ERROR_AT, at).apply()
     }
 
-    fun clearError() { prefs.edit().remove(KEY_ERROR).remove(KEY_ERROR_AT).apply() }
+    fun recordChannelError(text: String, at: Long) {
+        prefs.edit().putString(KEY_CH_ERROR, text.take(160)).putLong(KEY_CH_ERROR_AT, at).apply()
+    }
+
+    fun clearChannelError() { prefs.edit().remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).apply() }
+
+    fun clearErrors() {
+        prefs.edit().remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).apply()
+    }
 
     fun state(connected: Boolean = _connected.value) = HaMobileUiState(
         registered = registered,
@@ -109,6 +121,8 @@ class HaMobileStore(
         lastNotificationAt = prefs.getLong(KEY_NOTIF_AT, 0L),
         lastError = prefs.getString(KEY_ERROR, "").orEmpty(),
         lastErrorAt = prefs.getLong(KEY_ERROR_AT, 0L),
+        channelError = prefs.getString(KEY_CH_ERROR, "").orEmpty(),
+        channelErrorAt = prefs.getLong(KEY_CH_ERROR_AT, 0L),
         channelConnected = connected,
     )
 
@@ -135,6 +149,8 @@ class HaMobileStore(
         private const val KEY_NOTIF_AT = "ha_mobile_notif_at"
         private const val KEY_ERROR = "ha_mobile_error"
         private const val KEY_ERROR_AT = "ha_mobile_error_at"
+        private const val KEY_CH_ERROR = "ha_mobile_ch_error"
+        private const val KEY_CH_ERROR_AT = "ha_mobile_ch_error_at"
 
         /** Trimmed, single-spaced, at most 40 characters; blank falls back to the default. */
         fun normalizeName(raw: String): String =

@@ -290,6 +290,10 @@ object HaLocationGate {
             fix.accuracyM > 0f && fix.accuracyM <= MAX_ACCURACY_M &&
             nowMs - fix.timeMs in -MAX_AGE_MS..MAX_AGE_MS
 
+    /** The newest acceptable fix (ties go to the more accurate): a minutes-old precise fix from a kilometre back must not beat the one that just woke the app. */
+    fun newestAcceptable(fixes: List<HaFix>, nowMs: Long): HaFix? =
+        fixes.filter { acceptable(it, nowMs) }.sortedWith(compareByDescending<HaFix> { it.timeMs }.thenBy { it.accuracyM }).firstOrNull()
+
     fun rejection(fix: HaFix?, nowMs: Long): String? = when {
         fix == null -> "no location fix available"
         acceptable(fix, nowMs) -> null

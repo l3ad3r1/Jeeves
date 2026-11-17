@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,12 +72,14 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
     val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         tick++
         viewModel.onPermissionsChanged()
+        viewModel.requestBatteryExemptionIfPending()
     }
     val baseLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         tick++
         viewModel.onPermissionsChanged()
         val fine = result[Manifest.permission.ACCESS_FINE_LOCATION] == true || viewModel.permissions().fineLocation
         if (fine && !viewModel.permissions().backgroundLocation) explainBackground = true
+        else viewModel.requestBatteryExemptionIfPending()
     }
     // Step 1 of 2: precise location and notifications. Step 2 (after an explanation): "all the time".
     val askPermissions = {
@@ -88,9 +91,18 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
         baseLauncher.launch(wanted.toTypedArray())
     }
 
+    // Launched here, not from the ViewModel: a launcher from a screen that was left would throw.
+    val justRegistered by viewModel.justRegistered.collectAsStateWithLifecycle()
+    LaunchedEffect(justRegistered) {
+        if (justRegistered) {
+            viewModel.consumeJustRegistered()
+            askPermissions()
+        }
+    }
+
     if (explainBackground) {
         AlertDialog(
-            onDismissRequest = { explainBackground = false },
+            onDismissRequest = { explainBackground = false; viewModel.requestBatteryExemptionIfPending() },
             title = { Text(HaMobileText.BG_TITLE) },
             text = { Text(HaMobileText.BG_BODY) },
             confirmButton = {
@@ -99,7 +111,7 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                     backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                 }) { Text(HaMobileText.BG_CONTINUE) }
             },
-            dismissButton = { TextButton(onClick = { explainBackground = false }) { Text(HaMobileText.BG_LATER) } },
+            dismissButton = { TextButton(onClick = { explainBackground = false; viewModel.requestBatteryExemptionIfPending() }) { Text(HaMobileText.BG_LATER) } },
         )
     }
 
@@ -126,7 +138,7 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                 OutlinedButton(
                     onClick = {
                         viewModel.setDeviceName(name)
-                        viewModel.register(onRegistered = askPermissions)
+                        viewModel.register()
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
@@ -186,9 +198,16 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
                 )
+                if (state.channelError.isNotBlank()) {
+                    Text(
+                        text = "Notification channel error: ${state.channelError}" + if (state.channelErrorAt > 0) " (${clock(state.channelErrorAt)})" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (state.lastError.isNotBlank()) {
                     Text(
-                        text = "Last error: ${state.lastError}" + if (state.lastErrorAt > 0) " (${clock(state.lastErrorAt)})" else "",
+                        text = "Location error: ${state.lastError}" + if (state.lastErrorAt > 0) " (${clock(state.lastErrorAt)})" else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                     )

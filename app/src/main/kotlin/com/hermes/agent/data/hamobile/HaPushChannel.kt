@@ -75,11 +75,11 @@ class HaPushChannel @Inject constructor(
             }
             store.setConnected(false)
             if (outcome.fatal) {
-                store.recordError(outcome.reason, System.currentTimeMillis())
+                store.recordChannelError(outcome.reason, System.currentTimeMillis())
                 return
             }
             if (outcome.subscribed) attempt = 0 else {
-                store.recordError(outcome.reason, System.currentTimeMillis())
+                store.recordChannelError(outcome.reason, System.currentTimeMillis())
                 attempt++
             }
             val wait = HaBackoff.delayMs(if (outcome.subscribed) 0 else attempt - 1, Random.nextDouble())
@@ -118,7 +118,7 @@ class HaPushChannel @Inject constructor(
                             HaWsAction.Subscribed -> {
                                 subscribed.set(true)
                                 store.setConnected(true)
-                                store.clearError()
+                                store.clearChannelError()
                             }
                             is HaWsAction.Push -> handle(webSocket, protocol, action.push, scope)
                             HaWsAction.AuthInvalid -> done.complete(
@@ -155,7 +155,7 @@ class HaPushChannel @Inject constructor(
         when (push) {
             is HaPush.Show -> {
                 if (notifier.show(push)) store.recordNotification(now)
-                else store.recordError("notification blocked: allow Jeeves notifications in Android settings", now)
+                else store.recordChannelError("notification blocked: allow Jeeves notifications in Android settings", now)
             }
             is HaPush.Clear -> notifier.clear(push.tag)
             is HaPush.RequestLocation -> scope.launch {
