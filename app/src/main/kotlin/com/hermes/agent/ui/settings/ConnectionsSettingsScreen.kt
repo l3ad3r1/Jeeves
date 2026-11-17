@@ -122,6 +122,9 @@ fun ConnectionsSettingsScreen(
                 onTestConnection = viewModel::testHomeAssistantConnection,
             )
 
+            SectionHeader(text = HaMobileText.HEADER)
+            HaMobileSection()
+
             SectionHeader(text = "Tailnet (experimental)")
             TailnetSection(viewModel = viewModel)
 

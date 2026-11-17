@@ -39,6 +39,8 @@
     <!-- Always-on agent: foreground service (24/7) + restart on boot. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Home Assistant push channel (opt-in): a socket that delivers notifications, no time limit. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -153,6 +155,21 @@
             android:name=".service.AgentForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Home Assistant mobile_app push channel. Started only while Jeeves is registered
+             as a Home Assistant device (Settings > Connections > Home Assistant device). -->
+        <service
+            android:name=".service.HaMobileService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Home Assistant device: movement wake-ups, boot and update re-arm. Not exported. -->
+        <receiver android:name=".receiver.HaMobileReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Local OpenAI-compatible API server (opt-in, Settings-controlled). -->
         <service

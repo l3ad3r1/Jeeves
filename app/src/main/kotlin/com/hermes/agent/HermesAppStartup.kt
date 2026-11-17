@@ -107,6 +107,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     lateinit var haPresenceSchedulerProvider: Provider<com.hermes.agent.work.HaPresenceScheduler>
 
     @Inject
+    lateinit var haMobileSchedulerProvider: Provider<com.hermes.agent.work.HaMobileScheduler>
+
+    @Inject
     lateinit var features: Set<@JvmSuppressWildcards AgentFeature>
 
     @Inject
@@ -385,6 +388,9 @@ class HermesAppStartup private constructor(private val app: Application) {
                 // Off by default. On: re-registers the system Wi-Fi callback (lost on force-stop,
                 // reboot and update) and the 15-minute safety net. Off: unregisters and cancels both.
                 haPresenceSchedulerProvider.get().apply()
+                // Off until the user registers Jeeves with Home Assistant. Registered: re-arms the
+                // movement request, the 15-minute safety net and the push service.
+                haMobileSchedulerProvider.get().apply()
             }.onFailure { Timber.tag("HermesApp").w(it, "ambient worker scheduling failed") }
         }
     }
