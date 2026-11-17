@@ -21,6 +21,7 @@ import com.hermes.agent.data.hamobile.HaLinkState
 import com.hermes.agent.data.hamobile.HaMobileClient
 import com.hermes.agent.data.hamobile.HaMobileStore
 import com.hermes.agent.data.hamobile.HaPushChannel
+import com.hermes.agent.data.hamobile.HaWifiMonitor
 import com.hermes.agent.data.hamobile.haLinkText
 import com.hermes.agent.data.hamobile.haStartFailure
 import com.hermes.agent.data.remote.TailnetNode
@@ -53,11 +54,13 @@ class HaMobileService : Service() {
     @Inject lateinit var store: HaMobileStore
     @Inject lateinit var client: HaMobileClient
     @Inject lateinit var tailnet: TailnetNode
+    @Inject lateinit var wifi: HaWifiMonitor
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
     private var statusJob: Job? = null
     private var networkJob: Job? = null
+    private var wifiJob: Job? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -110,6 +113,7 @@ class HaMobileService : Service() {
                 }
             }
             registerNetworkCallback()
+            startWifiReporting()
         }
         return START_STICKY
     }
@@ -123,16 +127,39 @@ class HaMobileService : Service() {
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 channel.reconnectNow()
+                scheduleWifiReport()
                 networkJob?.cancel()
                 networkJob = scope.launch {
                     delay(NETWORK_SETTLE_MS)
                     runCatching { client.reportLocation(force = true) }
                 }
             }
+
+            // Losing the default network (Wi-Fi off, nothing to fall back on) is also a Wi-Fi change.
+            override fun onLost(network: Network) = scheduleWifiReport()
         }
         runCatching { cm.registerDefaultNetworkCallback(cb) }
             .onSuccess { callback = cb }
             .onFailure { Timber.tag(TAG).w("network callback not registered: ${it.javaClass.simpleName}") }
+    }
+
+    /**
+     * The Wi-Fi sensors: report once now (this also registers them for a registration made before
+     * they existed), then on every Wi-Fi connect, disconnect or SSID change.
+     */
+    private fun startWifiReporting() {
+        wifi.listener = { scheduleWifiReport() }
+        wifi.start()
+        scheduleWifiReport(0L)
+    }
+
+    /** Debounced and retried; a newer event replaces an older one, which has stale state anyway. */
+    private fun scheduleWifiReport(settleMs: Long = WIFI_SETTLE_MS) {
+        wifiJob?.cancel()
+        wifiJob = scope.launch {
+            delay(settleMs)
+            runCatching { client.reportWifiWithRetry() }
+        }
     }
 
     private fun type() =
@@ -168,6 +195,8 @@ class HaMobileService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        wifi.listener = null
+        wifi.stop()
         callback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
         running = false
         store.setLink(HaLinkState.Stopped("service stopped"))
@@ -183,6 +212,7 @@ class HaMobileService : Service() {
         const val ALERT_NOTIFICATION_ID = 9034
         const val ACTION_STOP = "com.jeeves.app.action.HA_MOBILE_STOP"
         private const val NETWORK_SETTLE_MS = 5_000L
+        private const val WIFI_SETTLE_MS = 1_500L
 
         /** True while a service instance is alive in this process (set in onCreate, cleared in onDestroy). */
         @Volatile

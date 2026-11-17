@@ -89,13 +89,13 @@ class HaMobileStore(
     fun saveRegistration(webhookId: String): Boolean {
         val sealed = cipher.encrypt(webhookId)
         if (sealed == webhookId) return false
-        prefs.edit().putString(KEY_WEBHOOK, sealed).putBoolean(KEY_SENSORS, false).apply()
+        prefs.edit().putString(KEY_WEBHOOK, sealed).putBoolean(KEY_SENSORS, false).putBoolean(KEY_WIFI_SENSORS, false).apply()
         return true
     }
 
     /** Forget the registration and everything learned from it. HA's device must be deleted by hand. */
     fun clearRegistration() {
-        prefs.edit().remove(KEY_WEBHOOK).remove(KEY_SENSORS).remove(KEY_LOC_AT).remove(KEY_LOC_ACC)
+        prefs.edit().remove(KEY_WEBHOOK).remove(KEY_SENSORS).remove(KEY_WIFI_SENSORS).remove(KEY_LOC_AT).remove(KEY_LOC_ACC)
             .remove(KEY_NOTIF_AT).remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).remove(KEY_LINK_AT).apply()
         _link.value = HaLinkState.Stopped(HA_LINK_NOT_RUNNING)
     }
@@ -107,6 +107,11 @@ class HaMobileStore(
     var sensorsRegistered: Boolean
         get() = prefs.getBoolean(KEY_SENSORS, false)
         set(value) = prefs.edit().putBoolean(KEY_SENSORS, value).apply()
+
+    /** Whether the Wi-Fi sensors are known to HA. Separate from the battery flag so an existing registration adds them on its next sync. */
+    var wifiSensorsRegistered: Boolean
+        get() = prefs.getBoolean(KEY_WIFI_SENSORS, false)
+        set(value) = prefs.edit().putBoolean(KEY_WIFI_SENSORS, value).apply()
 
     fun recordLocation(at: Long, accuracyM: Int) {
         prefs.edit().putLong(KEY_LOC_AT, at).putInt(KEY_LOC_ACC, accuracyM).remove(KEY_ERROR).remove(KEY_ERROR_AT).apply()
@@ -161,6 +166,7 @@ class HaMobileStore(
         private const val KEY_DEVICE_ID = "ha_mobile_device_id"
         private const val KEY_WEBHOOK = "ha_mobile_webhook"
         private const val KEY_SENSORS = "ha_mobile_sensors"
+        private const val KEY_WIFI_SENSORS = "ha_mobile_wifi_sensors"
         private const val KEY_LOC_AT = "ha_mobile_loc_at"
         private const val KEY_LOC_ACC = "ha_mobile_loc_acc"
         private const val KEY_NOTIF_AT = "ha_mobile_notif_at"

@@ -53,6 +53,14 @@ class HaMobileLocationWorker @AssistedInject constructor(
         } catch (e: Exception) {
             Timber.tag("HaMobile").w("location report failed: ${e.javaClass.simpleName}")
         }
+        // The Wi-Fi sensors ride along, so an event missed while the tailnet was down heals here.
+        try {
+            client.reportWifi()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag("HaMobile").w("wifi report failed: ${e.javaClass.simpleName}")
+        }
         return Result.success()
     }
 

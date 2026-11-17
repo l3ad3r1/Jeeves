@@ -215,4 +215,60 @@ class HaMobileProtocolTest {
         assertNull(HaLocationGate.newestAcceptable(listOf(tooOld, tooCoarse), now))
         assertNull(HaLocationGate.newestAcceptable(emptyList(), now))
     }
+
+    @Test
+    fun `ssid normalisation strips quotes and rejects redacted values`() {
+        assertEquals("HomeNet", HaWifiState.normalizeSsid("\"HomeNet\""))
+        assertEquals("HomeNet", HaWifiState.normalizeSsid("  HomeNet "))
+        assertEquals("My \"quoted\" net", HaWifiState.normalizeSsid("\"My \"quoted\" net\""))
+        assertEquals("\"", HaWifiState.normalizeSsid("\""))
+        assertNull(HaWifiState.normalizeSsid("<unknown ssid>"))
+        assertNull(HaWifiState.normalizeSsid("\"<unknown ssid>\""))
+        assertNull(HaWifiState.normalizeSsid("\"\""))
+        assertNull(HaWifiState.normalizeSsid(""))
+        assertNull(HaWifiState.normalizeSsid(null))
+    }
+
+    @Test
+    fun `wifi state maps to ssid, unknown and not_connected`() {
+        assertEquals(HaWifiState(true, "HomeNet"), HaWifiState.connected("\"HomeNet\""))
+        assertEquals(HaWifiState(true, "unknown"), HaWifiState.connected("<unknown ssid>"))
+        assertEquals(HaWifiState(false, "not_connected"), HaWifiState.DISCONNECTED)
+        assertEquals("mdi:wifi", HaWifiState.connected("a").icon)
+        assertEquals("mdi:wifi-off", HaWifiState.DISCONNECTED.icon)
+    }
+
+    @Test
+    fun `wifi sensor registrations carry the documented fields`() {
+        val ssid = HaMobileJson.registerWifiSsidSensor(HaWifiState.connected("HomeNet"))
+        assertEquals("register_sensor", ssid["type"]!!.jsonPrimitive.content)
+        val d = ssid["data"]!!.jsonObject
+        assertEquals("wifi_ssid", d["unique_id"]!!.jsonPrimitive.content)
+        assertEquals("Wi-Fi SSID", d["name"]!!.jsonPrimitive.content)
+        assertEquals("sensor", d["type"]!!.jsonPrimitive.content)
+        assertEquals("mdi:wifi", d["icon"]!!.jsonPrimitive.content)
+        assertEquals("HomeNet", d["state"]!!.jsonPrimitive.content)
+
+        val conn = HaMobileJson.registerWifiConnectedSensor(HaWifiState.DISCONNECTED)["data"]!!.jsonObject
+        assertEquals("wifi_connected", conn["unique_id"]!!.jsonPrimitive.content)
+        assertEquals("Wi-Fi connected", conn["name"]!!.jsonPrimitive.content)
+        assertEquals("binary_sensor", conn["type"]!!.jsonPrimitive.content)
+        assertEquals("connectivity", conn["device_class"]!!.jsonPrimitive.content)
+        assertFalse(conn["state"]!!.jsonPrimitive.boolean) // a real JSON boolean, not the string "false"
+        assertFalse(conn["state"]!!.jsonPrimitive.isString)
+    }
+
+    @Test
+    fun `wifi update sends both sensors in one update_sensor_states`() {
+        val u = HaMobileJson.updateWifiSensors(HaWifiState.connected("HomeNet"))
+        assertEquals("update_sensor_states", u["type"]!!.jsonPrimitive.content)
+        val items = u["data"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("wifi_ssid", "wifi_connected"), items.map { it["unique_id"]!!.jsonPrimitive.content })
+        assertEquals(listOf("sensor", "binary_sensor"), items.map { it["type"]!!.jsonPrimitive.content })
+        assertEquals("HomeNet", items[0]["state"]!!.jsonPrimitive.content)
+        assertTrue(items[1]["state"]!!.jsonPrimitive.boolean)
+        val off = HaMobileJson.updateWifiSensors(HaWifiState.DISCONNECTED)["data"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("not_connected", off[0]["state"]!!.jsonPrimitive.content)
+        assertFalse(off[1]["state"]!!.jsonPrimitive.boolean)
+    }
 }

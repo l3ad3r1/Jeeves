@@ -38,6 +38,8 @@ object HaMobileJson {
     const val APP_ID = "com.jeeves.app"
     const val APP_NAME = "Jeeves"
     const val BATTERY_SENSOR_ID = "battery_level"
+    const val WIFI_SSID_SENSOR_ID = "wifi_ssid"
+    const val WIFI_CONNECTED_SENSOR_ID = "wifi_connected"
 
     /** `POST /api/mobile_app/registrations`. `device_id` is ours and stable, so a re-registration is recognisable. */
     fun registration(
@@ -106,6 +108,43 @@ object HaMobileJson {
         })
     }
 
+    /** `register_sensor` for the SSID sensor. HA answers success again for a unique_id it already has. */
+    fun registerWifiSsidSensor(w: HaWifiState): JsonObject = buildJsonObject {
+        put("type", "register_sensor")
+        put("data", buildJsonObject {
+            put("unique_id", WIFI_SSID_SENSOR_ID)
+            put("name", "Wi-Fi SSID")
+            put("type", "sensor")
+            put("icon", w.icon)
+            put("state", w.ssid)
+        })
+    }
+
+    fun registerWifiConnectedSensor(w: HaWifiState): JsonObject = buildJsonObject {
+        put("type", "register_sensor")
+        put("data", buildJsonObject {
+            put("unique_id", WIFI_CONNECTED_SENSOR_ID)
+            put("name", "Wi-Fi connected")
+            put("type", "binary_sensor")
+            put("device_class", "connectivity")
+            put("icon", w.icon)
+            put("state", w.connected)
+        })
+    }
+
+    /** One `update_sensor_states` carrying both Wi-Fi sensors, so they never disagree in HA. */
+    fun updateWifiSensors(w: HaWifiState): JsonObject = buildJsonObject {
+        put("type", "update_sensor_states")
+        put("data", buildJsonArray {
+            add(buildJsonObject {
+                put("unique_id", WIFI_SSID_SENSOR_ID); put("type", "sensor"); put("state", w.ssid); put("icon", w.icon)
+            })
+            add(buildJsonObject {
+                put("unique_id", WIFI_CONNECTED_SENSOR_ID); put("type", "binary_sensor"); put("state", w.connected); put("icon", w.icon)
+            })
+        })
+    }
+
     /** True when a sensor-states reply says a sensor is unknown to HA (it was never registered, or HA lost it). */
     fun sensorNotRegistered(body: String): Boolean = runCatching {
         Json.parseToJsonElement(body).jsonObject.values.any { v ->
@@ -117,6 +156,28 @@ object HaMobileJson {
     fun webhookIdFromRegistration(body: String): String? = runCatching {
         Json.parseToJsonElement(body).jsonObject["webhook_id"]?.jsonPrimitive?.contentOrNull
     }.getOrNull()?.takeIf { it.isNotBlank() && it.length <= 128 && it.all { c -> c.isLetterOrDigit() || c == '_' || c == '-' } }
+}
+
+/** What the phone's Wi-Fi looks like, in the exact terms reported to HA. */
+data class HaWifiState(val connected: Boolean, val ssid: String) {
+    val icon: String get() = if (connected) "mdi:wifi" else "mdi:wifi-off"
+
+    companion object {
+        const val NOT_CONNECTED = "not_connected"
+        const val UNKNOWN = "unknown"
+        val DISCONNECTED = HaWifiState(false, NOT_CONNECTED)
+
+        /** On Wi-Fi; [rawSsid] is what Android reported (possibly quoted or redacted). */
+        fun connected(rawSsid: String?): HaWifiState = HaWifiState(true, normalizeSsid(rawSsid) ?: UNKNOWN)
+
+        /** Strips the quotes Android puts around an SSID; null for a redacted, blank or missing one. */
+        fun normalizeSsid(raw: String?): String? {
+            var s = raw?.trim() ?: return null
+            if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) s = s.substring(1, s.length - 1)
+            if (s.isEmpty() || s.equals("<unknown ssid>", ignoreCase = true)) return null
+            return s
+        }
+    }
 }
 
 /** Where to send things, derived from the saved Home Assistant URL. */

@@ -12,6 +12,7 @@ import com.hermes.agent.domain.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -83,7 +84,9 @@ class HaMobileClient @Inject constructor(
     private val settings: SettingsRepository,
     private val http: HaMobileHttp,
     private val locations: HaMobileLocations,
+    private val wifi: HaWifiMonitor,
 ) {
+    private val wifiLock = Mutex()
     private val sendLock = Mutex()
 
     @Volatile private var lastSentAt = 0L
@@ -156,6 +159,44 @@ class HaMobileClient @Inject constructor(
             }
         }
 
+    /**
+     * Sends the Wi-Fi sensors once: registers them first when HA does not know them yet (also for a
+     * registration made before they existed), otherwise updates. True when HA took it, or when there
+     * is nothing to send because the device is not registered.
+     */
+    suspend fun reportWifi(): Boolean = wifiLock.withLock {
+        if (!store.registered) return@withLock true
+        val state = wifi.current()
+        if (!store.wifiSensorsRegistered) {
+            val a = webhook(HaMobileJson.registerWifiSsidSensor(state))
+            val b = if (a.code in 200..299) webhook(HaMobileJson.registerWifiConnectedSensor(state)) else a
+            val ok = a.code in 200..299 && b.code in 200..299
+            if (ok) store.wifiSensorsRegistered = true
+            return@withLock ok
+        }
+        val r = webhook(HaMobileJson.updateWifiSensors(state))
+        if (r.code !in 200..299) return@withLock false
+        if (HaMobileJson.sensorNotRegistered(r.body)) {
+            store.wifiSensorsRegistered = false
+            return@withLock false
+        }
+        true
+    }
+
+    /**
+     * [reportWifi] with a few retries, because a Wi-Fi drop is exactly when the tailnet path is
+     * re-establishing over mobile data. Each attempt reads the Wi-Fi afresh, so a later change wins.
+     */
+    suspend fun reportWifiWithRetry(retryDelaysMs: List<Long> = WIFI_RETRY_MS): Boolean {
+        if (reportWifi()) return true
+        for (d in retryDelaysMs) {
+            delay(d)
+            if (reportWifi()) return true
+        }
+        Timber.tag(TAG).w("wifi report gave up")
+        return false
+    }
+
     private fun fail(text: String, at: Long): String {
         store.recordLocationError(text, at)
         return text
@@ -195,5 +236,6 @@ class HaMobileClient @Inject constructor(
     private companion object {
         const val TAG = "HaMobile"
         const val MIN_GAP_MS = 45_000L
+        val WIFI_RETRY_MS = listOf(5_000L, 15_000L, 45_000L, 120_000L)
     }
 }
