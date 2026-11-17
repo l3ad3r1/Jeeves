@@ -332,3 +332,56 @@ internal fun HaSkeleton(reduceMotion: Boolean, modifier: Modifier = Modifier) {
         repeat(3) { Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(12.dp)).background(block)) }
     }
 }
+
+/**
+ * The automations as slab rows with a switch each: tap the row for its sheet (run now, last
+ * triggered), flip the switch to enable or disable it. They live in their own section, not among the devices.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun HaAutomationGroup(
+    items: List<HaItem>,
+    onToggle: (HaItem) -> Unit,
+    onDetails: (HaItem) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        items.forEachIndexed { index, item ->
+            val big = 24.dp
+            val small = 6.dp
+            Surface(
+                shape = RoundedCornerShape(
+                    topStart = if (index == 0) big else small,
+                    topEnd = if (index == 0) big else small,
+                    bottomStart = if (index == items.lastIndex) big else small,
+                    bottomEnd = if (index == items.lastIndex) big else small,
+                ),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth().alpha(if (item.available) 1f else 0.55f),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(onClick = { onDetails(item) }, onLongClick = { onDetails(item) })
+                        .padding(start = 16.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(haIcon(item), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Text(
+                        item.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    androidx.compose.material3.Switch(
+                        checked = item.on,
+                        onCheckedChange = { onToggle(item) },
+                        enabled = item.available,
+                        colors = com.hermes.agent.ui.theme.hermesSwitchColors(),
+                    )
+                }
+            }
+        }
+    }
+}

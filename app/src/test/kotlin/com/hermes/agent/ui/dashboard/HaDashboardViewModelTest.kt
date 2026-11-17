@@ -213,4 +213,90 @@ class HaDashboardViewModelTest {
         assertEquals("Started Movie", messages.single())
         assertFalse("script.movie" in vm.busy.value)
     }
+
+    // ---- the newer domains share the same path ----
+
+    private fun plain(id: String, state: String, name: String, vararg attrs: Pair<String, kotlinx.serialization.json.JsonElement>) =
+        HaState(id, state, mapOf("friendly_name" to JsonPrimitive(name)) + attrs)
+
+    @Test
+    fun `pressing a button sends press and says so`() = runBlocking {
+        val tile = open(plain("button.doorbell", "unknown", "Doorbell"))
+        coEvery { repo.callService("button", "press", "button.doorbell", any()) } returns Unit
+        vm.onTap(tile("button.doorbell"))
+        await("message") { messages.isNotEmpty() }
+        assertEquals("Pressed Doorbell", messages.single())
+        assertNull(vm.confirm.value)
+    }
+
+    @Test
+    fun `a button with a protected name asks first`() = runBlocking {
+        val tile = open(plain("button.restart_router", "unknown", "Restart router"))
+        vm.onTap(tile("button.restart_router"))
+        assertEquals("button.restart_router", vm.confirm.value?.entityId)
+        coVerify(exactly = 0) { repo.callService(any(), any(), any(), any()) }
+        coEvery { repo.callService("button", "press", "button.restart_router", any()) } returns Unit
+        vm.confirmOff()
+        await("sent") { messages.isEmpty() && vm.confirm.value == null }
+        coVerify(timeout = 5_000, exactly = 1) { repo.callService("button", "press", "button.restart_router", any()) }
+    }
+
+    @Test
+    fun `a lock asks, and the yes sends the unlock`() = runBlocking {
+        open(plain("lock.front", "locked", "Front door"))
+        vm.command(com.hermes.agent.data.homeassistant.HaCommands.lock("lock.front", lock = false), "Front door")
+        assertEquals("Unlock Front door?", vm.confirm.value?.title)
+        coVerify(exactly = 0) { repo.callService(any(), any(), any(), any()) }
+        coEvery { repo.callService("lock", "unlock", "lock.front", any()) } coAnswers {
+            feed.emit(live(plain("lock.front", "unlocked", "Front door")))
+        }
+        vm.confirmOff()
+        await("unlocked") { item("lock.front")?.on == false }
+        coVerify(exactly = 1) { repo.callService("lock", "unlock", "lock.front", any()) }
+    }
+
+    private fun aircon(target: Double) = plain(
+        "climate.ac", "cool", "Bedroom AC",
+        "supported_features" to JsonPrimitive(1),
+        "temperature" to JsonPrimitive(target),
+        "current_temperature" to JsonPrimitive(27.0),
+    )
+
+    @Test
+    fun `a new target temperature shows at once and settles when HA follows`() = runBlocking {
+        open(aircon(24.0))
+        var shown: Double? = null
+        coEvery { repo.callService("climate", "set_temperature", "climate.ac", any()) } coAnswers {
+            await("optimistic") { item("climate.ac")?.state?.attrNumber("temperature") == 22.0 }
+            shown = item("climate.ac")?.state?.attrNumber("temperature")
+            feed.emit(live(aircon(22.0)))
+        }
+        vm.command(com.hermes.agent.data.homeassistant.HaCommands.climateTemperature("climate.ac", 22.0), "Bedroom AC")
+        await("shown") { shown == 22.0 }
+        await("settled") { item("climate.ac")?.state?.attrNumber("temperature") == 22.0 && vm.state.value is HaScreenState.Content }
+        assertTrue(messages.isEmpty())
+    }
+
+    @Test
+    fun `a refused target temperature rolls back and says why`() = runBlocking {
+        open(aircon(24.0))
+        coEvery { repo.callService("climate", "set_temperature", "climate.ac", any()) } coAnswers {
+            await("optimistic") { item("climate.ac")?.state?.attrNumber("temperature") == 22.0 }
+            throw HaCommandException("not_allowed", "Out of range")
+        }
+        vm.command(com.hermes.agent.data.homeassistant.HaCommands.climateTemperature("climate.ac", 22.0), "Bedroom AC")
+        await("message") { messages.isNotEmpty() }
+        await("rolled back") { item("climate.ac")?.state?.attrNumber("temperature") == 24.0 }
+        assertTrue(messages.single().contains("Couldn't set the temperature of Bedroom AC"))
+        assertTrue(messages.single().contains("Out of range"))
+    }
+
+    @Test
+    fun `an automation can be run now`() = runBlocking {
+        open(plain("automation.nightly", "on", "Nightly"))
+        coEvery { repo.callService("automation", "trigger", "automation.nightly", any()) } returns Unit
+        vm.command(com.hermes.agent.data.homeassistant.HaCommands.trigger("automation.nightly"), "Nightly", "Started Nightly")
+        await("message") { messages.isNotEmpty() }
+        assertEquals("Started Nightly", messages.single())
+    }
 }

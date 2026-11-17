@@ -54,6 +54,9 @@ internal fun HaDetailSheet(
     onBrightness: (Int) -> Unit,
     onPinned: (Boolean) -> Unit,
     onAskBeforeOff: (Boolean) -> Unit,
+    onCommand: (com.hermes.agent.data.homeassistant.HaCommand) -> Unit,
+    loadTodo: suspend (String) -> List<com.hermes.agent.data.homeassistant.HaTodoItem>?,
+    loadSnapshot: suspend (String) -> ByteArray?,
 ) {
     val state = item.state
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -93,9 +96,11 @@ internal fun HaDetailSheet(
                     HaAction.RUN -> Button(onClick = onRun, enabled = item.available) {
                         Text(if (item.domain == "scene") "Activate" else "Run")
                     }
-                    HaAction.NONE -> Unit
+                    HaAction.PRESS, HaAction.DETAIL, HaAction.NONE -> Unit
                 }
             }
+
+            HaDomainControls(item, onCommand, loadTodo, loadSnapshot)
 
             if (item.domain == "light" && item.on && supportsBrightness(state)) {
                 val current = ((state.attrNumber("brightness") ?: 255.0) / 255.0 * 100).toFloat().coerceIn(1f, 100f)

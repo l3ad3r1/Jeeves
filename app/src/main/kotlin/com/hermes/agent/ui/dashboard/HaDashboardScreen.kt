@@ -88,6 +88,12 @@ fun HaDashboardScreen(
     val confirm by viewModel.confirm.collectAsStateWithLifecycle()
     val detailId by viewModel.detailId.collectAsStateWithLifecycle()
     val askOff by viewModel.askBeforeOff.collectAsStateWithLifecycle()
+    val expanded by viewModel.expandedFences.collectAsStateWithLifecycle()
+    val settingsOpen by viewModel.settingsOpen.collectAsStateWithLifecycle()
+    val automationsOpen by viewModel.automationsOpen.collectAsStateWithLifecycle()
+    val graphs by viewModel.graphs.collectAsStateWithLifecycle()
+    val ranges by viewModel.ranges.collectAsStateWithLifecycle()
+    val epoch by viewModel.graphEpoch.collectAsStateWithLifecycle()
     val hapticsOn = ChatDisplay.state(ChatDisplay.Pref.HAPTICS)
     val reduceMotion = ChatDisplay.state(ChatDisplay.Pref.REDUCE_MOTION)
     val haptic = LocalHapticFeedback.current
@@ -150,6 +156,19 @@ fun HaDashboardScreen(
                         collapsed = collapsed,
                         unavailableOpen = unavailableOpen,
                         busy = busy,
+                        expanded = expanded,
+                        settingsOpen = settingsOpen,
+                        automationsOpen = automationsOpen,
+                        graphs = graphs,
+                        rangeOf = { ranges[it] ?: com.hermes.agent.data.homeassistant.HaRange.H24 },
+                        reloadKey = epoch * 2 + (if (s.connected) 1 else 0),
+                        connected = s.connected,
+                        onToggleFence = viewModel::toggleFence,
+                        onToggleSettings = viewModel::toggleSettings,
+                        onToggleAutomations = viewModel::toggleAutomations,
+                        onRange = viewModel::setRange,
+                        onLoadGraphs = viewModel::loadGraphs,
+                        onScrub = { buzz(HapticFeedbackType.TextHandleMove) },
                         onTap = { item ->
                             buzz(HapticFeedbackType.TextHandleMove)
                             viewModel.onTap(item)
@@ -186,14 +205,21 @@ fun HaDashboardScreen(
             onBrightness = { viewModel.setBrightness(detail.entityId, detail.name, it) },
             onPinned = { viewModel.setPinned(detail.entityId, it) },
             onAskBeforeOff = { viewModel.setAskBeforeOff(detail.entityId, it) },
+            onCommand = { cmd ->
+                buzz(HapticFeedbackType.TextHandleMove)
+                viewModel.command(cmd, detail.name)
+            },
+            loadTodo = viewModel::todoItems,
+            loadSnapshot = viewModel::cameraSnapshot,
         )
     }
 
     confirm?.let { c ->
         DestructiveActionDialog(
-            title = "Switch off ${c.name}?",
-            message = "This may cut power to something the house or this dashboard depends on, such as Home Assistant itself or the network. Switch it off anyway?",
-            confirmLabel = "Switch off",
+            title = c.title ?: "Switch off ${c.name}?",
+            message = c.message
+                ?: "This may cut power to something the house or this dashboard depends on, such as Home Assistant itself or the network. Switch it off anyway?",
+            confirmLabel = c.confirmLabel ?: "Switch off",
             onConfirm = viewModel::confirmOff,
             onDismiss = viewModel::cancelConfirm,
         )
@@ -202,6 +228,7 @@ fun HaDashboardScreen(
 
 private fun findItem(model: HaDashboardModel, entityId: String): HaItem? =
     model.favourites.firstOrNull { it.entityId == entityId }
+        ?: model.automations.firstOrNull { it.entityId == entityId }
         ?: model.sections.firstNotNullOfOrNull { sec ->
             (sec.controls + sec.sensors + sec.unavailable).firstOrNull { it.entityId == entityId }
         }
@@ -222,6 +249,19 @@ private fun HaContent(
     collapsed: Set<String>,
     unavailableOpen: Set<String>,
     busy: Set<String>,
+    expanded: Set<String>,
+    settingsOpen: Set<String>,
+    automationsOpen: Boolean,
+    graphs: Map<String, HaChartState>,
+    rangeOf: (String) -> com.hermes.agent.data.homeassistant.HaRange,
+    reloadKey: Int,
+    connected: Boolean,
+    onToggleFence: (String) -> Unit,
+    onToggleSettings: (String) -> Unit,
+    onToggleAutomations: () -> Unit,
+    onRange: (String, com.hermes.agent.data.homeassistant.HaRange) -> Unit,
+    onLoadGraphs: (com.hermes.agent.data.homeassistant.HaFence, com.hermes.agent.data.homeassistant.HaRange, Boolean) -> Unit,
+    onScrub: () -> Unit,
     onTap: (HaItem) -> Unit,
     onDetails: (HaItem) -> Unit,
     onToggleSection: (String) -> Unit,
@@ -229,6 +269,26 @@ private fun HaContent(
     onShowAll: () -> Unit,
     onOpenWeb: () -> Unit,
 ) {
+    val host = HaFenceHost(
+        look = look,
+        reduceMotion = reduceMotion,
+        busy = busy,
+        expanded = expanded,
+        settingsOpen = settingsOpen,
+        unavailableOpen = unavailableOpen,
+        rangeOf = rangeOf,
+        graphs = graphs,
+        reloadKey = reloadKey,
+        onToggleFence = onToggleFence,
+        onToggleSettings = onToggleSettings,
+        onToggleUnavailable = onToggleUnavailable,
+        onRange = onRange,
+        // A graph is only asked for while connected; reconnecting changes reloadKey and asks again.
+        onVisible = { fence, range, primaryOnly -> if (connected) onLoadGraphs(fence, range, primaryOnly) },
+        onTap = onTap,
+        onDetails = onDetails,
+        onScrub = onScrub,
+    )
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = columnsFor(maxWidth - 36.dp)
         LazyColumn(
@@ -257,26 +317,25 @@ private fun HaContent(
                     )
                 }
                 if (open) {
-                    tileRows("c-${sec.id}", sec.controls, columns, look, busy, reduceMotion, onTap, onDetails)
-                    if (sec.sensors.isNotEmpty()) {
-                        item(key = "s-${sec.id}") {
-                            HaSensorGroup(sec.sensors, dimmed = false, onLongClick = onDetails)
-                        }
+                    sec.fences.forEach { fence ->
+                        item(key = "f-${fence.id}") { HaFenceCard(fence, host, motion(reduceMotion)) }
                     }
-                    if (sec.unavailable.isNotEmpty()) {
-                        val unOpen = sec.id in unavailableOpen
-                        item(key = "uh-${sec.id}") {
-                            TextButton(onClick = { onToggleUnavailable(sec.id) }) {
-                                Text(
-                                    "Unavailable (${sec.unavailable.size})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        if (unOpen) {
-                            item(key = "u-${sec.id}") { HaSensorGroup(sec.unavailable, dimmed = true, onLongClick = onDetails) }
-                        }
+                }
+            }
+
+            if (model.automations.isNotEmpty()) {
+                item(key = "h-automations") {
+                    HaSectionHeader(
+                        title = "Automations",
+                        count = "${model.automations.count { it.on }}/${model.automations.size} on",
+                        expanded = automationsOpen,
+                        modifier = motion(reduceMotion),
+                        onClick = onToggleAutomations,
+                    )
+                }
+                if (automationsOpen) {
+                    item(key = "automations") {
+                        HaAutomationGroup(model.automations, onToggle = onTap, onDetails = onDetails)
                     }
                 }
             }

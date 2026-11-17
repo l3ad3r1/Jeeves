@@ -1,5 +1,33 @@
 # Jeeves — Progress
 
+## 2026-11-17 — native Home Assistant dashboard, part 2: icons, fences, graphs, more controls
+
+- **Icons.** One keyword table (`HaGlyphs`, whole-word match on friendly name + entity id + device name; strong
+  names, then device class, then weak names, then domain) maps to a `HaGlyph` enum; `HaIcons.kt` only maps that
+  to a picture. Drawn vectors for projector, 3D printer and power strip (Material has none).
+- **Fences.** Inside each area, entities are grouped into bordered cards (`HaFences`): theme fences first (router,
+  projector, server, climate & weather, lights, cameras & security, energy grid), else the root device (a
+  socket's sub-device rolls up into its power strip), else a two-word name prefix, else "Other". A device with one
+  entity folds into "Other"; a device's `config` entities go to a Settings row; an all-unavailable fence is one
+  dim row. The projector socket is mirrored (stays on its strip). Automations have their own collapsible section.
+- **Graphs.** `HaGraphs` plans history (`history/history_during_period`) and statistics
+  (`recorder/statistics_during_period`) questions per fence and range (6 h / 24 h / 7 d); counters become a
+  per-hour rate with reset handling, energy is summed from 5-minute `change` into local hours/days (IST-safe).
+  Fetched lazily when a fence is on screen, cached 5 min, cleared by pull-to-refresh, live points appended from
+  the state stream. Canvas charts with a horizontal-drag scrubber.
+- **Controls.** button/input_button, automation (toggle + run now), climate, fan, media_player, cover, lock,
+  alarm panel, select/number, camera snapshot (10 s while the sheet is open), to-do list (read-only).
+  Everything goes through `HaDashboardViewModel.command` (optimistic overlay, rollback, ask-first via `HaConfirms`).
+- **VERIFIED:** unit tests (glyph table on the real names, fencing on a fixture shaped like the house, counter rate
+  with resets, history/statistics parsing from captured frames, downsampling, local-time bucketing in Asia/Kolkata,
+  supported_features decoding from HA's own flag values, command payloads, ask-first rules, a MockWebServer check of
+  the frames sent). The builders and the graph pipeline were also run read-only against the live instance
+  (registries, states, history, statistics); no service was called.
+- [ ] UNVERIFIED on a device: how fences, pills, charts and the new sheets look and feel (all themes, light/dark),
+  scrubber vs list scrolling, haptics, reduced motion
+- [ ] UNVERIFIED on a device: camera snapshots through the tailnet forward, to-do list, and every new control
+  against a real climate/fan/media/cover/lock/alarm entity (none exist in the house; fixtures only)
+
 ## 2026-11-17 — native Home Assistant dashboard (feature/ha-native-dashboard)
 
 The Home tile "Home Assistant" now opens a native Jeeves screen instead of HA's web page (the web
@@ -30,7 +58,7 @@ states (sockets land in their room via the parent device; no service was called)
 - [ ] UNVERIFIED on a device: real toggles, scripts and scenes; the confirm dialog; pull-to-refresh
 - [ ] UNVERIFIED on a device: the push socket survives opening and leaving the dashboard/WebView
 - [ ] UNVERIFIED: the Home tile and the "Show on Home screen" setting still lead to the new screen
-- [ ] Buttons, automations, cover/lock/climate/media_player controls are not part of this screen yet
+- [x] Buttons, automations, cover/lock/climate/media_player controls: added in part 2 (above)
 
 ## 2026-11-08 — release 1.1.7 (1e6ef8f) on the S24 Ultra; debug app removed
 
