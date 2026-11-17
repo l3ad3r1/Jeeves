@@ -1,5 +1,6 @@
 package com.hermes.agent.data.homeassistant
 
+import kotlinx.serialization.json.JsonElement
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -13,6 +14,12 @@ enum class HaAction {
 
     /** script, scene: tap runs it. */
     RUN,
+
+    /** button, input_button: tap presses it. */
+    PRESS,
+
+    /** climate, media_player, cover, lock, alarm, camera, select, number, todo: tap opens its sheet. */
+    DETAIL,
 
     /** Shown for its value only. */
     NONE,
@@ -35,6 +42,11 @@ data class HaItem(
     val pinned: Boolean,
     val deviceClass: String?,
     val areaName: String?,
+    /** The registry device it belongs to; sub-devices roll up into their parent's fence. */
+    val deviceId: String? = null,
+    /** A device's configuration entity (child lock, power-on behaviour): tucked into its fence's Settings. */
+    val config: Boolean = false,
+    val glyph: HaGlyph = HaGlyph.SENSOR,
 ) {
     /** Value and unit as one string: "85.3 W". */
     val valueWithUnit: String get() = if (unit.isNullOrEmpty()) valueText else "$valueText $unit"
@@ -47,6 +59,8 @@ data class HaSection(
     val controls: List<HaItem>,
     val sensors: List<HaItem>,
     val unavailable: List<HaItem>,
+    /** The same entities grouped into fenced cards; [controls] and friends stay as the flat view. */
+    val fences: List<HaFence> = emptyList(),
 ) {
     val onCount: Int get() = controls.count { it.on }
     val total: Int get() = controls.size + sensors.size + unavailable.size
@@ -73,26 +87,41 @@ data class HaDashboardModel(
     val sections: List<HaSection>,
     /** Entities held back as hidden or diagnostic/config; "Show all" reveals them. */
     val hiddenCount: Int,
+    /** Every automation, kept out of the areas and the quick controls: they have their own section. */
+    val automations: List<HaItem> = emptyList(),
 )
 
 /** Builds [HaDashboardModel] from the live states and the registries. Pure: no Android, no clock. */
 object HaDashboard {
-    private val CONTROL_DOMAINS = setOf("switch", "light", "input_boolean", "script", "scene")
-    private val READ_DOMAINS = setOf(
-        "sensor", "binary_sensor", "alarm_control_panel", "update", "select", "camera", "device_tracker",
-        "lock", "cover", "fan", "climate", "media_player", "vacuum", "number", "input_number",
-        "input_select", "input_text",
+    private val CONTROL_DOMAINS = setOf("switch", "light", "input_boolean", "script", "scene", "fan", "button", "input_button")
+    private val DETAIL_DOMAINS = setOf(
+        "climate", "media_player", "cover", "lock", "alarm_control_panel", "camera",
+        "select", "input_select", "number", "input_number", "todo",
     )
-    private val TOGGLE_DOMAINS = setOf("switch", "light", "input_boolean")
+    private val READ_DOMAINS = setOf(
+        "sensor", "binary_sensor", "update", "device_tracker", "vacuum", "input_text", "weather", "sun",
+    ) + DETAIL_DOMAINS
+    private val TOGGLE_DOMAINS = setOf("switch", "light", "input_boolean", "fan", "automation")
+
+    /** Domains whose state or attributes the optimistic overlay may paint over. */
+    private val OVERLAY_DOMAINS = TOGGLE_DOMAINS + DETAIL_DOMAINS
     private const val AUTO_FAVOURITES = 8
-    private val AUTO_ORDER = listOf("script", "scene", "input_boolean", "light", "switch")
+    private val AUTO_ORDER = listOf("script", "scene", "input_boolean", "light", "switch", "fan")
+
+    /** Where a domain sorts among controls; domains with no rank go last instead of first. */
+    private val ORDER = AUTO_ORDER + listOf(
+        "button", "input_button", "climate", "media_player", "cover", "lock", "alarm_control_panel",
+        "camera", "select", "input_select", "number", "input_number", "todo",
+    )
+    private fun rank(domain: String): Int = ORDER.indexOf(domain).let { if (it < 0) ORDER.size else it }
 
     const val OTHER_ID = "_other"
 
     /**
-     * @param overrides optimistic states (entity id to "on"/"off") laid over the server's.
+     * @param overrides optimistic states (entity id to "on"/"off", or whatever state a command expects) laid over the server's.
      * @param pinned entity ids the user pinned as favourites.
      * @param hourOfDay local hour 0-23, for the greeting.
+     * @param attrOverrides optimistic attributes (a climate's target, a fan's speed) merged over the server's.
      */
     fun build(
         states: Map<String, HaState>,
@@ -102,38 +131,56 @@ object HaDashboard {
         overrides: Map<String, String>,
         hourOfDay: Int,
         zone: ZoneId,
+        attrOverrides: Map<String, Map<String, JsonElement>> = emptyMap(),
     ): HaDashboardModel {
         var hidden = 0
         val items = ArrayList<HaItem>()
+        val automations = ArrayList<HaItem>()
         for ((id, raw) in states) {
             val domain = raw.domain
-            val control = domain in CONTROL_DOMAINS
-            if (!control && domain !in READ_DOMAINS) continue
+            val shown = domain in CONTROL_DOMAINS || domain in READ_DOMAINS || domain == "automation"
+            if (!shown) continue
             val reg = registry.entity(id)
             if (reg?.disabled == true) continue
-            val quiet = reg != null && (reg.hidden || reg.category == "diagnostic" || reg.category == "config")
-            if (quiet && !showAll) {
+            val config = reg?.category == "config"
+            val quiet = reg != null && (reg.hidden || reg.category == "diagnostic" || config)
+            // A device's own configuration (child lock, power-on behaviour) belongs in its fence's Settings row.
+            val tucked = config && reg != null && !reg.hidden && reg.deviceId != null
+            if (quiet && !tucked && !showAll) {
                 hidden++
                 continue
             }
-            val state = overrides[id]?.takeIf { control && !raw.unavailable }?.let { raw.copy(state = it) } ?: raw
-            items += item(state, registry, pinned, zone)
+            var state = raw
+            if (domain in OVERLAY_DOMAINS && !raw.unavailable) {
+                overrides[id]?.let { state = state.copy(state = it) }
+                attrOverrides[id]?.let { state = state.copy(attributes = state.attributes + it) }
+            }
+            val built = item(state, registry, pinned, zone, config)
+            if (domain == "automation") automations += built else items += built
         }
 
+        val placements = HaFences.place(items, registry, OTHER_ID)
+        val primary = placements.filter { !it.mirror }
         // A name that is the same as a neighbour's after stripping the device name ("Power" twice)
         // keeps the device name, so the two rows can still be told apart.
-        val bySection = items.groupBy { registry.areaIdOf(it.entityId) ?: OTHER_ID }
-        val sections = bySection.map { (areaId, list) ->
+        val renamed = HashMap<String, HaItem>()
+        primary.groupBy { it.sectionId }.values.forEach { ps ->
+            val list = ps.map { it.item }
             val dup = list.groupBy { it.name }.filterValues { it.size > 1 }.keys
-            val fixed = list.map { if (it.name in dup) it.copy(name = fullName(it.state, it.areaName)) else it }
+            list.forEach { renamed[it.entityId] = if (it.name in dup) it.copy(name = fullName(it.state, it.areaName)) else it }
+        }
+        val sectionIds = placements.map { it.sectionId }.distinct()
+        val sections = sectionIds.map { areaId ->
+            val mine = primary.filter { it.sectionId == areaId }.map { renamed.getValue(it.item.entityId) }
             val title = if (areaId == OTHER_ID) "Other" else registry.areas[areaId]?.name ?: areaId
-            val usable = fixed.filter { it.available }
+            val usable = mine.filter { it.available }
             HaSection(
                 id = areaId,
                 title = title,
                 controls = usable.filter { it.action != HaAction.NONE }.sortedWith(controlOrder),
                 sensors = usable.filter { it.action == HaAction.NONE }.sortedBy { it.name.lowercase() },
-                unavailable = fixed.filter { !it.available }.sortedBy { it.name.lowercase() },
+                unavailable = mine.filter { !it.available }.sortedBy { it.name.lowercase() },
+                fences = HaFences.fencesFor(areaId, placements.filter { it.sectionId == areaId }, renamed),
             )
         }.sortedWith(compareBy<HaSection> { it.id == OTHER_ID }.thenBy { it.title.lowercase() })
 
@@ -144,7 +191,8 @@ object HaDashboard {
             pins.sortedWith(controlOrder)
         } else {
             sections.flatMap { it.controls }
-                .sortedWith(compareBy<HaItem> { AUTO_ORDER.indexOf(it.domain) }.thenBy { !it.on }.thenBy { it.name.lowercase() })
+                .filter { it.domain in AUTO_ORDER }
+                .sortedWith(compareBy<HaItem> { rank(it.domain) }.thenBy { !it.on }.thenBy { it.name.lowercase() })
                 .take(AUTO_FAVOURITES)
         }
         return HaDashboardModel(
@@ -153,25 +201,29 @@ object HaDashboard {
             favouritesPinned = pins.isNotEmpty(),
             sections = sections,
             hiddenCount = hidden,
+            automations = automations.sortedBy { it.name.lowercase() },
         )
     }
 
-    private val controlOrder = compareBy<HaItem> { AUTO_ORDER.indexOf(it.domain) }.thenBy { it.name.lowercase() }
+    internal val controlOrder: Comparator<HaItem> = compareBy<HaItem> { rank(it.domain) }.thenBy { it.name.lowercase() }
 
     private fun fullName(state: HaState, areaName: String?): String =
         HaNames.clean(state.friendlyName ?: state.entityId, areaName)
 
-    private fun item(state: HaState, registry: HaRegistry, pinned: Set<String>, zone: ZoneId): HaItem {
+    private fun item(state: HaState, registry: HaRegistry, pinned: Set<String>, zone: ZoneId, config: Boolean): HaItem {
         val id = state.entityId
         val area = registry.areaNameOf(id)
         val name = HaNames.clean(state.friendlyName ?: id, area, registry.deviceNameOf(id))
         val action = when (state.domain) {
             in TOGGLE_DOMAINS -> HaAction.TOGGLE
             "script", "scene" -> HaAction.RUN
+            "button", "input_button" -> HaAction.PRESS
+            in DETAIL_DOMAINS -> HaAction.DETAIL
             else -> HaAction.NONE
         }
         val unit = state.attr("unit_of_measurement")
         val numeric = state.domain == "sensor" && state.state.toDoubleOrNull() != null
+        val deviceClass = state.attr("device_class")
         return HaItem(
             entityId = id,
             domain = state.domain,
@@ -179,13 +231,26 @@ object HaDashboard {
             state = state,
             valueText = valueText(state, zone),
             unit = unit?.takeIf { numeric || state.domain == "number" || state.domain == "input_number" },
-            on = state.state == "on",
+            on = isOn(state),
             available = !state.unavailable,
             action = action,
             pinned = id in pinned,
-            deviceClass = state.attr("device_class"),
+            deviceClass = deviceClass,
             areaName = area,
+            deviceId = registry.deviceIdOf(id),
+            config = config,
+            glyph = HaGlyphs.forEntity(id, state.friendlyName, state.domain, deviceClass, registry.deviceNameOf(id), state.state),
         )
+    }
+
+    /** What "on" means per domain: the tile is filled when this is true. */
+    fun isOn(s: HaState): Boolean = when (s.domain) {
+        "climate" -> s.state != "off" && !s.unavailable && s.state != HaState.UNKNOWN
+        "media_player" -> s.state in setOf("playing", "paused", "idle", "on", "buffering")
+        "cover" -> s.state in setOf("open", "opening", "closing")
+        "lock" -> s.state == "locked"
+        "alarm_control_panel" -> s.state.startsWith("armed") || s.state in setOf("arming", "pending", "triggered")
+        else -> s.state == "on"
     }
 
     // ---- values ----
@@ -202,6 +267,31 @@ object HaDashboard {
             }
             "script" -> return if (s == "on") "Running" else "Run"
             "scene" -> return "Activate"
+            "button", "input_button" -> return "Press"
+            "automation" -> return if (s == "on") "On" else if (s == "off") "Off" else humanize(s)
+            "fan" -> {
+                if (s != "on") return if (s == "off") "Off" else humanize(s)
+                val p = state.attrNumber("percentage")
+                return if (p != null) "On, ${p.toInt()}%" else "On"
+            }
+            "climate" -> {
+                val cur = state.attrNumber("current_temperature")
+                return humanize(s) + (cur?.let { ", ${number(it)}°" } ?: "")
+            }
+            "cover" -> {
+                val p = state.attrNumber("current_position")
+                return humanize(s) + (p?.takeIf { s == "open" && it < 100 }?.let { ", ${it.toInt()}%" } ?: "")
+            }
+            "media_player" -> {
+                val title = state.attr("media_title")
+                return if (s == "playing" && !title.isNullOrBlank()) title else humanize(s)
+            }
+            "todo" -> return if (s.toIntOrNull() != null) "$s open" else humanize(s)
+            "weather" -> {
+                val t = state.attrNumber("temperature")?.let { number(it) + (state.attr("temperature_unit") ?: "") }
+                return weatherText(s) + (t?.let { ", $it" } ?: "")
+            }
+            "select", "input_select" -> return s
             "binary_sensor" -> return binaryText(state.attr("device_class"), s)
         }
         if (s == HaState.UNKNOWN) return "—"

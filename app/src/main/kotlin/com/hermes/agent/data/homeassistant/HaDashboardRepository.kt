@@ -10,8 +10,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -52,6 +62,11 @@ class HaDashboardRepository @Inject constructor(
         .build()
 
     @Volatile private var current: HaSession? = null
+
+    /** Where plain HTTP reaches the same Home Assistant as [current]'s socket does (through the same tailnet forward). */
+    private data class HttpBase(val base: String, val token: String)
+
+    @Volatile private var httpBase: HttpBase? = null
 
     fun feed(): Flow<HaFeed> = flow {
         val owner = Any()
@@ -96,6 +111,34 @@ class HaDashboardRepository @Inject constructor(
         session.callService(domain, service, entityId, data)
     }
 
+    private fun openSession(): HaSession = current?.takeIf { it.isOpen } ?: throw HaConnectionException("Not connected to Home Assistant")
+
+    /** Runs read-only history and statistics questions over the live socket and gathers the answers. */
+    suspend fun fetch(steps: List<HaFetchStep>): HaFetchResult = openSession().fetch(steps)
+
+    /** The open items of a `todo.*` list, read-only (`todo/item/list`, a read command, not a service call). */
+    suspend fun todoItems(entityId: String): List<HaTodoItem> = openSession().todoItems(entityId)
+
+    /**
+     * One JPEG from `/api/camera_proxy/<entity_id>`, fetched with the saved token through the same
+     * address the socket uses (the tailnet forward included). Null when there is no connection or
+     * the camera gives nothing; the caller shows its last picture.
+     */
+    suspend fun cameraSnapshot(entityId: String): ByteArray? = withContext(Dispatchers.IO) {
+        val target = httpBase ?: return@withContext null
+        val request = Request.Builder()
+            .url("${target.base}/api/camera_proxy/$entityId")
+            .header("Authorization", "Bearer ${target.token}")
+            .build()
+        try {
+            http.newBuilder().readTimeout(15, TimeUnit.SECONDS).build().newCall(request).execute().use { r ->
+                if (r.isSuccessful) r.body?.bytes()?.takeIf { it.size in 1..MAX_SNAPSHOT_BYTES } else null
+            }
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
     private sealed interface Outcome {
         data class Fatal(val message: String) : Outcome
         data class Dropped(val message: String, val live: HaFeed.Live?) : Outcome
@@ -128,6 +171,7 @@ class HaDashboardRepository @Inject constructor(
                 return Outcome.Dropped("Couldn't reach Home Assistant — check that the server is up and, away from home, that the tailnet node is connected.", null)
             }
             current = session
+            httpBase = HttpBase(lease.wsUrl.replaceFirst("ws", "http").removeSuffix("/api/websocket"), lease.token())
             emit(HaFeed.Connecting("Loading your home…"))
             val registry: HaRegistry
             val events: kotlinx.coroutines.channels.Channel<JsonObject>
@@ -173,7 +217,10 @@ class HaDashboardRepository @Inject constructor(
             return Outcome.Dropped("The connection to Home Assistant was lost.", live)
         } finally {
             session?.close()
-            if (current === session) current = null
+            if (current === session) {
+                current = null
+                httpBase = null
+            }
             lease.release()
         }
     }
@@ -187,5 +234,58 @@ class HaDashboardRepository @Inject constructor(
     private companion object {
         const val MAX_RETRIES = 4
         const val FIRST_EVENT_TIMEOUT_MS = 20_000L
+        const val MAX_SNAPSHOT_BYTES = 8_000_000
     }
 }
+
+/** One line of a to-do list. */
+data class HaTodoItem(val summary: String, val done: Boolean, val due: String?)
+
+/** Asks [steps] of Home Assistant, one command each, and gathers what comes back. Read-only. */
+internal suspend fun HaSession.fetch(steps: List<HaFetchStep>): HaFetchResult {
+    var history = emptyMap<String, List<HaPoint>>()
+    var stats = emptyMap<String, List<HaStatBucket>>()
+    for (step in steps) {
+        when (step) {
+            is HaFetchStep.History -> history = history + HaHistoryParser.parseHistory(
+                request(
+                    "history/history_during_period",
+                    buildJsonObject {
+                        put("start_time", Instant.ofEpochMilli(step.startMs).toString())
+                        put("end_time", Instant.ofEpochMilli(step.endMs).toString())
+                        put("entity_ids", buildJsonArray { step.entityIds.forEach { add(JsonPrimitive(it)) } })
+                        put("minimal_response", true)
+                        put("no_attributes", true)
+                        put("significant_changes_only", false)
+                    },
+                    HISTORY_TIMEOUT_MS,
+                ),
+            )
+            is HaFetchStep.Stats -> stats = stats + HaHistoryParser.parseStatistics(
+                request(
+                    "recorder/statistics_during_period",
+                    buildJsonObject {
+                        put("start_time", Instant.ofEpochMilli(step.startMs).toString())
+                        put("end_time", Instant.ofEpochMilli(step.endMs).toString())
+                        put("statistic_ids", buildJsonArray { step.entityIds.forEach { add(JsonPrimitive(it)) } })
+                        put("period", step.period)
+                        put("types", buildJsonArray { step.types.forEach { add(JsonPrimitive(it)) } })
+                    },
+                    HISTORY_TIMEOUT_MS,
+                ),
+            )
+        }
+    }
+    return HaFetchResult(history, stats)
+}
+
+internal suspend fun HaSession.todoItems(entityId: String): List<HaTodoItem> {
+    val result = request("todo/item/list", buildJsonObject { put("entity_id", entityId) }) as? JsonObject
+    return ((result?.get("items") as? JsonArray) ?: return emptyList()).mapNotNull { row ->
+        val o = row as? JsonObject ?: return@mapNotNull null
+        val summary = (o["summary"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        HaTodoItem(summary, (o["status"] as? JsonPrimitive)?.contentOrNull == "completed", (o["due"] as? JsonPrimitive)?.contentOrNull)
+    }
+}
+
+private const val HISTORY_TIMEOUT_MS = 30_000L

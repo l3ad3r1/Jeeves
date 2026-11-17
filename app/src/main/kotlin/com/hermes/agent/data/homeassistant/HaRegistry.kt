@@ -61,6 +61,22 @@ class HaRegistry(
     fun deviceNameOf(entityId: String): String? =
         entities[entityId]?.deviceId?.let { devices[it]?.name }?.takeIf { it.isNotBlank() }
 
+    /** The device an entity directly belongs to. */
+    fun deviceIdOf(entityId: String): String? = entities[entityId]?.deviceId?.takeIf { it in devices }
+
+    /** The topmost device above [deviceId] (itself when it has no parent): a power strip for one of its sockets. */
+    fun rootDeviceOf(deviceId: String): String {
+        var current = deviceId
+        val seen = HashSet<String>()
+        while (seen.add(current)) {
+            val parent = devices[current]?.parentId?.takeIf { it in devices } ?: break
+            current = parent
+        }
+        return current
+    }
+
+    fun deviceName(deviceId: String): String? = devices[deviceId]?.name?.takeIf { it.isNotBlank() }
+
     companion object {
         fun parse(areas: JsonElement?, entities: JsonElement?, devices: JsonElement?): HaRegistry = HaRegistry(
             areas = (areas as? JsonArray).objects().mapNotNull {
