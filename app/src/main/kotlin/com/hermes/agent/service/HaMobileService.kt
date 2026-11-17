@@ -17,9 +17,13 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.hermes.agent.MainActivity
 import com.hermes.agent.R
+import com.hermes.agent.data.hamobile.HaLinkState
 import com.hermes.agent.data.hamobile.HaMobileClient
 import com.hermes.agent.data.hamobile.HaMobileStore
 import com.hermes.agent.data.hamobile.HaPushChannel
+import com.hermes.agent.data.hamobile.haLinkText
+import com.hermes.agent.data.hamobile.haStartFailure
+import com.hermes.agent.data.remote.TailnetNode
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,14 +33,18 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 
 /**
  * Hosts the Home Assistant push WebSocket. Runs only while Jeeves is registered as a Home
- * Assistant mobile_app device; the persistent notification is minimum-prominence and says whether
- * the channel is connected. Typed `remoteMessaging`, which (unlike `dataSync`) has no time limit
+ * Assistant mobile_app device; the persistent notification is minimum-prominence and says what the
+ * link is doing right now. Typed `remoteMessaging`, which (unlike `dataSync`) has no time limit
  * and may be started from BOOT_COMPLETED.
+ *
+ * Location is deliberately not part of this service: nothing here needs the location permission,
+ * so a revoked or one-time grant can never stop the socket.
  */
 @AndroidEntryPoint
 class HaMobileService : Service() {
@@ -44,6 +52,7 @@ class HaMobileService : Service() {
     @Inject lateinit var channel: HaPushChannel
     @Inject lateinit var store: HaMobileStore
     @Inject lateinit var client: HaMobileClient
+    @Inject lateinit var tailnet: TailnetNode
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
@@ -53,7 +62,10 @@ class HaMobileService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         createChannel()
+        // A new service instance has not connected yet, whatever an earlier one left behind.
+        store.setLink(HaLinkState.Connecting)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -63,19 +75,38 @@ class HaMobileService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(STATE_CONNECTING), type())
+        // Must come first: after startForegroundService() Android allows only a few seconds. From a
+        // background start (sticky restart after a kill, a worker) it may refuse and throw; that
+        // has to end the service quietly and tell the user, never crash the app.
+        try {
+            ServiceCompat.startForeground(
+                this, NOTIFICATION_ID, notification(haLinkText(store.link.value, System.currentTimeMillis())), type(),
+            )
+        } catch (t: Throwable) {
+            Timber.tag(TAG).w("startForeground refused: ${t.javaClass.simpleName}")
+            reportStartFailure(this, t)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // Running again: drop the "link stopped, open Jeeves" error and its notification.
+        store.clearStartFailure()
+        getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID)
         if (loop?.isActive != true) {
             loop = scope.launch {
+                // The service must not depend on the UI having started the embedded tailnet node.
+                withContext(Dispatchers.IO) { runCatching { tailnet.startIfEnabled() } }
                 runCatching { channel.runForever(this) }
                     .onFailure { Timber.tag(TAG).w("push loop ended: ${it.javaClass.simpleName}") }
-                // Ended for good (token rejected, device removed, unregistered): leave quietly.
-                store.setConnected(false)
+                // Ended for good (token rejected, device removed, unregistered): leave, and say why.
+                val reason = store.state().channelError.ifBlank { "the push loop ended" }
+                store.setLink(HaLinkState.Stopped(reason))
+                if (store.registered) postAlert(this@HaMobileService, "Home Assistant link stopped: $reason")
                 stopSelf()
             }
             statusJob = scope.launch {
-                store.connected.collectLatest { connected ->
+                store.link.collectLatest { link ->
                     getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification(if (connected) STATE_CONNECTED else STATE_CONNECTING))
+                        .notify(NOTIFICATION_ID, notification(haLinkText(link, System.currentTimeMillis())))
                 }
             }
             registerNetworkCallback()
@@ -138,7 +169,8 @@ class HaMobileService : Service() {
 
     override fun onDestroy() {
         callback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }
-        store.setConnected(false)
+        running = false
+        store.setLink(HaLinkState.Stopped("service stopped"))
         scope.cancel()
         super.onDestroy()
     }
@@ -147,18 +179,75 @@ class HaMobileService : Service() {
         private const val TAG = "HaMobile"
         const val CHANNEL_ID = "jeeves_ha_mobile"
         const val NOTIFICATION_ID = 9032
+        const val ALERT_CHANNEL_ID = "jeeves_ha_mobile_alert"
+        const val ALERT_NOTIFICATION_ID = 9034
         const val ACTION_STOP = "com.jeeves.app.action.HA_MOBILE_STOP"
-        private const val STATE_CONNECTED = "Connected: notifications will arrive"
-        private const val STATE_CONNECTING = "Connecting..."
         private const val NETWORK_SETTLE_MS = 5_000L
 
-        /** Starts the service; false when Android refuses (app in the background without an exemption). */
-        fun start(context: Context): Boolean = runCatching {
-            ContextCompat.startForegroundService(context, Intent(context, HaMobileService::class.java))
-        }.onFailure { Timber.tag(TAG).w("service not started: ${it.javaClass.simpleName}") }.isSuccess
+        /** True while a service instance is alive in this process (set in onCreate, cleared in onDestroy). */
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        /**
+         * Starts the service; false when Android refuses (app in the background without an
+         * exemption). A refusal is recorded for Settings and answered with an ordinary
+         * notification asking the user to open Jeeves; it is never thrown.
+         */
+        fun start(context: Context): Boolean {
+            val app = context.applicationContext
+            return try {
+                ContextCompat.startForegroundService(app, Intent(app, HaMobileService::class.java))
+                true
+            } catch (t: Throwable) {
+                Timber.tag(TAG).w("service not started: ${t.javaClass.simpleName}")
+                reportStartFailure(app, t)
+                false
+            }
+        }
+
+        /** Starts the service unless one is already alive in this process (periodic worker, receivers). */
+        fun ensureRunning(context: Context): Boolean = running || start(context)
 
         fun stop(context: Context) {
             runCatching { context.stopService(Intent(context, HaMobileService::class.java)) }
+            runCatching { context.getSystemService(NotificationManager::class.java).cancel(ALERT_NOTIFICATION_ID) }
+        }
+
+        private fun reportStartFailure(context: Context, error: Throwable) {
+            val failure = haStartFailure(error)
+            // A throwaway store is fine here: only the persisted error has to reach Settings.
+            runCatching { HaMobileStore(context.applicationContext).recordChannelError(failure.status, System.currentTimeMillis()) }
+            postAlert(context, failure.status)
+        }
+
+        /** An ordinary, dismissible notification (not the ongoing one) that opens Jeeves. */
+        private fun postAlert(context: Context, text: String) {
+            runCatching {
+                val app = context.applicationContext
+                val nm = app.getSystemService(NotificationManager::class.java)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(ALERT_CHANNEL_ID, "Home Assistant link problems", NotificationManager.IMPORTANCE_DEFAULT),
+                    )
+                }
+                val open = PendingIntent.getActivity(
+                    app, 1, Intent(app, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+                nm.notify(
+                    ALERT_NOTIFICATION_ID,
+                    NotificationCompat.Builder(app, ALERT_CHANNEL_ID)
+                        .setContentTitle("Home Assistant")
+                        .setContentText(text)
+                        .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                        .setSmallIcon(R.mipmap.ic_launcher)
+                        .setContentIntent(open)
+                        .setAutoCancel(true)
+                        .setOnlyAlertOnce(true)
+                        .build(),
+                )
+            }.onFailure { Timber.tag(TAG).w("alert not posted: ${it.javaClass.simpleName}") }
         }
     }
 }

@@ -36,7 +36,10 @@ class HaMobileReceiver : BroadcastReceiver() {
                 return
             }
             when (event) {
-                HaMobileEvent.MOVED -> scheduler.enqueueLocation()
+                HaMobileEvent.MOVED -> {
+                    scheduler.ensureService()
+                    scheduler.enqueueLocation()
+                }
                 HaMobileEvent.REARM -> {
                     scheduler.apply()
                     scheduler.enqueueLocation(force = true)

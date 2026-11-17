@@ -66,6 +66,7 @@ class HaPushChannel @Inject constructor(
         var attempt = 0
         while (scope.isActive && store.registered) {
             kick.tryReceive()
+            store.setLink(HaLinkState.Connecting)
             val outcome = try {
                 connectOnce(scope)
             } catch (e: CancellationException) {
@@ -73,9 +74,9 @@ class HaPushChannel @Inject constructor(
             } catch (e: Exception) {
                 HaPushOutcome(false, false, "connection error (${e.javaClass.simpleName})")
             }
-            store.setConnected(false)
             if (outcome.fatal) {
                 store.recordChannelError(outcome.reason, System.currentTimeMillis())
+                store.setLink(HaLinkState.Stopped(outcome.reason))
                 return
             }
             if (outcome.subscribed) attempt = 0 else {
@@ -83,6 +84,7 @@ class HaPushChannel @Inject constructor(
                 attempt++
             }
             val wait = HaBackoff.delayMs(if (outcome.subscribed) 0 else attempt - 1, Random.nextDouble())
+            store.setLink(HaLinkState.Reconnecting(System.currentTimeMillis() + wait))
             withTimeoutOrNull(wait) { kick.receive() }
         }
     }
@@ -117,7 +119,8 @@ class HaPushChannel @Inject constructor(
                             is HaWsAction.Send -> webSocket.send(action.text)
                             HaWsAction.Subscribed -> {
                                 subscribed.set(true)
-                                store.setConnected(true)
+                                store.setLink(HaLinkState.Connected)
+                                store.recordLinkAlive(System.currentTimeMillis())
                                 store.clearChannelError()
                             }
                             is HaWsAction.Push -> handle(webSocket, protocol, action.push, scope)
@@ -129,6 +132,13 @@ class HaPushChannel @Inject constructor(
                             )
                         }
                     }
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    // The server hung up. OkHttp reports onClosed only after we answer the close
+                    // frame, so without this the link could sit "connected" on a dead socket.
+                    webSocket.close(code, null)
+                    done.complete(HaPushOutcome(subscribed.get(), false, "connection closed"))
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -152,6 +162,7 @@ class HaPushChannel @Inject constructor(
         // HA tears the channel down if a push is not confirmed within 10 s, so confirm first.
         push.confirmId?.let { ws.send(protocol.confirmFrame(it)) }
         val now = System.currentTimeMillis()
+        store.recordLinkAlive(now)
         when (push) {
             is HaPush.Show -> {
                 if (notifier.show(push)) store.recordNotification(now)

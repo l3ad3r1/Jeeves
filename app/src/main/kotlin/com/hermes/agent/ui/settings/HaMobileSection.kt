@@ -14,6 +14,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import com.hermes.agent.data.hamobile.haLinkText
+import com.hermes.agent.data.hamobile.haLocationHint
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,11 +195,15 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                     color = muted,
                 )
                 Text(
-                    text = "Notification channel: " + (if (state.channelConnected) "connected" else "disconnected") +
+                    text = "Notification channel: " + haLinkText(state.link, System.currentTimeMillis()) +
+                        (if (state.lastLinkAt > 0) ", last confirmed ${clock(state.lastLinkAt)}" else "") +
                         if (state.lastNotificationAt > 0) ", last notification ${clock(state.lastNotificationAt)}" else ", none received yet",
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
                 )
+                haLocationHint(permissions.fineLocation, permissions.backgroundLocation)?.let { hint ->
+                    Text(text = hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
                 if (state.channelError.isNotBlank()) {
                     Text(
                         text = "Notification channel error: ${state.channelError}" + if (state.channelErrorAt > 0) " (${clock(state.channelErrorAt)})" else "",

@@ -39,9 +39,13 @@ class HaMobileLocationWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
     private val client: HaMobileClient,
+    private val scheduler: HaMobileScheduler,
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        // First, and independent of location: notifications must not depend on a location grant.
+        runCatching { scheduler.ensureService() }
+            .onFailure { Timber.tag("HaMobile").w("service check failed: ${it.javaClass.simpleName}") }
         try {
             client.reportLocation(force = inputData.getBoolean(KEY_FORCE, true))
         } catch (e: CancellationException) {
@@ -108,6 +112,16 @@ class HaMobileScheduler(
             locations.stopUpdates()
             HaMobileService.stop(context)
         }
+    }
+
+    /**
+     * Brings the push service back if the process was killed and nothing restarted it. Cheap when
+     * it is running. Called by the 15-minute worker and the movement receiver: a background start
+     * is allowed for an app on the battery-optimisation allow-list, and refused otherwise, in
+     * which case the user is told to open Jeeves.
+     */
+    fun ensureService() {
+        if (store.registered) HaMobileService.ensureRunning(context)
     }
 
     /** An expedited report now. KEEP: a run already queued or running reads the freshest fix anyway. */

@@ -131,7 +131,7 @@ class HaMobileClient @Inject constructor(
         sendLock.withLock {
             if (!store.registered) return@withLock "not registered"
             if (!force && now() - lastSentAt < MIN_GAP_MS) return@withLock "throttled"
-            if (!locations.hasFine()) return fail("location permission is not granted", now())
+            if (!locations.hasFine()) return fail("location not allowed", now())
             val fix = try {
                 locations.freshFix(now)
             } catch (e: CancellationException) {

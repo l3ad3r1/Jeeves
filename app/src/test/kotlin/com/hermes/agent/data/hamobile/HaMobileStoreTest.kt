@@ -78,7 +78,7 @@ class HaMobileStoreTest {
         store.recordNotification(6L)
         store.recordLocationError("boom", 7L)
         store.recordChannelError("down", 8L)
-        store.setConnected(true)
+        store.setLink(HaLinkState.Connected)
         store.clearRegistration()
         assertFalse(store.registered)
         val s = store.state()

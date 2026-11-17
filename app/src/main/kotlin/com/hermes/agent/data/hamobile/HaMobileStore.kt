@@ -32,6 +32,10 @@ data class HaMobileUiState(
     val channelError: String,
     val channelErrorAt: Long,
     val channelConnected: Boolean,
+    /** The live link state (in memory, reset on every process start). */
+    val link: HaLinkState,
+    /** When the push socket last subscribed or delivered a message; 0 when never. */
+    val lastLinkAt: Long,
 )
 
 /**
@@ -51,12 +55,23 @@ class HaMobileStore(
     constructor(@ApplicationContext context: Context) :
         this(JeevesSettings.prefs(context), KeystoreSecretCipher())
 
-    private val _connected = MutableStateFlow(false)
+    private val _link = MutableStateFlow<HaLinkState>(HaLinkState.Stopped(HA_LINK_NOT_RUNNING))
 
-    /** Whether the push channel is subscribed right now. In memory on purpose: a dead process is not connected. */
-    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+    /**
+     * What the push link is doing right now. In memory on purpose: a dead process is not connected,
+     * so a fresh process always starts at Stopped and only the service moves it on.
+     */
+    val link: StateFlow<HaLinkState> = _link.asStateFlow()
 
-    fun setConnected(value: Boolean) { _connected.value = value }
+    fun setLink(value: HaLinkState) { _link.value = value }
+
+    /** The socket delivered something (subscribe or a push): remembered across restarts for the status line. */
+    fun recordLinkAlive(at: Long) { prefs.edit().putLong(KEY_LINK_AT, at).apply() }
+
+    /** Drops the "link stopped, open Jeeves" error once the service has started again. */
+    fun clearStartFailure() {
+        if (prefs.getString(KEY_CH_ERROR, "") == HA_LINK_STOPPED_OPEN_JEEVES) clearChannelError()
+    }
 
     var deviceName: String
         get() = prefs.getString(KEY_NAME, DEFAULT_NAME).orEmpty().ifBlank { DEFAULT_NAME }
@@ -81,8 +96,8 @@ class HaMobileStore(
     /** Forget the registration and everything learned from it. HA's device must be deleted by hand. */
     fun clearRegistration() {
         prefs.edit().remove(KEY_WEBHOOK).remove(KEY_SENSORS).remove(KEY_LOC_AT).remove(KEY_LOC_ACC)
-            .remove(KEY_NOTIF_AT).remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).apply()
-        _connected.value = false
+            .remove(KEY_NOTIF_AT).remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).remove(KEY_LINK_AT).apply()
+        _link.value = HaLinkState.Stopped(HA_LINK_NOT_RUNNING)
     }
 
     /** The unsealed id, for the client and the push channel only. Empty when none is saved or it cannot be opened. */
@@ -113,7 +128,7 @@ class HaMobileStore(
         prefs.edit().remove(KEY_ERROR).remove(KEY_ERROR_AT).remove(KEY_CH_ERROR).remove(KEY_CH_ERROR_AT).apply()
     }
 
-    fun state(connected: Boolean = _connected.value) = HaMobileUiState(
+    fun state(link: HaLinkState = _link.value) = HaMobileUiState(
         registered = registered,
         deviceName = deviceName,
         lastLocationAt = prefs.getLong(KEY_LOC_AT, 0L),
@@ -123,7 +138,9 @@ class HaMobileStore(
         lastErrorAt = prefs.getLong(KEY_ERROR_AT, 0L),
         channelError = prefs.getString(KEY_CH_ERROR, "").orEmpty(),
         channelErrorAt = prefs.getLong(KEY_CH_ERROR_AT, 0L),
-        channelConnected = connected,
+        channelConnected = link == HaLinkState.Connected,
+        link = link,
+        lastLinkAt = prefs.getLong(KEY_LINK_AT, 0L),
     )
 
     fun stateFlow(): Flow<HaMobileUiState> {
@@ -135,7 +152,7 @@ class HaMobileStore(
             trySend(Unit)
             awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
         }
-        return combine(prefsFlow, _connected) { _, c -> state(c) }.conflate()
+        return combine(prefsFlow, _link) { _, l -> state(l) }.conflate()
     }
 
     companion object {
@@ -151,6 +168,7 @@ class HaMobileStore(
         private const val KEY_ERROR_AT = "ha_mobile_error_at"
         private const val KEY_CH_ERROR = "ha_mobile_ch_error"
         private const val KEY_CH_ERROR_AT = "ha_mobile_ch_error_at"
+        private const val KEY_LINK_AT = "ha_mobile_link_at"
 
         /** Trimmed, single-spaced, at most 40 characters; blank falls back to the default. */
         fun normalizeName(raw: String): String =
