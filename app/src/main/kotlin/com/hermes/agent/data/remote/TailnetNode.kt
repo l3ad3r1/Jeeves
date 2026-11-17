@@ -55,6 +55,7 @@ class TailnetNode @Inject constructor(
 
     fun stop() {
         cached = null
+        synchronized(forwardLock) { leases.clear() }
         if (SUPPORTED) Tsbridge.stop()
         prefs.edit().putBoolean(KEY_AUTOSTART, false).apply()
     }
@@ -160,28 +161,44 @@ class TailnetNode @Inject constructor(
         )
     }
 
+    private val leases = ForwardLeases()
+    private val forwardLock = Any()
+
     /**
-     * For a WebView, which cannot use the token-protected proxy and cannot resolve `.ts.net`
-     * names: opens a loopback TCP forward to [hostPort] ("host:port", a tailnet host) inside the
-     * node and returns its "127.0.0.1:port". Waits for the node to be connected, at most
-     * [timeoutMs]; null when it is not, or on a device without the node. The forward has no
-     * credential of its own, so callers must only pass the saved Home Assistant address, and call
-     * [releaseForward] when the screen is left.
+     * Opens (or joins) a loopback TCP forward to [hostPort] ("host:port", a tailnet host) inside
+     * the node and returns its "127.0.0.1:port"; used by the WebView and by WebSocket clients, which
+     * cannot use the token-protected proxy nor resolve `.ts.net` names. Waits for the node to be
+     * connected, at most [timeoutMs]; null when it is not, or on a device without the node.
+     *
+     * The forward is shared: [owner] is registered as a user of it, and it stays open until every
+     * owner has called [releaseForward]. Asking again with the same owner is harmless. The forward
+     * has no credential of its own, so callers must only pass the saved Home Assistant address.
      */
-    suspend fun forward(hostPort: String, timeoutMs: Long = 30_000): String? {
+    suspend fun acquireForward(hostPort: String, owner: Any, timeoutMs: Long = 30_000): String? {
         if (!SUPPORTED) return null
         val up = awaitRunning(timeoutMs) && kotlinx.coroutines.withTimeoutOrNull(timeoutMs) {
             while (status().state != "Running") kotlinx.coroutines.delay(500)
             true
         } == true
         if (!up) return null
-        return runCatching { Tsbridge.forward(hostPort) }
-            .onFailure { Timber.tag(TAG).w(it, "tailnet forward failed") }
-            .getOrNull()
+        // Open and register under one lock so a concurrent last-owner release cannot close the
+        // listener between this call getting its address and being counted as a user of it.
+        synchronized(forwardLock) {
+            val addr = runCatching { Tsbridge.forward(hostPort) }
+                .onFailure { Timber.tag(TAG).w(it, "tailnet forward failed") }
+                .getOrNull()
+            if (addr != null) leases.acquire(hostPort, owner)
+            return addr
+        }
     }
 
-    fun releaseForward(hostPort: String) {
-        if (SUPPORTED) runCatching { Tsbridge.stopForward(hostPort) }
+    /** [owner] is done with the forward; it closes only if nobody else still uses it. */
+    fun releaseForward(hostPort: String, owner: Any) {
+        synchronized(forwardLock) {
+            if (leases.release(hostPort, owner) && SUPPORTED) {
+                runCatching { Tsbridge.stopForward(hostPort) }
+            }
+        }
     }
 
     private fun proxyAddress(): InetSocketAddress? {

@@ -1,8 +1,5 @@
 package com.hermes.agent.data.hamobile
 
-import com.hermes.agent.data.remote.TailnetNode
-import com.hermes.agent.domain.settings.SettingsRepository
-import com.hermes.agent.ui.dashboard.haForwardTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -37,15 +34,14 @@ internal data class HaPushOutcome(
  * reconnect, so a stale socket's callback can never start a second connection.
  *
  * A tailnet host is reached through a loopback forward in the embedded node (OkHttp cannot open a
- * WebSocket through the node's HTTP proxy). The forward is requested afresh on every attempt and
- * never released here: the dashboard screen releases its own, which would close this socket, and
- * the next attempt simply asks again.
+ * WebSocket through the node's HTTP proxy), resolved by [HaEndpoint]. The forward is shared with the
+ * dashboard screens: this channel registers as its own owner on every attempt and gives its claim
+ * back only when [runForever] ends, so a screen leaving never closes this socket.
  */
 @Singleton
 class HaPushChannel @Inject constructor(
     private val store: HaMobileStore,
-    private val settings: SettingsRepository,
-    private val tailnet: TailnetNode,
+    private val endpoint: HaEndpoint,
     private val notifier: HaMobileNotifier,
     private val client: HaMobileClient,
 ) {
@@ -63,6 +59,18 @@ class HaPushChannel @Inject constructor(
     fun reconnectNow() { kick.trySend(Unit) }
 
     suspend fun runForever(scope: CoroutineScope) {
+        try {
+            loop(scope)
+        } finally {
+            lease?.release()
+            lease = null
+        }
+    }
+
+    /** This channel's claim on the shared forward, held between attempts. */
+    @Volatile private var lease: HaEndpointLease? = null
+
+    private suspend fun loop(scope: CoroutineScope) {
         var attempt = 0
         while (scope.isActive && store.registered) {
             kick.tryReceive()
@@ -90,22 +98,16 @@ class HaPushChannel @Inject constructor(
     }
 
     private suspend fun connectOnce(scope: CoroutineScope): HaPushOutcome {
-        val s = settings.current()
-        val base = HaMobileUrls.base(s.homeAssistantUrl)
-            ?: return HaPushOutcome(false, true, "the Home Assistant URL is not set")
-        val token = s.homeAssistantToken.trim()
-        if (token.isEmpty()) return HaPushOutcome(false, true, "no Home Assistant access token saved")
         val webhookId = store.webhookId()
         if (webhookId.isEmpty()) return HaPushOutcome(false, true, "not registered")
-
-        val forwardTarget = haForwardTarget(base)
-        val url = if (forwardTarget != null) {
-            val addr = tailnet.forward(forwardTarget, FORWARD_WAIT_MS)
-                ?: return HaPushOutcome(false, false, "tailnet node is not running")
-            HaMobileUrls.websocketViaForward(addr)
-        } else {
-            HaMobileUrls.websocket(base)
+        val resolved = endpoint.resolve(owner = this)
+        val ep = resolved.getOrNull() ?: run {
+            val failure = (resolved.exceptionOrNull() as? HaEndpointException)?.failure
+            return HaPushOutcome(false, failure?.fatal ?: false, failure?.reason ?: "no endpoint")
         }
+        lease = ep
+        val url = ep.wsUrl
+        val token = ep.token()
 
         val protocol = HaPushProtocol(token, webhookId)
         val done = CompletableDeferred<HaPushOutcome>()
@@ -179,7 +181,6 @@ class HaPushChannel @Inject constructor(
 
     private companion object {
         const val PING_SECONDS = 30L
-        const val FORWARD_WAIT_MS = 20_000L
         val FATAL_CODES = setOf("not_found", "unauthorized")
     }
 }

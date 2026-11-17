@@ -1,5 +1,37 @@
 # Jeeves — Progress
 
+## 2026-11-17 — native Home Assistant dashboard (feature/ha-native-dashboard)
+
+The Home tile "Home Assistant" now opens a native Jeeves screen instead of HA's web page (the web
+UI is the "Open full Home Assistant" fallback, route `ha_web`). Data comes from HA's WebSocket:
+`config/{area,entity,device}_registry/list` once, then `subscribe_entities` (compressed diffs) for
+live updates; actions are `call_service` on the same socket. The socket is open only while the
+screen is visible (`WhileSubscribed(5s)`), separate from the push socket. Header (greeting, presence,
+weather, health chips), favourites, collapsible per-area sections (tiles + sensor rows + an
+"Unavailable (N)" group), diagnostic/config/hidden entities held back behind "Show all", long-press
+detail sheet (attributes, brightness, pin, "ask before switching off").
+
+Shared forward fix: `TailnetNode` forwards are now leased per owner (`ForwardLeases`); the push
+loop, the WebView screen and the native screen each hold their own claim and the forward closes
+only when the last one lets go (before, leaving the WebView screen closed the push socket's forward).
+
+Safety: turning OFF a switch whose name or id has the words "home assistant", "brains", "router",
+"interloper" or "pi" asks first (`HaSafety.PROTECTED_WORDS`, at the user's request), and any
+switch/light/input_boolean can be added from the sheet. Tiles and the sheet share one choke point
+(`HaDashboardViewModel.setOn`).
+
+**VERIFIED:** unit tests for the diff reducer, area resolution (entity, device, parent device),
+grouping/hiding, name cleanup, the ask-before-off rule, forward leases, the WebSocket session
+(MockWebServer: auth, auth_invalid, call_service framing, refusal, events, loss), tap/rollback in
+the view model. The model builder was also run read-only against the live instance's registries and
+states (sockets land in their room via the parent device; no service was called).
+
+- [ ] UNVERIFIED on a device: how the screen looks in Classic/Cortex/Material You, light and dark
+- [ ] UNVERIFIED on a device: real toggles, scripts and scenes; the confirm dialog; pull-to-refresh
+- [ ] UNVERIFIED on a device: the push socket survives opening and leaving the dashboard/WebView
+- [ ] UNVERIFIED: the Home tile and the "Show on Home screen" setting still lead to the new screen
+- [ ] Buttons, automations, cover/lock/climate/media_player controls are not part of this screen yet
+
 ## 2026-11-08 — release 1.1.7 (1e6ef8f) on the S24 Ultra; debug app removed
 
 Signed release APK built by a Sonnet subagent from E:/jb (signer 99255c31, versionCode 115) and

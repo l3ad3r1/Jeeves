@@ -294,7 +294,14 @@ fun HermesNavGraph(
                 PostOfficeThreadScreen(onBack = { navController.popBackStack() })
             }
             composable("ha_dashboard") {
-                com.hermes.agent.ui.dashboard.HaDashboardScreen(onBack = { navController.popBackStack() })
+                com.hermes.agent.ui.dashboard.HaDashboardScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenWeb = { navController.navigate("ha_web") },
+                )
+            }
+            // Home Assistant's own web UI: the "Open full Home Assistant" fallback of the native screen.
+            composable("ha_web") {
+                com.hermes.agent.ui.dashboard.HaWebDashboardScreen(onBack = { navController.popBackStack() })
             }
             composable(TopLevelDestination.CONVERSATIONS.route) {
                 SessionBrowserScreen(
