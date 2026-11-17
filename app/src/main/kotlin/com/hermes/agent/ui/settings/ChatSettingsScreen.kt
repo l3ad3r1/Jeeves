@@ -71,6 +71,12 @@ fun ChatSettingsScreen(
                         "Show the \"Thought for …\" chip above replies where the model worked something out first. " +
                             "Tap the chip to read it.",
                     )
+                    PrefToggle(
+                        ChatDisplay.Pref.READ_REPLIES_ALOUD,
+                        "Read replies aloud",
+                        "Speak each reply as it comes in. Voice chat always speaks, and Jeeves can still " +
+                            "speak when it decides to.",
+                    )
                     ToggleRow(
                         title = "Show tool call details",
                         subtitle = "See what Jeeves does mid-reply (web search, calendar, etc.) " +

@@ -149,6 +149,8 @@ class HermesAppStartup private constructor(private val app: Application) {
         runCatching {
             voiceOutputManagerProvider.get().apply {
                 preferredVoices = JEEVES_VOICES
+                // The phone-voice fallback matches the Butler voice's pace (10% slower).
+                speechRate = 0.9f
                 speaker = butlerReplyVoiceProvider.get()
             }
         }

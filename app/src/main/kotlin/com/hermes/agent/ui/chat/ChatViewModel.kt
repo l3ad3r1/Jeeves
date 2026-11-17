@@ -23,6 +23,9 @@ import com.hermes.agent.domain.model.Message
 import com.hermes.agent.domain.model.MessageRole
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -62,6 +65,7 @@ class ChatViewModel @Inject constructor(
     private val chatTitler: com.hermes.agent.data.chat.ChatTitler? = null,
     private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
         com.hermes.agent.data.tools.SubagentMonitor(),
+    private val readAloud: ChatReadAloud? = null,
 ) : ViewModel() {
 
     /** Subagents `delegate` is running for this turn, for the live card above the composer. */
@@ -463,6 +467,8 @@ class ChatViewModel @Inject constructor(
         // Each turn is spoken from its own start. A cancelled or failed turn never
         // reaches ReplyComplete, so the offset is reset here, not only there.
         spokenTextLength = 0
+        // A new turn never talks over the last one: silence what is still being read.
+        stopReplySpeech()
         sendJob = viewModelScope.launch {
             try {
                 if (isFirstTurn && titleIsDefault && trimmed.isNotEmpty()) {
@@ -600,7 +606,9 @@ class ChatViewModel @Inject constructor(
                 // can safely take the microphone back. Speaking here as well
                 // would say everything twice and give no such signal.
                 val alreadySpoke = _ephemeral.value.toolCalls.any { it.name == "speak" }
-                if (!alreadySpoke && !_voiceChatActive.value && voiceOutputManager.isAvailable()) {
+                if (!alreadySpoke && !_voiceChatActive.value && readAloud?.enabled() == true &&
+                    voiceOutputManager.isAvailable()
+                ) {
                     val unreadText = acc.substring(spokenTextLength.coerceAtMost(acc.length))
                     val lastBoundary = sentenceRegex.findAll(unreadText).lastOrNull()
                     if (lastBoundary != null) {
@@ -623,7 +631,7 @@ class ChatViewModel @Inject constructor(
                     // microphone. If the agent used the `speak` tool it has
                     // already said its piece, so just listen.
                     if (alreadySpoke) listenForNextTurn() else speakThenListen(event.finalText)
-                } else if (!alreadySpoke) {
+                } else if (!alreadySpoke && readAloud?.enabled() == true) {
                     val unreadText = event.finalText.substring(spokenTextLength.coerceAtMost(event.finalText.length))
                     if (unreadText.isNotBlank()) {
                         speakReply(unreadText)
@@ -659,6 +667,7 @@ class ChatViewModel @Inject constructor(
         sendJob = null
         retryJob?.cancel()
         retryJob = null
+        stopReplySpeech()
         _ephemeral.value = ChatEphemeralState()
         // Stop ends the reply, not hands-free mode: listen for the next turn.
         if (_voiceChatActive.value) listenForNextTurn()
@@ -882,19 +891,37 @@ class ChatViewModel @Inject constructor(
         _isListening.value = false
     }
 
+    /**
+     * Reply chunks are spoken one at a time, in order. Each chunk used to start its own coroutine,
+     * so the sentences of one reply (and the next reply) could play on top of each other.
+     */
+    private val replySpeech = Channel<String>(Channel.UNLIMITED)
+    private var replySpeechJob: Job? = null
+
     private fun speakReply(text: String) {
         if (text.isBlank()) return
-        voiceOutputManager.initialize { ready ->
-            if (ready) {
-                viewModelScope.launch {
-                    voiceOutputManager.speak(text).collect { /* UI could track playing state here */ }
+        replySpeech.trySend(text)
+        if (replySpeechJob?.isActive == true) return
+        replySpeechJob = viewModelScope.launch {
+            for (chunk in replySpeech) {
+                val ready = suspendCancellableCoroutine { cont ->
+                    voiceOutputManager.initialize { ok -> if (cont.isActive) cont.resume(ok) }
                 }
+                if (ready) voiceOutputManager.speak(chunk).collect { /* UI could track playing state here */ }
             }
         }
     }
 
-    fun stopSpeech() {
+    /** Silence a reply being read and forget the chunks still waiting behind it. */
+    private fun stopReplySpeech() {
+        replySpeechJob?.cancel()
+        replySpeechJob = null
+        while (replySpeech.tryReceive().isSuccess) { /* drop queued chunks */ }
         voiceOutputManager.stop()
+    }
+
+    fun stopSpeech() {
+        stopReplySpeech()
     }
 
     private companion object {

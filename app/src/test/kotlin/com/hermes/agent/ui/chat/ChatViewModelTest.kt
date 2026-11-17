@@ -19,6 +19,8 @@ import com.hermes.agent.domain.repository.ExecutionPlanRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,6 +86,7 @@ class ChatViewModelTest {
         settingsRepository: SettingsRepository = fakeSettingsRepository(),
         planRepository: ExecutionPlanRepository? = null,
         voiceOutputManager: VoiceOutputManager = mockk(relaxed = true),
+        readAloud: ChatReadAloud? = null,
     ): ChatViewModel {
         val plans = planRepository ?: mockk<ExecutionPlanRepository>(relaxed = true).also {
             every { it.observeLatest(conversationId) } returns flowOf(null)
@@ -104,7 +107,8 @@ class ChatViewModelTest {
         sessionRepository = mockk<com.hermes.agent.data.repository.SessionRepository>(relaxed = true),
         ultraSkillInterceptor = mockk<com.hermes.agent.domain.agent.UltraSkillInterceptor>(relaxed = true).also {
             io.mockk.coEvery { it.intercept(any(), any()) } returns false
-        }
+        },
+        readAloud = readAloud,
         )
     }
 
@@ -305,6 +309,54 @@ class ChatViewModelTest {
 
         assertNull(vm.uiState.value.errorMessage)
         assertEquals("Hi.", vm.uiState.value.streamingText)
+    }
+
+    private fun TestScope.streamTwoSentences(readAloudOn: Boolean?): VoiceOutputManager {
+        val conversationId = "conv-1"
+        val events = MutableSharedFlow<OrchestratorEvent>(extraBufferCapacity = 10)
+        val chatRepo = mockk<ChatRepository>()
+        every { chatRepo.sendMessageOrchestrated(conversationId, any(), any()) } returns events
+        val voice = mockk<VoiceOutputManager>(relaxed = true).also {
+            every { it.isAvailable() } returns true
+            every { it.initialize(any()) } answers { firstArg<((Boolean) -> Unit)?>()?.invoke(true) }
+            every { it.speak(any(), any()) } returns flowOf()
+        }
+        val readAloud = readAloudOn?.let { on -> mockk<ChatReadAloud>().also { every { it.enabled() } returns on } }
+        val vm = buildViewModel(conversationId, chatRepo, voiceOutputManager = voice, readAloud = readAloud)
+        backgroundScope.launch { vm.uiState.collect { } }
+        advanceUntilIdle()
+        vm.sendMessage("hi")
+        advanceUntilIdle()
+        events.tryEmit(OrchestratorEvent.ReplyToken("First sentence. "))
+        events.tryEmit(OrchestratorEvent.ReplyToken("Second sentence. "))
+        advanceUntilIdle()
+        return voice
+    }
+
+    @Test
+    fun `replies are not read aloud when the setting is off`() = runTest {
+        val voice = streamTwoSentences(readAloudOn = false)
+        verify(exactly = 0) { voice.speak(any(), any()) }
+    }
+
+    @Test
+    fun `replies are not read aloud when no setting is wired`() = runTest {
+        val voice = streamTwoSentences(readAloudOn = null)
+        verify(exactly = 0) { voice.speak(any(), any()) }
+    }
+
+    @Test
+    fun `replies are read aloud in order when the setting is on`() = runTest {
+        val voice = streamTwoSentences(readAloudOn = true)
+        verifyOrder {
+            voice.speak("First sentence.", any())
+            voice.speak("Second sentence.", any())
+        }
+    }
+
+    @Test
+    fun `read replies aloud defaults to off`() {
+        assertFalse(ChatDisplay.Pref.READ_REPLIES_ALOUD.default)
     }
 
     @Test

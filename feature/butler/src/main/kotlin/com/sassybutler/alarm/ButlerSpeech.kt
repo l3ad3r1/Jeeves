@@ -56,6 +56,9 @@ class ButlerSpeech @Inject constructor(
 
     private val engineMutex = Mutex()
 
+    /** One utterance at a time, in call order; [stop] also voids the ones still queued. */
+    private val turnstile = SpeechTurnstile()
+
     @Volatile private var engine: TtsEngine? = null
     @Volatile private var track: AudioTrack? = null
 
@@ -99,8 +102,18 @@ class ButlerSpeech @Inject constructor(
         voiceName: String? = null,
     ): SpeakResult {
         if (text.isBlank()) return SpeakResult.UNAVAILABLE
-        stopped.set(false)
 
+        // Queued behind any utterance already playing (two replies, or a reply and the agent's
+        // `speak` tool, used to synthesize and play at the same time and talk over each other).
+        return turnstile.take(SpeakResult.STOPPED) {
+            // Cleared only once it is our turn, so a stop() meant for the previous one cannot
+            // leak into this one, and one meant for this one is caught by the turnstile.
+            stopped.set(false)
+            speakNow(text, voiceName)
+        }
+    }
+
+    private suspend fun speakNow(text: String, voiceName: String?): SpeakResult {
         return withContext(Dispatchers.IO) {
             val tts = engine() ?: return@withContext SpeakResult.UNAVAILABLE
             val voice = voiceName ?: VoiceCatalog.selected(context)
@@ -116,7 +129,7 @@ class ButlerSpeech @Inject constructor(
                     break
                 }
 
-                val pcm = runCatching { tts.synthesize(sentence, voice) }
+                val pcm = runCatching { tts.synthesize(sentence, voice, REPLY_SPEED) }
                     .onFailure { Log.e(TAG, "synthesis threw", it) }
                     .getOrNull()
                 
@@ -143,8 +156,9 @@ class ButlerSpeech @Inject constructor(
         }
     }
 
-    /** Interrupt any in-flight playback. Idempotent. */
+    /** Interrupt any in-flight playback and drop anything queued behind it. Idempotent. */
     fun stop() {
+        turnstile.interrupt()
         stopped.set(true)
         track?.let { t ->
             runCatching {
@@ -236,5 +250,12 @@ class ButlerSpeech @Inject constructor(
 
     private companion object {
         const val TAG = "ButlerSpeech"
+
+        /**
+         * Kokoro `speed` input: 1.0 is normal, lower is slower (the model divides phoneme
+         * durations by it). Replies and the agent's `speak` tool run 10% slower than the
+         * default; alarm greetings go through [AudioEngine] and keep 1.0.
+         */
+        const val REPLY_SPEED = 0.9f
     }
 }

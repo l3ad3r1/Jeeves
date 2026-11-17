@@ -22,6 +22,12 @@ object ChatDisplay {
         HAPTICS("chat_haptics", true),
         /** No sliding or animated scrolling: things appear and jump instead. */
         REDUCE_MOTION("chat_reduce_motion", false),
+        /**
+         * Speak each chat reply aloud as it arrives. Off by default, including for installs that
+         * updated from a version that always did: voice chat and the agent's `speak` tool are
+         * not affected by it.
+         */
+        READ_REPLIES_ALOUD("chat_read_replies_aloud", false),
     }
 
     fun get(context: Context, pref: Pref): Boolean = JeevesSettings.prefs(context).getBoolean(pref.key, pref.default)
@@ -36,4 +42,12 @@ object ChatDisplay {
         val value by flow.collectAsStateWithLifecycle(initialValue = get(context, pref))
         return value
     }
+}
+
+/** Whether typed chats read their replies aloud (the "Read replies aloud" setting). */
+@javax.inject.Singleton
+class ChatReadAloud @javax.inject.Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: Context,
+) {
+    fun enabled(): Boolean = ChatDisplay.get(context, ChatDisplay.Pref.READ_REPLIES_ALOUD)
 }
