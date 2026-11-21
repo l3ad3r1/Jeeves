@@ -13,6 +13,7 @@ import com.hermes.agent.work.SkillRefineWorker
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Event-driven refinement trigger: call [onSkillUsed] right after
@@ -30,7 +31,7 @@ class SkillRefineScheduler @Inject constructor(
 ) : SkillUsageListener {
 
     override suspend fun onSkillUsed(skillName: String) {
-        val skill = runCatching { skillRepository.getByName(skillName) }.getOrNull() ?: return
+        val skill = runCatchingCancellable { skillRepository.getByName(skillName) }.getOrNull() ?: return
         if (!SkillAutoEditPolicy.mayAutoEdit(skill)) return
         if (skill.useCount <= 0 || skill.useCount % REFINE_EVERY_N_USES != 0) return
 

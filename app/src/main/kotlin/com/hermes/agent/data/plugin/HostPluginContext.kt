@@ -23,9 +23,12 @@ class HostPluginContext @Inject constructor(
     override fun log(tag: String, level: LogLevel, message: String, throwable: Throwable?) {
         val t = Timber.tag("Plugin:$tag")
         when (level) {
-            LogLevel.VERBOSE -> t.v(message, throwable)
-            LogLevel.DEBUG -> t.d(message, throwable)
-            LogLevel.INFO -> t.i(message, throwable)
+            // Throwable first: `t.v(message, throwable)` passed it as a format argument, so the
+            // exception was dropped and the plugin's text went through String.format — a message
+            // like "100% done" threw from inside the logger.
+            LogLevel.VERBOSE -> t.v(throwable, message)
+            LogLevel.DEBUG -> t.d(throwable, message)
+            LogLevel.INFO -> t.i(throwable, message)
             LogLevel.WARN -> t.w(throwable, message)
             LogLevel.ERROR -> t.e(throwable, message)
         }

@@ -16,6 +16,7 @@ import com.hermes.agent.data.update.OtaUpdateChecker
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 @HiltWorker
 class OtaUpdateWorker @AssistedInject constructor(
@@ -32,7 +33,7 @@ class OtaUpdateWorker @AssistedInject constructor(
             return Result.success()
         }
         Timber.tag("OtaWorker").d("checking for update")
-        val decision = runCatching { checker.checkOffer() }
+        val decision = runCatchingCancellable { checker.checkOffer() }
             .onFailure { Timber.tag("OtaWorker").w(it, "check failed") }
             .getOrNull() ?: return Result.success()
 

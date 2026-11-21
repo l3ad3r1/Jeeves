@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /** A message frozen into a branch, with everything needed to put it back exactly as it was. */
 @Serializable
@@ -152,7 +153,7 @@ class BranchStore @Inject constructor(@ApplicationContext private val context: C
     }
 
     suspend fun save(conversationId: String, points: List<BranchPoint>) = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val f = file(conversationId)
             if (points.isEmpty()) {
                 f.delete()

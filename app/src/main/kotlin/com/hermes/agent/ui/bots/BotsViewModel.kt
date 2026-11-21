@@ -133,6 +133,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import javax.inject.Inject
 import javax.inject.Named
 import java.util.Calendar
+import com.jeeves.core.util.runCatchingCancellable
 
 
 /**
@@ -555,7 +556,7 @@ class BotsViewModel @Inject constructor(
             return DesktopOffer(emptyList(), "I couldn't reach the PC to look: ${e.message ?: "no answer"}.", reachable = false)
         }
         val profiles = listed ?: COMMON_PROFILE_NAMES
-            .filter { runCatching { gateway.profileExists(it) }.getOrDefault(false) }
+            .filter { runCatchingCancellable { gateway.profileExists(it) }.getOrDefault(false) }
             .map { RemoteProfile(it) }
         val fresh = profiles.filter {
             it.name != BotProfileStore.DEFAULT && BotProfileStore.VALID.matches(it.name) && it.name !in known
@@ -580,7 +581,7 @@ class BotsViewModel @Inject constructor(
 
     /** On connecting to a desktop not seen before: post the offer in the Chief's thread, unasked. */
     private suspend fun offerDesktopBotsOnConnect(url: String) {
-        val offer = runCatching { desktopBotOffer() }.getOrNull() ?: return
+        val offer = runCatchingCancellable { desktopBotOffer() }.getOrNull() ?: return
         // Could not reach it: leave it unmarked, so the next launch tries again.
         if (!offer.reachable) return
         profileStore.offeredGateway = url
@@ -588,7 +589,7 @@ class BotsViewModel @Inject constructor(
         profileStore.openOffer = offer.names
         val chiefName = _state.value.chiefName
         val thread = conversationIdFor(ChiefOfBots.PROFILE)
-        runCatching {
+        runCatchingCancellable {
             conversationRepository.ensureConversation(thread, chiefName)
             conversationRepository.addMessage(thread, botMessage(thread, MessageRole.ASSISTANT, offer.text))
         }
@@ -685,7 +686,7 @@ class BotsViewModel @Inject constructor(
     private suspend fun finishLocalTurn(message: String, reply: String): String {
         val chiefName = _state.value.chiefName
         val thread = conversationIdFor(ChiefOfBots.PROFILE)
-        runCatching {
+        runCatchingCancellable {
             conversationRepository.ensureConversation(thread, chiefName)
             conversationRepository.addMessage(thread, botMessage(thread, MessageRole.USER, message))
             conversationRepository.addMessage(thread, botMessage(thread, MessageRole.ASSISTANT, reply))
@@ -702,7 +703,7 @@ class BotsViewModel @Inject constructor(
         attachmentUri: String?,
         attachmentMimeType: String?,
     ): String? {
-        runCatching { conversationRepository.ensureConversation(conversationId, name) }
+        runCatchingCancellable { conversationRepository.ensureConversation(conversationId, name) }
         val reply = StringBuilder()
         var failed = false
         try {
@@ -781,7 +782,7 @@ class BotsViewModel @Inject constructor(
         // as one from this app without anything on the PC being edited. Any other bot is left as
         // it is.
         val instructions = ChiefOfBots.charter(_state.value.chiefName).takeIf { profileId == ChiefOfBots.PROFILE }
-        val runId = runCatching {
+        val runId = runCatchingCancellable {
             gateway.startRun(message, sessionId = sessionId, profile = profile, instructions = instructions)
         }
             .getOrElse { e ->
@@ -794,7 +795,7 @@ class BotsViewModel @Inject constructor(
         // Stored once the run has started, not before: had it failed, the Chief's phone side would
         // answer through the orchestrator, which stores the question itself — twice otherwise.
         // Persisting is best-effort: a storage failure must not cost the user their reply.
-        runCatching {
+        runCatchingCancellable {
             conversationRepository.ensureConversation(conversationId, nameOf(profileId))
             conversationRepository.addMessage(conversationId, botMessage(conversationId, MessageRole.USER, message))
         }
@@ -834,7 +835,7 @@ class BotsViewModel @Inject constructor(
         // the failure would hide the error once the stored thread caught up.
         val finalReply = reply.toString().trim().takeIf { !failed && it.isNotEmpty() }
         finalReply?.let {
-            runCatching {
+            runCatchingCancellable {
                 conversationRepository.addMessage(
                     conversationId,
                     botMessage(conversationId, MessageRole.ASSISTANT, it),

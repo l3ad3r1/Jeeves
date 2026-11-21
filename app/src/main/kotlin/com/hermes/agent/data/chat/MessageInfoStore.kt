@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * How a reply was made, for its Info sheet: the model, roughly how much was sent and returned,
@@ -60,7 +61,7 @@ class MessageInfoStore @Inject constructor(@ApplicationContext private val conte
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun save(messageId: String, info: MessageInfo) = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             dir.mkdirs()
             file(messageId).writeText(json.encodeToString(MessageInfo.serializer(), info))
         }

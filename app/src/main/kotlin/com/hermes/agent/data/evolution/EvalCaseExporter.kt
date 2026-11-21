@@ -13,6 +13,7 @@ import kotlinx.serialization.json.put
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Sends evaluation cases mined from recent use to the evolution lab on the user's PC
@@ -37,7 +38,7 @@ class EvalCaseExporter @Inject constructor(
     private val builder = EvalCaseBuilder(AppEvidenceSanitizer, app = APP)
 
     suspend fun export(): Outcome {
-        val cases = runCatching { builder.build(usage.load(WINDOW_MS)) }
+        val cases = runCatchingCancellable { builder.build(usage.load(WINDOW_MS)) }
             .getOrElse { return Outcome.Failed("Could not read usage history: ${it.message}") }
         if (cases.isEmpty()) return Outcome.NothingToSend
 
@@ -45,7 +46,7 @@ class EvalCaseExporter @Inject constructor(
         val body = buildJsonObject {
             put("cases", JSON.encodeToJsonElement(ListSerializer(EvalCase.serializer()), cases))
         }
-        return runCatching {
+        return runCatchingCancellable {
             val reply = lab.post(relay, "eval-cases", body).jsonObject
             Outcome.Sent(cases.size, reply.int("stored"), reply.int("skipped"))
         }.getOrElse { Outcome.Failed(it.message ?: "Network error") }

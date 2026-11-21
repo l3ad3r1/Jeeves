@@ -15,6 +15,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Sends new evaluation cases to the PC evolution lab through the relay and syncs skills. Runs
@@ -37,7 +38,7 @@ class EvalCaseExportWorker @AssistedInject constructor(
         try {
             val cases = describe(exporter.export())
             // Skills go up and measured improvements come back in the same daily pass.
-            val skills = runCatching { labSync.sync() }.fold({ describe(it) }, { "skill sync failed: ${it.message}" })
+            val skills = runCatchingCancellable { labSync.sync() }.fold({ describe(it) }, { "skill sync failed: ${it.message}" })
             settings.recordEvalExport(System.currentTimeMillis(), "$cases; $skills")
         } catch (e: CancellationException) {
             throw e

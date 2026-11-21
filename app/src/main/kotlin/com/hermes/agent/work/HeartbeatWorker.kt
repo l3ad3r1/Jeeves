@@ -22,6 +22,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Background Heartbeat Worker for proactive automation and Standing Orders.
@@ -56,7 +57,7 @@ class HeartbeatWorker @AssistedInject constructor(
                 return Result.success()
             }
 
-            val presence = runCatching {
+            val presence = runCatchingCancellable {
                 presenceManager.captureSnapshot()
             }.getOrNull()
 

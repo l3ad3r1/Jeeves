@@ -14,6 +14,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * The continual-harness analogue of [ReflectiveSkillRefiner]: reflects on how
@@ -83,7 +84,7 @@ class ReflectivePromptRefiner @Inject constructor(
             return@withContext Outcome.Failed(decision.reason)
         }
 
-        val response = runCatching { decision.provider.complete(messages) }
+        val response = runCatchingCancellable { decision.provider.complete(messages) }
             .onFailure { Timber.tag("PromptRefiner").w(it, "LLM call failed") }
             .getOrNull()
             ?: return@withContext Outcome.Failed(

@@ -9,6 +9,7 @@ import com.sassybutler.alarm.voice.VoiceOutputManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 import java.util.concurrent.atomic.AtomicBoolean
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Audit note: previously, if the ONNX TTS model failed to produce PCM
@@ -253,7 +254,7 @@ class AudioEngine(private val context: Context) {
     /** Last-resort voice when ONNX synthesis fails: Android's built-in TTS engine. */
     private suspend fun speakViaPlatformFallback(text: String) {
         if (isStopped.get()) return
-        runCatching {
+        runCatchingCancellable {
             voiceOutputManager.speak(text).collect { event ->
                 when (event) {
                     is VoiceOutputEvent.Start -> stopFallbackRingtone()

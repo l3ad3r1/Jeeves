@@ -17,6 +17,7 @@ import timber.log.Timber
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Periodic Post Office mail pull. Failures are recorded in the settings "last result" line by
@@ -30,7 +31,7 @@ class PostOfficeFeedWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        runCatching { fetcher.fetchNow() }
+        runCatchingCancellable { fetcher.fetchNow() }
             .onFailure { Timber.tag("PostOfficeFeed").w(it, "periodic fetch failed") }
         return Result.success()
     }
