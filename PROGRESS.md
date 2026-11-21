@@ -25,10 +25,10 @@ From a whole-codebase review of master 1.1.9. All on one branch, not merged or p
 - **Structure:** `NoteApp.kt` (4,669 lines) split into 9 screen files, `BotsScreen.kt` (2,166) into 4; pure moves,
   verified line-for-line.
 - **VERIFIED:** unit tests — app 1,081, jotter 16, butler 41, 0 failures; `lintDebug` on all three passes. Builds from `E:\jq` with
-  `-PagentCoreDir=E:/jb_acw` (agent-core `abbbb5a`).
+  `-PagentCoreDir=E:/jac` (agent-core `d128227` on `fix/coroutine-cancellation`).
 - [ ] UNVERIFIED on a device: voice-pack download end to end (DownloadManager, RECEIVER_EXPORTED receiver, the
   28 MB install) and hearing George after it; HA dashboard external links opening in the browser
-- [ ] Open, needs a decision: agent-core `abbbb5a` is only on agent-core's `feature/read-replies-aloud` branch;
+- [ ] Open, needs a decision: the agent-core pin (`d128227`) is on agent-core's `fix/coroutine-cancellation` branch, not `main`;
   the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
   `hermes/jeeves` (`feature/postoffice-pull`, uncommitted Post Office feed files that are already on master)
 - [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
