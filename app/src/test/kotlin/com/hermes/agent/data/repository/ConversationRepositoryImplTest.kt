@@ -94,6 +94,10 @@ class ConversationRepositoryImplTest {
     fun `observeConversations returns most-recently-updated first`() = runTest {
         val first = repo.createConversation(title = "First")
         val second = repo.createConversation(title = "Second")
+        // updated_at is wall-clock milliseconds: on a fast run "Second" and the touch below landed
+        // in the same millisecond, tied, and the order was arbitrary. Let the clock move first.
+        val createdAt = System.currentTimeMillis()
+        while (System.currentTimeMillis() <= createdAt) Thread.sleep(1)
         // Touch first by adding a message — its updated_at should now be newer.
         repo.addMessage(
             first,
