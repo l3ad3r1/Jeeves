@@ -29,6 +29,9 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -91,6 +94,7 @@ fun HaDashboardScreen(
     val expanded by viewModel.expandedFences.collectAsStateWithLifecycle()
     val settingsOpen by viewModel.settingsOpen.collectAsStateWithLifecycle()
     val automationsOpen by viewModel.automationsOpen.collectAsStateWithLifecycle()
+    val selectedPlace by viewModel.selectedPlace.collectAsStateWithLifecycle()
     val graphs by viewModel.graphs.collectAsStateWithLifecycle()
     val ranges by viewModel.ranges.collectAsStateWithLifecycle()
     val epoch by viewModel.graphEpoch.collectAsStateWithLifecycle()
@@ -159,6 +163,8 @@ fun HaDashboardScreen(
                         expanded = expanded,
                         settingsOpen = settingsOpen,
                         automationsOpen = automationsOpen,
+                        selectedPlace = selectedPlace,
+                        onSelectPlace = viewModel::selectPlace,
                         graphs = graphs,
                         rangeOf = { ranges[it] ?: com.hermes.agent.data.homeassistant.HaRange.H24 },
                         reloadKey = epoch * 2 + (if (s.connected) 1 else 0),
@@ -252,6 +258,8 @@ private fun HaContent(
     expanded: Set<String>,
     settingsOpen: Set<String>,
     automationsOpen: Boolean,
+    selectedPlace: String?,
+    onSelectPlace: (String, Boolean) -> Unit,
     graphs: Map<String, HaChartState>,
     rangeOf: (String) -> com.hermes.agent.data.homeassistant.HaRange,
     reloadKey: Int,
@@ -298,14 +306,37 @@ private fun HaContent(
         ) {
             item(key = "header") { HaHeaderCard(model.header, motion(reduceMotion)) }
 
-            if (model.favourites.isNotEmpty()) {
+            // One place at a time: where the person is, unless they picked another.
+            val place = model.places.firstOrNull { it.id == selectedPlace }
+                ?: model.places.firstOrNull { it.here }
+                ?: model.places.firstOrNull()
+            if (model.places.size > 1 && place != null) {
+                item(key = "places") {
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth().then(motion(reduceMotion)),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(model.places, key = { it.id }) { p ->
+                            FilterChip(
+                                selected = p.id == place.id,
+                                onClick = { onSelectPlace(p.id, p.here) },
+                                label = { Text(if (p.here) "${p.name} · here" else p.name) },
+                            )
+                        }
+                    }
+                }
+            }
+            val favourites = if (model.favouritesPinned || place == null) model.favourites else place.favourites
+            val shown = place?.sectionIds?.toSet()
+
+            if (favourites.isNotEmpty()) {
                 item(key = "fav-h") {
                     HaSectionHeader(if (model.favouritesPinned) "Favourites" else "Quick controls", null, null)
                 }
-                tileRows("fav", model.favourites, columns, look, busy, reduceMotion, onTap, onDetails)
+                tileRows("fav", favourites, columns, look, busy, reduceMotion, onTap, onDetails)
             }
 
-            model.sections.forEach { sec ->
+            model.sections.filter { shown == null || it.id in shown }.forEach { sec ->
                 val open = sec.id !in collapsed
                 item(key = "h-${sec.id}") {
                     HaSectionHeader(

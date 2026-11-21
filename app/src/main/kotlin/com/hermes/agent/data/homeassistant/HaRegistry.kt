@@ -7,7 +7,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-data class HaArea(val id: String, val name: String)
+data class HaArea(
+    val id: String,
+    val name: String,
+    val floorId: String? = null,
+    val labels: List<String> = emptyList(),
+)
 
 data class HaRegEntity(
     val entityId: String,
@@ -17,6 +22,7 @@ data class HaRegEntity(
     val category: String? = null,
     val hidden: Boolean = false,
     val disabled: Boolean = false,
+    val labels: List<String> = emptyList(),
 )
 
 data class HaDevice(
@@ -25,6 +31,7 @@ data class HaDevice(
     val areaId: String? = null,
     /** Set for sub-devices (e.g. one socket of a power strip). */
     val parentId: String? = null,
+    val labels: List<String> = emptyList(),
 )
 
 /** Areas, entities and devices from HA's registries, with the lookups the dashboard needs. */
@@ -32,8 +39,11 @@ class HaRegistry(
     areas: List<HaArea> = emptyList(),
     entities: List<HaRegEntity> = emptyList(),
     devices: List<HaDevice> = emptyList(),
+    /** Label id to display name, from the label registry. */
+    labelNames: Map<String, String> = emptyMap(),
 ) {
     val areas: Map<String, HaArea> = areas.associateBy { it.id }
+    val labelNames: Map<String, String> = labelNames
     private val entities: Map<String, HaRegEntity> = entities.associateBy { it.entityId }
     private val devices: Map<String, HaDevice> = devices.associateBy { it.id }
 
@@ -77,11 +87,38 @@ class HaRegistry(
 
     fun deviceName(deviceId: String): String? = devices[deviceId]?.name?.takeIf { it.isNotBlank() }
 
+    /** Every device, for working out which labels act as places. */
+    val allDevices: Collection<HaDevice> get() = devices.values
+
+    /** Every registry entity, for the same. */
+    val allEntities: Collection<HaRegEntity> get() = entities.values
+
+    /**
+     * The labels that apply to an entity: its own if it has any, else its device's, else the nearest
+     * parent device's. An entity's own labels win so one sensor of a device can be filed elsewhere.
+     */
+    fun labelsOf(entityId: String): List<String> {
+        val reg = entities[entityId] ?: return emptyList()
+        if (reg.labels.isNotEmpty()) return reg.labels
+        var device = reg.deviceId?.let { devices[it] }
+        val seen = HashSet<String>()
+        while (device != null && seen.add(device.id)) {
+            if (device.labels.isNotEmpty()) return device.labels
+            device = device.parentId?.let { devices[it] }
+        }
+        return emptyList()
+    }
+
     companion object {
-        fun parse(areas: JsonElement?, entities: JsonElement?, devices: JsonElement?): HaRegistry = HaRegistry(
+        fun parse(
+            areas: JsonElement?,
+            entities: JsonElement?,
+            devices: JsonElement?,
+            labels: JsonElement? = null,
+        ): HaRegistry = HaRegistry(
             areas = (areas as? JsonArray).objects().mapNotNull {
                 val id = it.str("area_id") ?: return@mapNotNull null
-                HaArea(id, it.str("name") ?: id)
+                HaArea(id, it.str("name") ?: id, it.str("floor_id"), it.strList("labels"))
             },
             entities = (entities as? JsonArray).objects().mapNotNull {
                 val id = it.str("entity_id") ?: return@mapNotNull null
@@ -92,6 +129,7 @@ class HaRegistry(
                     category = it.str("entity_category"),
                     hidden = it.str("hidden_by") != null,
                     disabled = it.str("disabled_by") != null,
+                    labels = it.strList("labels"),
                 )
             },
             devices = (devices as? JsonArray).objects().mapNotNull {
@@ -101,11 +139,19 @@ class HaRegistry(
                     name = it.str("name_by_user") ?: it.str("name"),
                     areaId = it.str("area_id"),
                     parentId = it.str("parent_device_id"),
+                    labels = it.strList("labels"),
                 )
             },
+            labelNames = (labels as? JsonArray).objects().mapNotNull {
+                val id = it.str("label_id") ?: return@mapNotNull null
+                id to (it.str("name") ?: id)
+            }.toMap(),
         )
 
         private fun JsonArray?.objects(): List<JsonObject> = this?.mapNotNull { it as? JsonObject } ?: emptyList()
+        private fun JsonObject.strList(key: String): List<String> =
+            (this[key] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotEmpty() } } ?: emptyList()
+
         private fun JsonObject.str(key: String): String? =
             (this[key] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull?.takeIf { it.isNotEmpty() }
     }

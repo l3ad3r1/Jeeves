@@ -233,9 +233,9 @@ class HaDashboardModelTest {
         assertEquals("Flat", h.presence)
         assertEquals("Partly cloudy", h.weather!!.condition)
         assertEquals("25°C", h.weather!!.temperature)
-        // Only problem/connectivity sensors, only live ones, faults first.
-        assertEquals(listOf("On backup uplink", "Server", "Internet down"), h.health.map { it.label })
-        assertEquals(listOf(true, true, false), h.health.map { it.bad })
+        // Only problem/connectivity sensors, only live ones, and only the faults.
+        assertEquals(listOf("On backup uplink", "Server"), h.health.map { it.label })
+        assertEquals(listOf(true, true), h.health.map { it.bad })
     }
 
     @Test

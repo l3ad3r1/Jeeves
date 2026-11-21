@@ -79,6 +79,19 @@ data class HaHeader(
     val health: List<HaHealthChip>,
 )
 
+/**
+ * One place (a home, or Infrastructure) and the sections in it. [favourites] is the automatic pick of
+ * its everyday switches; the user's own pins replace it everywhere.
+ */
+data class HaPlace(
+    val id: String,
+    val name: String,
+    val sectionIds: List<String>,
+    val favourites: List<HaItem>,
+    /** The place the person is in now. */
+    val here: Boolean,
+)
+
 data class HaDashboardModel(
     val header: HaHeader,
     val favourites: List<HaItem>,
@@ -89,6 +102,8 @@ data class HaDashboardModel(
     val hiddenCount: Int,
     /** Every automation, kept out of the areas and the quick controls: they have their own section. */
     val automations: List<HaItem> = emptyList(),
+    /** The places, the one the person is in first; empty when HA has no labels (then every section shows). */
+    val places: List<HaPlace> = emptyList(),
 )
 
 /** Builds [HaDashboardModel] from the live states and the registries. Pure: no Android, no clock. */
@@ -107,6 +122,12 @@ object HaDashboard {
     private val OVERLAY_DOMAINS = TOGGLE_DOMAINS + DETAIL_DOMAINS
     private const val AUTO_FAVOURITES = 8
     private val AUTO_ORDER = listOf("script", "scene", "input_boolean", "light", "switch", "fan")
+
+    /** What a place's automatic quick controls pick from: things you switch, not routines (those have their own cards). */
+    private val PLACE_PICK = setOf("light", "fan", "switch", "input_boolean")
+
+    /** Sockets with nothing named on them, and the UPS, are not everyday switches. */
+    private val PICK_SKIP = Regex("^(spare\\b.*|socket\\s*\\d*|ups)$", RegexOption.IGNORE_CASE)
 
     /** Where a domain sorts among controls; domains with no rank go last instead of first. */
     private val ORDER = AUTO_ORDER + listOf(
@@ -159,7 +180,8 @@ object HaDashboard {
             if (domain == "automation") automations += built else items += built
         }
 
-        val placements = HaFences.place(items, registry, OTHER_ID)
+        val places = HaPlaces(registry)
+        val placements = HaFences.place(items, registry, OTHER_ID).let { if (places.isEmpty) it else refile(it, places) }
         val primary = placements.filter { !it.mirror }
         // A name that is the same as a neighbour's after stripping the device name ("Power" twice)
         // keeps the device name, so the two rows can still be told apart.
@@ -172,7 +194,14 @@ object HaDashboard {
         val sectionIds = placements.map { it.sectionId }.distinct()
         val sections = sectionIds.map { areaId ->
             val mine = primary.filter { it.sectionId == areaId }.map { renamed.getValue(it.item.entityId) }
-            val title = if (areaId == OTHER_ID) "Other" else registry.areas[areaId]?.name ?: areaId
+            val title = when {
+                areaId == OTHER_ID -> "Other"
+                areaId.startsWith(HaPlaces.SECTION_PREFIX) -> {
+                    val place = areaId.removePrefix(HaPlaces.SECTION_PREFIX)
+                    if (registry.areas.keys.any { places.ofArea(it) == place }) "Whole house" else places.name(place)
+                }
+                else -> registry.areas[areaId]?.name ?: areaId
+            }
             val usable = mine.filter { it.available }
             HaSection(
                 id = areaId,
@@ -182,7 +211,11 @@ object HaDashboard {
                 unavailable = mine.filter { !it.available }.sortedBy { it.name.lowercase() },
                 fences = HaFences.fencesFor(areaId, placements.filter { it.sectionId == areaId }, renamed),
             )
-        }.sortedWith(compareBy<HaSection> { it.id == OTHER_ID }.thenBy { it.title.lowercase() })
+        }.sortedWith(
+            compareBy<HaSection> { it.id == OTHER_ID }
+                .thenBy { it.id.startsWith(HaPlaces.SECTION_PREFIX) }
+                .thenBy { it.title.lowercase() },
+        )
 
         val all = sections.flatMap { it.controls + it.sensors + it.unavailable }
         val byId = all.associateBy { it.entityId }
@@ -195,15 +228,77 @@ object HaDashboard {
                 .sortedWith(compareBy<HaItem> { rank(it.domain) }.thenBy { !it.on }.thenBy { it.name.lowercase() })
                 .take(AUTO_FAVOURITES)
         }
+        val person = states.values.filter { it.domain == "person" }.minByOrNull { it.entityId }
+        val zoneName = when (person?.state) {
+            null -> null
+            "home" -> states["zone.home"]?.friendlyName
+            else -> person.state
+        }
+        val here = places.byZoneName(zoneName)
+        val placeList = if (places.isEmpty) emptyList() else placeList(sections, places, here)
         return HaDashboardModel(
-            header = header(states, hourOfDay),
+            header = header(states, hourOfDay, registry, places, here),
             favourites = favourites,
             favouritesPinned = pins.isNotEmpty(),
             sections = sections,
             hiddenCount = hidden,
             automations = automations.sortedBy { it.name.lowercase() },
+            places = placeList,
         )
     }
+
+    /**
+     * Files an entity labelled for a place other than its area's into that place (the router sits in
+     * the flat but belongs to Infrastructure). A place with one area takes area-less entities into it;
+     * otherwise they go in a place-wide section.
+     */
+    private fun refile(placements: List<HaPlacement>, places: HaPlaces): List<HaPlacement> {
+        val areasOf = HashMap<String, MutableList<String>>()
+        placements.map { it.sectionId }.distinct().forEach { s ->
+            if (s != OTHER_ID) places.ofArea(s)?.let { areasOf.getOrPut(it) { ArrayList() } += s }
+        }
+        val moved = placements.map { p ->
+            val label = places.labelledPlaceOf(p.item.entityId) ?: return@map p
+            val sectionPlace = if (p.sectionId == OTHER_ID) null else places.ofArea(p.sectionId)
+            if (label == sectionPlace) return@map p
+            val only = areasOf[label]?.singleOrNull()
+            p.copy(sectionId = if (sectionPlace == null && only != null) only else HaPlaces.SECTION_PREFIX + label)
+        }
+        // A house-wide card (Router, Server) split by the move follows its labelled members, when they all went one way.
+        val follow = moved.filter { it.fenceKey.startsWith("theme:") && it.sectionId != OTHER_ID }
+            .groupBy { it.fenceKey }
+            .mapValues { (_, ps) -> ps.map { it.sectionId }.distinct().singleOrNull() }
+        val joined = moved.map { p ->
+            if (p.sectionId == OTHER_ID && p.fenceKey.startsWith("theme:")) follow[p.fenceKey]?.let { p.copy(sectionId = it) } ?: p else p
+        }
+        // A device named like a card already in its section (the "Router" device beside the Router card) joins that card.
+        val themes = joined.filter { it.fenceKey.startsWith("theme:") && !it.mirror }
+            .associateBy { it.sectionId to it.title.lowercase() }
+        return joined.map { p ->
+            val theme = if (p.fenceKey.startsWith("dev:")) themes[p.sectionId to p.title.lowercase()] else null
+            if (theme == null) p else p.copy(fenceKey = theme.fenceKey, kind = theme.kind)
+        }
+    }
+
+    private fun placeList(sections: List<HaSection>, places: HaPlaces, here: String?): List<HaPlace> {
+        val byPlace = sections.groupBy { if (it.id == OTHER_ID) null else places.ofSection(it.id) }
+        val geographic = places.ids.filter { id -> byPlace[id]?.any { !it.id.startsWith(HaPlaces.SECTION_PREFIX) } == true }
+        val order = listOfNotNull(here) + geographic.filter { it != here } +
+            places.ids.filter { it != here && it !in geographic }
+        val out = order.filter { byPlace[it] != null }.map { id ->
+            HaPlace(id, places.name(id), byPlace.getValue(id).map { it.id }, pick(byPlace.getValue(id)), id == here)
+        }
+        val rest = byPlace[null]
+        return if (rest == null) out else out + HaPlace(OTHER_ID, "Other", rest.map { it.id }, pick(rest), false)
+    }
+
+    private fun pick(sections: List<HaSection>): List<HaItem> =
+        sections.flatMap { it.controls }
+            .filter { it.domain in PLACE_PICK && !it.config && !PICK_SKIP.matches(it.name.trim()) }
+            .filter { !HaSafety.matchesProtectedWords(it.entityId, it.state.friendlyName) }
+            .distinctBy { it.entityId }
+            .sortedWith(compareBy<HaItem> { rank(it.domain) }.thenBy { it.name.lowercase() })
+            .take(AUTO_FAVOURITES)
 
     internal val controlOrder: Comparator<HaItem> = compareBy<HaItem> { rank(it.domain) }.thenBy { it.name.lowercase() }
 
@@ -341,24 +436,49 @@ object HaDashboard {
         else -> "Hello"
     }
 
-    private fun header(states: Map<String, HaState>, hourOfDay: Int): HaHeader {
+    private fun header(
+        states: Map<String, HaState>,
+        hourOfDay: Int,
+        registry: HaRegistry,
+        places: HaPlaces,
+        here: String?,
+    ): HaHeader {
         val person = states.values.filter { it.domain == "person" }.minByOrNull { it.entityId }
-        val weather = states.values.filter { it.domain == "weather" && !it.unavailable }.minByOrNull { it.entityId }
-        val health = states.values
+        val weathers = states.values.filter { it.domain == "weather" && !it.unavailable }.sortedBy { it.entityId }
+        // The weather where the person is: labelled for this place, else named after it, else the home forecast.
+        val local = here?.let { h ->
+            val slug = HaPlaces.slug(places.name(h))
+            weathers.firstOrNull { places.ofEntity(it.entityId) == h }
+                ?: weathers.firstOrNull { slug in it.entityId.substringAfter('.') }
+        }
+        val weather = local
+            ?: weathers.firstOrNull { person?.state == "home" && it.entityId == "weather.forecast_home" }
+            ?: weathers.firstOrNull()
+        val checks = states.values
             .filter { it.domain == "binary_sensor" && !it.unavailable }
+            .filter { s -> registry.entity(s.entityId).let { it == null || (!it.hidden && !it.disabled) } }
             .mapNotNull { s ->
                 val bad = when (s.attr("device_class")) {
                     "problem" -> s.state == "on"
-                    "connectivity" -> s.state == "off"
+                    // A connection only counts when it is labelled for a place (the servers, the router):
+                    // the phone being on mobile data is not a fault.
+                    "connectivity" ->
+                        if (places.isEmpty || places.labelledPlaceOf(s.entityId) != null) s.state == "off" else return@mapNotNull null
                     else -> return@mapNotNull null
                 }
                 HaHealthChip(s.friendlyName ?: s.entityId, bad)
             }
-            .sortedWith(compareBy<HaHealthChip> { !it.bad }.thenBy { it.label.lowercase() })
+        // Only what is wrong; one quiet chip when nothing is.
+        val bad = checks.filter { it.bad }.sortedBy { it.label.lowercase() }
+        val health = when {
+            bad.isNotEmpty() -> bad
+            checks.isNotEmpty() -> listOf(HaHealthChip("All systems OK", false))
+            else -> emptyList()
+        }
         return HaHeader(
             greeting = greeting(hourOfDay),
             personName = person?.friendlyName?.substringBefore(' ')?.takeIf { it.isNotBlank() },
-            presence = person?.let { presenceText(it.state) },
+            presence = here?.let { places.name(it) } ?: person?.let { presenceText(it.state) },
             weather = weather?.let {
                 val temp = it.attrNumber("temperature")?.let { t -> number(t) + (it.attr("temperature_unit") ?: "") }
                 HaWeather(weatherText(it.state), it.state, temp)

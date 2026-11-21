@@ -121,6 +121,9 @@ class HaDashboardViewModel @Inject constructor(
     private val _expanded = MutableStateFlow<Set<String>>(emptySet())
     private val _settingsOpen = MutableStateFlow<Set<String>>(emptySet())
     private val _automationsOpen = MutableStateFlow(false)
+
+    /** The place picked in the strip under the header; null follows the person. */
+    private val _place = MutableStateFlow<String?>(null)
     private val _graphEpoch = MutableStateFlow(0)
 
     val confirm: StateFlow<HaConfirm?> = _confirm
@@ -135,6 +138,10 @@ class HaDashboardViewModel @Inject constructor(
     val expandedFences: StateFlow<Set<String>> = _expanded
     val settingsOpen: StateFlow<Set<String>> = _settingsOpen
     val automationsOpen: StateFlow<Boolean> = _automationsOpen
+    val selectedPlace: StateFlow<String?> = _place
+
+    /** Picking the place the person is in goes back to following them. */
+    fun selectPlace(id: String, here: Boolean) { _place.value = if (here) null else id }
 
     /** Bumped by a pull-to-refresh: visible graphs reload when it changes. */
     val graphEpoch: StateFlow<Int> = _graphEpoch

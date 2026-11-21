@@ -181,7 +181,17 @@ class HaDashboardRepository @Inject constructor(
                     val areas = async { s.request("config/area_registry/list") }
                     val entities = async { s.request("config/entity_registry/list") }
                     val devices = async { s.request("config/device_registry/list") }
-                    val parsed = HaRegistry.parse(areas.await(), entities.await(), devices.await())
+                    // Labels name the places (Hyderabad Flat, Infrastructure); an old HA without them still loads.
+                    val labels = async {
+                        try {
+                            s.request("config/label_registry/list")
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+                    val parsed = HaRegistry.parse(areas.await(), entities.await(), devices.await(), labels.await())
                     parsed to s.subscribe("subscribe_entities")
                 }
                 registry = reg
