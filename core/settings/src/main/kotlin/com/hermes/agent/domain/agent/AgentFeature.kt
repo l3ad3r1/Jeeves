@@ -44,8 +44,9 @@ interface AgentFeature {
     fun backupContributions(): List<BackupContribution> = emptyList()
     fun entries(): List<NavEntry> = emptyList()        // screens, if any
 
-    fun habitInsight(context: Context): String? = null
-    fun composeBriefingContext(context: Context): String? = null
+    /** Called from coroutines; implementations do their own I/O on a background dispatcher. */
+    suspend fun habitInsight(context: Context): String? = null
+    suspend fun composeBriefingContext(context: Context): String? = null
 
     fun exportAlarms(context: Context): List<AlarmBackup> = emptyList()
     fun importAlarms(context: Context, alarms: List<AlarmBackup>): Int = 0

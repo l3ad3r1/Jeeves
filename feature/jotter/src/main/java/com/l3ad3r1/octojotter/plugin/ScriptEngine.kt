@@ -60,6 +60,8 @@ class ScriptEngine(private val host: PluginHost? = null) {
                     } finally {
                         Context.exit()
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (_: Throwable) {
                     // A broken plugin is skipped rather than crashing the app.
                 }
@@ -88,6 +90,8 @@ class ScriptEngine(private val host: PluginHost? = null) {
                     } finally {
                         Context.exit()
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Throwable) {
                     Result.failure(Exception(e.message ?: "Plugin command failed"))
                 }

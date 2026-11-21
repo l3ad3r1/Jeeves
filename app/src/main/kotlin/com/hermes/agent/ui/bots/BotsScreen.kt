@@ -697,6 +697,8 @@ class BotsViewModel @Inject constructor(
         val known = profileStore.profiles.value.toSet()
         val listed = try {
             gateway.listProfiles()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             return DesktopOffer(emptyList(), "I couldn't reach the PC to look: ${e.message ?: "no answer"}.", reachable = false)
         }

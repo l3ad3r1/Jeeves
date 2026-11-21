@@ -101,6 +101,8 @@ class AudioEngine(private val context: Context) {
                 ttsEngine().synthesize(greeting, VoiceCatalog.selected(context)).also {
                     Log.d(TAG, "TTS synthesis complete — ${it?.size ?: 0} samples")
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "TTS synthesis failed", e)
                 null
@@ -234,6 +236,8 @@ class AudioEngine(private val context: Context) {
     private suspend fun synthesizeAndPlay(text: String) {
         val pcm = try {
             ttsEngine().synthesize(text, VoiceCatalog.selected(context))
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "TTS failed", e)
             null

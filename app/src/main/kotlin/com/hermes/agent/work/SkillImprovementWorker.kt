@@ -146,10 +146,14 @@ class SkillImprovementWorker @AssistedInject constructor(
                         improvedNames += skill.name
                         Timber.tag("SkillImprove").i("improved skill: ${skill.name}")
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag("SkillImprove").w(e, "failed to improve skill ${skill.name}")
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Timber.tag("SkillImprove").w(t, "improvement pass failed")
         }

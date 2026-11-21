@@ -169,6 +169,8 @@ class SessionSnapshotService @Inject constructor(
                         exportedAt = snapshot.exportedAt,
                         fileSizeBytes = file.length(),
                     )
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     null // Skip corrupted files
                 }

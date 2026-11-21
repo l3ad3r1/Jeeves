@@ -80,6 +80,8 @@ class PresenceManager @Inject constructor(
 
         try {
             presenceLogDao.insert(entity)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Timber.tag("PresenceManager").w(e, "Could not persist presence snapshot")
         }

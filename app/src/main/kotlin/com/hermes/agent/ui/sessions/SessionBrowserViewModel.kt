@@ -72,6 +72,8 @@ class SessionBrowserViewModel @Inject constructor(
                 SessionWithMessageCount(session, messageCount)
             }
             _uiState.value = SessionBrowserUiState.Success(sessionsWithCounts)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             _uiState.value = SessionBrowserUiState.Error(userFacing(e, "Could not load your chats."))
         }
@@ -90,6 +92,8 @@ class SessionBrowserViewModel @Inject constructor(
                 SessionWithMessageCount(session, messageCount)
             }
             _uiState.value = SessionBrowserUiState.Success(sessions)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             _uiState.value = SessionBrowserUiState.Error(userFacing(e, "Could not search your chats."))
         }

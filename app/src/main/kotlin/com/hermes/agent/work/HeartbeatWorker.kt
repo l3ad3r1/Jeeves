@@ -121,6 +121,8 @@ class HeartbeatWorker @AssistedInject constructor(
 
                     executed[order.id] = result.take(200)
                     executedCount++
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Error evaluating standing order %s", order.id)
                 }
@@ -147,11 +149,15 @@ class HeartbeatWorker @AssistedInject constructor(
                         success = true,
                     )
                 )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Could not write to activity ledger")
             }
 
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Heartbeat worker failed silently")
             Result.success() // Fail-silent

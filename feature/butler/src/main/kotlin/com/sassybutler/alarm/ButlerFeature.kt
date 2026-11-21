@@ -14,6 +14,9 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -46,9 +49,9 @@ class ButlerFeature @Inject constructor(
         )
     )
 
-    override fun habitInsight(context: Context): String? {
+    override suspend fun habitInsight(context: Context): String? {
         return try {
-            val alarms = AlarmStore.all(context)
+            val alarms = withContext(Dispatchers.IO) { AlarmStore.all(context) }
             if (alarms.isEmpty()) return null
             val activeAlarms = alarms.filter { it.enabled }
             if (activeAlarms.isEmpty()) return null
@@ -56,14 +59,19 @@ class ButlerFeature @Inject constructor(
                 "${String.format("%02d:%02d", it.hour, it.minute)} (days: ${it.days.joinToString("")})"
             }
             "User usually has alarms set for $formattedAlarms."
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
     }
 
-    override fun composeBriefingContext(context: Context): String? {
+    override suspend fun composeBriefingContext(context: Context): String? {
         return try {
-            briefingComposer.composeContext(context)
+            // Reads calendar, weather and notes; keep it off whatever thread the caller is on.
+            withContext(Dispatchers.IO) { briefingComposer.composeContext(context) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }

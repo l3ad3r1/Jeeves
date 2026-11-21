@@ -20,6 +20,8 @@ class PreGenerateBriefingWorker(
             val aiProvider = entryPoint.getButlerAiProvider()
             aiProvider.preGenerateBriefing(applicationContext)
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             e.printStackTrace()
             Result.retry()

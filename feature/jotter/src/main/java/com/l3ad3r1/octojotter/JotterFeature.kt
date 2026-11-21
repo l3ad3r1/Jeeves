@@ -16,8 +16,10 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import dagger.multibindings.IntoSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -52,10 +54,10 @@ class JotterFeature @Inject constructor(
         )
     )
 
-    override fun habitInsight(context: Context): String? {
+    override suspend fun habitInsight(context: Context): String? {
         return try {
             val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
-            val recentNotes = kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            val recentNotes = withContext(Dispatchers.IO) {
                 noteRepository.getPromptSafeRecentNotes(since)
             }
             if (recentNotes.isEmpty()) return null
@@ -70,6 +72,8 @@ class JotterFeature @Inject constructor(
             if (tagCounts.isEmpty()) return null
             val formattedTags = tagCounts.joinToString(", ") { "${it.key} (${it.value} notes)" }
             "Over the past week, the user has been writing notes about $formattedTags."
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }

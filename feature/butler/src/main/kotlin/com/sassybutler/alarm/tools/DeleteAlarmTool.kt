@@ -79,6 +79,8 @@ class DeleteAlarmTool @Inject constructor(
             alarmScheduler.cancel(alarm.id, alarm.hour, alarm.minute)
             AlarmStore.delete(context, alarm.id)
             ToolResult.ok("deleted alarm \"${alarm.label}\" (${time(alarm)})")
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("could not delete alarm: ${e.message}")
         }

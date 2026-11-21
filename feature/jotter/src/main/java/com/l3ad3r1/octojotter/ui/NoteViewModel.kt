@@ -600,6 +600,8 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
         try {
             val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "800"))
             process.inputStream.bufferedReader().use { it.readText() }.ifBlank { "(no logs captured)" }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             "Failed to read logs: ${e.message}"
         }

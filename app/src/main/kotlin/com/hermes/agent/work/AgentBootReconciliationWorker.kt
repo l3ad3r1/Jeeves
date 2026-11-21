@@ -36,6 +36,8 @@ class AgentBootReconciliationWorker @AssistedInject constructor(
         }
         Timber.i("Boot reconciliation processed %d queued tickets", processed)
         Result.success()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
     } catch (error: Exception) {
         Timber.e(error, "Boot reconciliation failed")
         if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()

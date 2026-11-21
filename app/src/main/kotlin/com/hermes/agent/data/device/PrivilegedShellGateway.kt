@@ -137,6 +137,8 @@ class PrivilegedShellGateway @Inject constructor(
                     }
                     delay(50)
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 // Ignore bind error and return current instance
             }
@@ -195,6 +197,8 @@ class PrivilegedShellGateway @Inject constructor(
 
                 retryGate.onExecutionSuccess()
                 Result.success(PrivilegedShellBackend.ExecResult(exitCode = exitCode, output = output))
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 retryGate.onExecutionFailure(
                     unverifiedUnwind = true,
