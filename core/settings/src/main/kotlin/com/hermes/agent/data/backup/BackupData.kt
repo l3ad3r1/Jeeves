@@ -11,7 +11,7 @@ data class BackupData(
     // schemaVersion 2+ — null/empty when restoring an older (v1) backup.
     val settings: SettingsBackup? = null,
     val crons: List<CronBackup> = emptyList(),
-    val notes: List<NoteBackup> = emptyList(),
+    // Notes are backed up as the notes database file (FullBackup); an old "notes" key is ignored.
     val alarms: List<AlarmBackup> = emptyList(),
 )
 
@@ -56,32 +56,6 @@ data class CronBackup(
     val cronExpression: String,
     val isEnabled: Boolean = true,
     val createdAt: Long = System.currentTimeMillis(),
-)
-
-@Serializable
-data class NoteBackup(
-    val title: String,
-    val content: String,
-    val gistId: String? = null,
-    val pinned: Boolean = false,
-    val tags: List<String> = emptyList(),
-    val folder: String? = null,
-    val locked: Boolean = false,
-    val repository: String? = null,
-    val path: String? = null,
-    val sha: String? = null,
-    val deletedAt: Long? = null,
-    val pendingRemoteDelete: Boolean = false,
-    val encrypted: Boolean = false,
-    val encryptionVersion: Int = 0,
-    val remoteUpdatedAt: String? = null,
-    val lastSyncedContentHash: String? = null,
-    val conflictState: String? = null,
-    val conflictedRemoteContent: String? = null,
-    val conflictedRemoteModifiedAt: Long? = null,
-    val needsSync: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis(),
-    val modifiedAt: Long = System.currentTimeMillis(),
 )
 
 @Serializable

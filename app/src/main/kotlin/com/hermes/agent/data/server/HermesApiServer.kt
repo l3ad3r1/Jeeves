@@ -65,12 +65,17 @@ class HermesApiServer(
                 session.method == Method.GET && session.uri == "/health" ->
                     json(Response.Status.OK, """{"status":"ok"}""")
 
-                session.uri == "/v1/models" -> requireAuth(session) {
+                session.method == Method.GET && session.uri == "/v1/models" -> requireAuth(session) {
                     json(Response.Status.OK, ApiCompletion.modelsResponse())
                 }
 
                 session.method == Method.POST && session.uri == "/v1/chat/completions" ->
                     requireAuth(session) { handleCompletion(session) }
+
+                session.uri in KNOWN_PATHS -> json(
+                    Response.Status.METHOD_NOT_ALLOWED,
+                    ApiCompletion.errorResponse("method ${session.method} not allowed on ${session.uri}", "invalid_request_error"),
+                ).closingConnection()
 
                 else -> json(
                     Response.Status.NOT_FOUND,
@@ -94,11 +99,18 @@ class HermesApiServer(
             json(
                 Response.Status.UNAUTHORIZED,
                 ApiCompletion.errorResponse("missing or invalid Authorization bearer token", "authentication_error"),
-            )
+            ).closingConnection()
         }
     }
 
     private fun handleCompletion(session: IHTTPSession): Response {
+        val declaredLength = session.headers["content-length"]?.trim()?.toLongOrNull() ?: 0L
+        if (declaredLength > MAX_BODY_BYTES) {
+            return json(
+                Response.Status.PAYLOAD_TOO_LARGE,
+                ApiCompletion.errorResponse("request body is larger than $MAX_BODY_BYTES bytes"),
+            ).closingConnection()
+        }
         val body = readBody(session)
         val request = ApiCompletion.parseRequest(body)
             ?: return json(
@@ -294,8 +306,22 @@ class HermesApiServer(
         return map["postData"] ?: ""
     }
 
+    // No CORS header: every endpoint but /health needs a bearer token, which makes browsers send
+    // an OPTIONS preflight this server never answered, so `Access-Control-Allow-Origin: *` helped
+    // no client. It only let any web page read /health off a LAN-bound server.
     private fun json(status: Response.Status, body: String): Response =
-        newFixedLengthResponse(status, "application/json", body).apply {
-            addHeader("Access-Control-Allow-Origin", "*")
-        }
+        newFixedLengthResponse(status, "application/json", body)
+
+    /**
+     * For refusals sent without reading the request body: NanoHTTPD would otherwise keep the
+     * connection alive and parse the unread body bytes as the next request (a spurious 400).
+     */
+    private fun Response.closingConnection(): Response = apply { closeConnection(true) }
+
+    private companion object {
+        val KNOWN_PATHS = setOf("/health", "/v1/models", "/v1/chat/completions")
+
+        /** Chat requests carry the conversation inline; 4 MiB is far above any real one. */
+        const val MAX_BODY_BYTES = 4L * 1024 * 1024
+    }
 }

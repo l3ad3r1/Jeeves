@@ -103,7 +103,8 @@ note "== Build debug APK (native/CMake/resource/manifest gate) =="
 ./gradlew :app:assembleDebug --console=plain || exit 1
 
 note "== Unit tests =="
-./gradlew :app:testDebugUnitTest --console=plain || exit 1
+./gradlew :app:testDebugUnitTest :feature:jotter:testDebugUnitTest \
+          :feature:butler:testDebugUnitTest --console=plain || exit 1
 
 note ""
 note "Preflight PASSED. Reminders before you commit:"

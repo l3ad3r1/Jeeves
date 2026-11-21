@@ -109,7 +109,11 @@ jobs:
           retention-days: 14
 
       - name: Unit tests (Robolectric)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: >
+          ./gradlew --no-daemon
+          :app:testDebugUnitTest
+          :feature:jotter:testDebugUnitTest
+          :feature:butler:testDebugUnitTest
 
       # Hot-fix smoke check (docs/TINKER-HOTFIX.md). Archives this debug build as a Tinker base,
       # builds a second debug APK against it (-Pjeeves.tinker.base: same version, aapt2 stable ids)
