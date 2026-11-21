@@ -127,7 +127,7 @@ fun PreferencesSheet(onDismiss: () -> Unit) {
                                 voice = v.name
                                 VoiceCatalog.select(context, v.name)
                                 expanded = false
-                                if (v.name != "bm_daniel" && !VoiceDownloader.isDownloaded(context)) {
+                                if (!VoiceCatalog.isAvailable(context, v.name)) {
                                     VoiceDownloader.downloadVoices(context) {
                                         Toast.makeText(context, "Voice ready!", Toast.LENGTH_SHORT).show()
                                     }

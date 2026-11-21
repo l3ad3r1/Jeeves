@@ -269,9 +269,9 @@ class TtsEngine(private val context: Context) : Closeable {
         // British male, per the butler persona. The PhonemeEncoder lexicon
         // is generated with espeak en-gb to match — keep dialect and voice
         // family in sync (tools/generate_phoneme_encoder.py).
-        const val DEFAULT_VOICE     = "bm_george"
+        const val DEFAULT_VOICE     = com.jeeves.core.settings.VoiceCatalog.DEFAULT_VOICE
         /** The one voice inside the app's own voices-v1.0.bin (British male). */
-        const val BUNDLED_VOICE     = "bm_daniel"
+        const val BUNDLED_VOICE     = com.jeeves.core.settings.VoiceCatalog.BUNDLED_VOICE
         private const val STYLE_DIM  = 256       // Kokoro style vector width
         private const val MAX_TOKENS = 510       // style table rows / model context
     }

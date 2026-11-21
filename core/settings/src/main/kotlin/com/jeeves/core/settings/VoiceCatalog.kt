@@ -3,13 +3,24 @@ package com.jeeves.core.settings
 import android.content.Context
 
 /**
- * Shared voice catalog definitions accessible across host app and feature modules.
+ * The one list of Kokoro v1.0 voices, shared by the host app's Settings and the Butler.
+ *
+ * The app bundles a single voice ([BUNDLED_VOICE]); every other voice lives in the optional
+ * voice pack ([FULL_PACK_FILE] in filesDir). The TTS engine falls back to the bundled voice when
+ * the chosen one is missing, so [effective] is the voice that will actually be heard.
  */
 object VoiceCatalog {
 
     data class Voice(val name: String, val label: String)
 
-    const val DEFAULT_VOICE = "af_heart"
+    /** British male, per the butler persona; needs the voice pack. */
+    const val DEFAULT_VOICE = "bm_george"
+
+    /** The only voice inside the app's own voices-v1.0.bin. */
+    const val BUNDLED_VOICE = "bm_daniel"
+
+    /** Where the downloaded full voice pack is kept, under Context.filesDir. */
+    const val FULL_PACK_FILE = "voices-full.bin"
 
     val VOICES: List<Voice> = listOf(
         // English (British)
@@ -80,4 +91,19 @@ object VoiceCatalog {
 
     fun indexOf(voiceName: String): Int =
         VOICES.indexOfFirst { it.name == voiceName }.coerceAtLeast(0)
+
+    fun label(voiceName: String): String =
+        VOICES.firstOrNull { it.name == voiceName }?.label ?: voiceName
+
+    /** Any trouble reading storage counts as "not installed": the bundled voice still works. */
+    fun isFullPackInstalled(context: Context): Boolean = runCatching {
+        java.io.File(context.filesDir, FULL_PACK_FILE).let { it.isFile && it.length() > 0 }
+    }.getOrDefault(false)
+
+    fun isAvailable(context: Context, voiceName: String): Boolean =
+        voiceName == BUNDLED_VOICE || isFullPackInstalled(context)
+
+    /** The voice that will actually speak: the selection if it is installed, else the bundled one. */
+    fun effective(context: Context): String =
+        selected(context).let { if (isAvailable(context, it)) it else BUNDLED_VOICE }
 }

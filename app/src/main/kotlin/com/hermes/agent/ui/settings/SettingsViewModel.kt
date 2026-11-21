@@ -57,9 +57,20 @@ data class AlarmSettings(
     val briefingTodos: Boolean = true,
     val briefingNotes: Boolean = true,
     val briefingHeadlines: Boolean = true,
+    /** False until the optional voice pack is installed; only the bundled voice works without it. */
+    val voicePackInstalled: Boolean = false,
 ) {
+    /** The voice actually heard: the TTS engine falls back to the bundled one when the pick is missing. */
+    val effectiveVoice: String
+        get() = if (voiceName == VoiceCatalog.BUNDLED_VOICE || voicePackInstalled) voiceName else VoiceCatalog.BUNDLED_VOICE
+
     val voiceLabel: String
-        get() = VoiceCatalog.VOICES.firstOrNull { it.name == voiceName }?.label ?: voiceName
+        get() = if (effectiveVoice == voiceName) {
+            VoiceCatalog.label(voiceName)
+        } else {
+            val chosen = VoiceCatalog.label(voiceName).substringAfter(' ').substringBefore(" —")
+            "${VoiceCatalog.label(effectiveVoice)} ($chosen needs the voice pack)"
+        }
 }
 
 sealed class UpdateUiState {
@@ -269,6 +280,7 @@ class SettingsViewModel @Inject constructor(
         briefingTodos = JeevesSettings.briefingTodos(appContext),
         briefingNotes = JeevesSettings.briefingNotes(appContext),
         briefingHeadlines = JeevesSettings.briefingHeadlines(appContext),
+        voicePackInstalled = VoiceCatalog.isFullPackInstalled(appContext),
     )
 
     /** Re-read after every write so this screen and Butler's sheet never drift apart. */
@@ -281,7 +293,14 @@ class SettingsViewModel @Inject constructor(
     fun setBirdsIntro(value: Boolean) { JeevesSettings.setBirdsIntro(appContext, value); refreshAlarmSettings() }
     fun setSnoozeCommentary(value: Boolean) { JeevesSettings.setSnoozeCommentary(appContext, value); refreshAlarmSettings() }
     fun setHaptics(value: Boolean) { JeevesSettings.setHaptics(appContext, value); refreshAlarmSettings() }
-    fun setVoiceName(value: String) { JeevesSettings.setVoiceName(appContext, value); refreshAlarmSettings() }
+    fun setVoiceName(value: String) {
+        JeevesSettings.setVoiceName(appContext, value)
+        refreshAlarmSettings()
+        // Same as Butler's own sheet: picking a voice that is not installed fetches the voice pack.
+        if (!VoiceCatalog.isAvailable(appContext, value)) {
+            com.sassybutler.alarm.VoiceDownloader.downloadVoices(appContext) { refreshAlarmSettings() }
+        }
+    }
     fun setBriefingCalendar(value: Boolean) { JeevesSettings.setBriefingCalendar(appContext, value); refreshAlarmSettings() }
     fun setBriefingWeather(value: Boolean) { JeevesSettings.setBriefingWeather(appContext, value); refreshAlarmSettings() }
     fun setBriefingTodos(value: Boolean) { JeevesSettings.setBriefingTodos(appContext, value); refreshAlarmSettings() }
