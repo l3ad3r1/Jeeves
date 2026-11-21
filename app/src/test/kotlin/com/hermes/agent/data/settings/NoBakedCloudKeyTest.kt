@@ -19,10 +19,17 @@ class NoBakedCloudKeyTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    /** Other Robolectric tests in the same JVM (e.g. FullBackupTest) leave a stored key in the shared DataStore file. */
+    /**
+     * Other Robolectric tests in the same JVM (e.g. FullBackupTest) leave a stored key behind.
+     * Deleting the DataStore file is not enough: `preferencesDataStore` keeps one instance per
+     * process with the data cached in memory, so the old key kept coming back whenever this
+     * class ran after them. Replacing every entry through the live store (the restore path)
+     * actually empties it.
+     */
     @Before
-    fun freshDataStore() {
-        java.io.File(context.filesDir, "datastore").deleteRecursively()
+    fun freshDataStore() = runBlocking {
+        SettingsRepositoryImpl(context, PlaintextSecretCipher()).importRawPreferences(emptyMap())
+        Unit
     }
 
     @Test
