@@ -85,6 +85,10 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- SEND_SMS and CAMERA would otherwise imply these as required hardware, marking the app
+         incompatible with Wi-Fi-only tablets and Chromebooks. Both features are optional. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- The Application class is Tinker's patch loader shell, not the Hilt application:
          it must stay tiny and unpatchable. The app itself starts in
@@ -318,7 +322,8 @@
         <provider
             android:name="ai.onnxruntime.TelemetryInitializer"
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
-            tools:node="remove" />
+            tools:node="remove"
+            tools:ignore="MissingClass" />
 
         <!-- Allow/Deny from the background-approval notification; only our PendingIntents reach it. -->
         <receiver

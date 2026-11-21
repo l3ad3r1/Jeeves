@@ -50,6 +50,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // Lint gate: findings that already existed are recorded in lint-baseline.xml, so CI fails only
+    // on new errors. Regenerate with `./gradlew <module>:updateLintBaseline` after fixing old ones.
+    lint {
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
+        checkReleaseBuilds = false
+    }
 
     buildFeatures {
         compose = true

@@ -1,5 +1,40 @@
 # Jeeves — Progress
 
+## 2026-11-22 — codebase review fixes (branch chore/review-quick-wins)
+
+From a whole-codebase review of master 1.1.9. All on one branch, not merged or pushed.
+
+- **CI/preflight:** the 57 `:feature:jotter`/`:feature:butler` unit tests now run (they never did); Android lint
+  runs with a per-module `lint-baseline.xml`, so only new errors fail. Fixed the order-dependent
+  `NoBakedCloudKeyTest` (it deleted the DataStore file while the process-wide instance kept the old key in memory).
+- **Voices:** the voice-pack URL was 404, so only the bundled Daniel could ever speak; now the kokoro-onnx
+  `voices-v1.0.bin`. Download is validated (status, ZIP magic, size), installed atomically, and no longer leaks the
+  Activity. One voice catalog (there were two, with different defaults: Settings showed Heart while alarms spoke
+  Daniel); Settings shows the voice actually heard and starts the download like the Butler sheet does.
+- **Coroutines:** `AgentFeature.habitInsight`/`composeBriefingContext` are suspend (Jotter's `runBlocking` gone,
+  Butler I/O on `Dispatchers.IO`); 45 broad catches in suspend functions now rethrow `CancellationException`.
+- **API server:** `/v1/models` GET-only, 405 for a wrong method, 413 over 4 MiB (from Content-Length), no wildcard
+  CORS; refusals that skip the body close the connection (the unread body was parsed as the next request).
+- **HA WebView:** links leaving the HA origin open in the browser instead of inside the token-holding WebView.
+- **Lint errors fixed:** drawing Undo crashed on Android 10–14 (`List.removeLast` is API 35); the quick tile's
+  `startActivityAndCollapse(Intent)` throws on Android 14+ with targetSdk 36 (now the PendingIntent overload);
+  `SEND_SMS`/`CAMERA` implied required telephony/camera, hiding the app from Wi-Fi tablets (now
+  `required="false"`); invisible BOM literal in the chat importer (now `﻿`, with a test). Still baselined:
+  55 `MissingTranslation` (de/ja/fr/es/zh fall back to English) and the approval notification (already guarded).
+- **Dead code:** `AgentFeature.exportNotes/importNotes`, Jotter's implementations, `NoteBackup`, `BackupData.notes`.
+- **Structure:** `NoteApp.kt` (4,669 lines) split into 9 screen files, `BotsScreen.kt` (2,166) into 4; pure moves,
+  verified line-for-line.
+- **VERIFIED:** unit tests — app 1,081, jotter 16, butler 41, 0 failures; `lintDebug` on all three passes. Builds from `E:\jq` with
+  `-PagentCoreDir=E:/jb_acw` (agent-core `abbbb5a`).
+- [ ] UNVERIFIED on a device: voice-pack download end to end (DownloadManager, RECEIVER_EXPORTED receiver, the
+  28 MB install) and hearing George after it; HA dashboard external links opening in the browser
+- [ ] Open, needs a decision: agent-core `abbbb5a` is only on agent-core's `feature/read-replies-aloud` branch;
+  the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
+  `hermes/jeeves` (`feature/postoffice-pull`, uncommitted Post Office feed files that are already on master)
+- [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
+  `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores
+  under a running UI, which needs its own design
+
 ## 2026-11-17 — native Home Assistant dashboard, part 2: icons, fences, graphs, more controls
 
 - **Icons.** One keyword table (`HaGlyphs`, whole-word match on friendly name + entity id + device name; strong

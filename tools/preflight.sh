@@ -106,6 +106,10 @@ note "== Unit tests =="
 ./gradlew :app:testDebugUnitTest :feature:jotter:testDebugUnitTest \
           :feature:butler:testDebugUnitTest --console=plain || exit 1
 
+note "== Android lint (new errors only; old ones are in lint-baseline.xml) =="
+./gradlew :app:lintDebug :feature:jotter:lintDebug :feature:butler:lintDebug \
+          --console=plain || exit 1
+
 note ""
 note "Preflight PASSED. Reminders before you commit:"
 note " - Self-review the diff against docs/agents/LESSONS.md; cite lesson IDs in the commit message."
