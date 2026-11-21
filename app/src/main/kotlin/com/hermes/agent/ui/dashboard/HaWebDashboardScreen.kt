@@ -141,6 +141,25 @@ fun HaWebDashboardScreen(
                             mediaPlaybackRequiresUserGesture = false
                         }
                         webViewClient = object : WebViewClient() {
+                            // Only Home Assistant's own pages stay in this WebView, which has
+                            // JavaScript and storage on and holds the HA token. Any other link
+                            // (docs, integrations' sites, a card's external URL) opens in the browser.
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (!request.isForMainFrame) return false
+                                val url = request.url
+                                if (isHaOrigin(base, url.toString())) return false
+                                val scheme = url.scheme?.lowercase()
+                                if (scheme == "http" || scheme == "https") {
+                                    runCatching {
+                                        view.context.startActivity(
+                                            android.content.Intent(android.content.Intent.ACTION_VIEW, url)
+                                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                }
+                                return true
+                            }
+
                             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                                 loading = true
                                 error = null
