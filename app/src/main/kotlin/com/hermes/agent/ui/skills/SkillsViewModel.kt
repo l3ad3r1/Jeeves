@@ -104,6 +104,19 @@ class SkillsViewModel @Inject constructor(
         _state.value = _state.value.copy(showViewDialog = false, selectedSkill = null)
     }
 
+    /** Locked (stored as `pinned`): the weekly pass, the usage refiner and lifecycle archiving skip it. */
+    fun setLocked(skill: Skill, locked: Boolean) {
+        if (skill.isBuiltIn) return
+        viewModelScope.launch {
+            skillRepository.setPinned(skill.id, locked)
+            val updated = skill.copy(pinned = locked)
+            _state.value = _state.value.copy(
+                selectedSkill = if (_state.value.selectedSkill?.id == skill.id) updated else _state.value.selectedSkill,
+                skills = _state.value.skills.map { if (it.id == skill.id) updated else it },
+            )
+        }
+    }
+
     fun deleteSkill(skill: Skill) {
         if (skill.isBuiltIn) return
         viewModelScope.launch { skillRepository.delete(skill.id) }
