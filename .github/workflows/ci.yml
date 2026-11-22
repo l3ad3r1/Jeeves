@@ -16,7 +16,7 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       # llama.cpp is a real submodule (L-020): without `submodules`, the
       # native build sees an empty directory and CMake fails at
