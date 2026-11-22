@@ -2,7 +2,7 @@
 
 ## 2026-11-22 — codebase review fixes (branch chore/review-quick-wins)
 
-From a whole-codebase review of master 1.1.9. All on one branch, not merged or pushed.
+From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 into master.
 
 - **CI/preflight:** the 57 `:feature:jotter`/`:feature:butler` unit tests now run (they never did); Android lint
   runs with a per-module `lint-baseline.xml`, so only new errors fail. Fixed the order-dependent
@@ -21,13 +21,18 @@ From a whole-codebase review of master 1.1.9. All on one branch, not merged or p
   `SEND_SMS`/`CAMERA` implied required telephony/camera, hiding the app from Wi-Fi tablets (now
   `required="false"`); invisible BOM literal in the chat importer (now `﻿`, with a test). Still baselined:
   55 `MissingTranslation` (de/ja/fr/es/zh fall back to English) and the approval notification (already guarded).
+- **Artifact preview:** model-written HTML ran scripts with network access (a prompt-injected artifact could post
+  data out); the inline preview is now offline (no network, file or content access) and links open in the browser.
+- **Tasker:** "speak response" never spoke (the `speak()` flow was never collected); the reply is now spoken after
+  the host has its result, and the agent run is capped at 45 s so the `goAsync` broadcast is not killed at ~60 s.
 - **Dead code:** `AgentFeature.exportNotes/importNotes`, Jotter's implementations, `NoteBackup`, `BackupData.notes`.
 - **Structure:** `NoteApp.kt` (4,669 lines) split into 9 screen files, `BotsScreen.kt` (2,166) into 4; pure moves,
   verified line-for-line.
 - **VERIFIED:** unit tests — app 1,081, jotter 16, butler 41, 0 failures; `lintDebug` on all three passes. Builds from `E:\jq` with
-  `-PagentCoreDir=E:/jac` (agent-core `d128227` on `fix/coroutine-cancellation`).
+  `-PagentCoreDir=E:/jac` (agent-core `d128227`, now on agent-core `main`).
 - [ ] UNVERIFIED on a device: voice-pack download end to end (DownloadManager, RECEIVER_EXPORTED receiver, the
-  28 MB install) and hearing George after it; HA dashboard external links opening in the browser
+  28 MB install) and hearing George after it; HA dashboard and artifact-preview links opening in the browser; a Tasker
+  fire speaking its reply
 - [ ] Open, needs a decision: the agent-core pin (`d128227`) is on agent-core's `fix/coroutine-cancellation` branch, not `main`;
   the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
   `hermes/jeeves` (`feature/postoffice-pull`, uncommitted Post Office feed files that are already on master)

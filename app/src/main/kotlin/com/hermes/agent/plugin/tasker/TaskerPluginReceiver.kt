@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import com.hermes.agent.data.voice.VoiceOutputEvent
 import com.hermes.agent.data.voice.VoiceOutputManager
 import com.hermes.agent.domain.agent.ExecutionOrigin
 import com.hermes.agent.domain.agent.Orchestrator
@@ -12,6 +13,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -60,6 +62,7 @@ class TaskerPluginReceiver : BroadcastReceiver() {
         val pendingResult = runCatching { goAsync() }.getOrNull()
 
         scope.launch {
+            var spokenReply: String? = null
             try {
                 val (finalResponse, exitCode) = executeTask(config)
 
@@ -68,6 +71,9 @@ class TaskerPluginReceiver : BroadcastReceiver() {
                     putInt(TaskerBundleHelper.VAR_HERMES_EXIT_CODE, exitCode)
                 }
                 pendingResult?.setResultExtras(resultExtras)
+                if (config.speakResponse && exitCode == 0 && finalResponse.isNotBlank()) {
+                    spokenReply = finalResponse
+                }
             } catch (t: Throwable) {
                 Timber.e(t, "TaskerPluginReceiver: Error executing task")
                 val resultExtras = Bundle().apply {
@@ -78,12 +84,16 @@ class TaskerPluginReceiver : BroadcastReceiver() {
             } finally {
                 pendingResult?.finish()
             }
+            // After finish(): the host already has its result, and speaking does not count
+            // against the broadcast's time limit.
+            spokenReply?.let { speakReply(it) }
         }
     }
 
     suspend fun executeTask(config: TaskerBundleHelper.TaskerConfig): Pair<String, Int> {
         val conversationId = UUID.randomUUID().toString()
-        val timeoutMs = config.timeoutSeconds * 1000L
+        val budgetSeconds = runBudgetSeconds(config.timeoutSeconds)
+        val timeoutMs = budgetSeconds * 1000L
 
         var finalResponse = ""
         var exitCode = 0
@@ -112,14 +122,34 @@ class TaskerPluginReceiver : BroadcastReceiver() {
         }
 
         if (outcome == null) {
-            finalResponse = "Execution timed out after ${config.timeoutSeconds}s"
+            finalResponse = "Execution timed out after ${budgetSeconds}s"
             exitCode = 2
         }
 
-        if (config.speakResponse && finalResponse.isNotBlank() && exitCode == 0) {
-            voiceOutputManager.speak(finalResponse)
-        }
-
         return Pair(finalResponse, exitCode)
+    }
+
+    /**
+     * Speaks [text] to the end. [VoiceOutputManager.speak] returns a cold flow, so it has
+     * to be collected; the old call dropped it and Tasker replies were never spoken.
+     */
+    suspend fun speakReply(text: String) {
+        withTimeoutOrNull(SPEAK_TIMEOUT_MS) {
+            voiceOutputManager.speak(text)
+                .first { it is VoiceOutputEvent.Done || it is VoiceOutputEvent.Error }
+        } ?: Timber.w("TaskerPluginReceiver: reply was still speaking after %d ms", SPEAK_TIMEOUT_MS)
+    }
+
+    companion object {
+        /**
+         * The whole fire runs inside [goAsync], and Android stops waiting on a background
+         * broadcast after about 60 s. The agent run is held well under that so the host
+         * still gets a result (a timeout, at worst) instead of the receiver being killed.
+         */
+        const val MAX_RUN_SECONDS = 45
+
+        private const val SPEAK_TIMEOUT_MS = 120_000L
+
+        fun runBudgetSeconds(requested: Int): Int = requested.coerceIn(1, MAX_RUN_SECONDS)
     }
 }
