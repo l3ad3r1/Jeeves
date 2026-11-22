@@ -295,6 +295,16 @@ class OrchestratorImpl @Inject constructor(
         val chatBlock = chatOptions.promptBlock()
         val generationOverrides = chatOptions.generationOverrides()
 
+        // Tools that can only fail right now are not offered. With no PC gateway set,
+        // a small on-device model still picked desktop_bots for "Reply with the word
+        // offline-ok", and its "not configured" error became the whole reply.
+        val unconfiguredTools = runCatching {
+            val s = settingsRepository.current()
+            buildSet {
+                if (s.remoteGatewayUrl.isBlank() || s.remoteGatewayApiKey.isBlank()) add("desktop_bots")
+            }
+        }.getOrDefault(emptySet())
+
         // 4. Execute each step; collect all tool names used for learning.
         val aggregator = StringBuilder()
         var lastModel = ""
@@ -326,7 +336,7 @@ class OrchestratorImpl @Inject constructor(
                     listOfNotNull(toolRegistry.byName("manage_bots")?.descriptor)
                 localBotStore.isLocalBot(conversationId) -> emptyList()
                 else -> agent.availableTools(toolRegistry)
-            }
+            }.filterNot { it.name in unconfiguredTools }
             // Progressive disclosure: MCP and plugin tools hide behind the three
             // bridge tools once their schemas would eat into the context. Without
             // this call the bridge tools were advertised on every turn (with

@@ -962,8 +962,12 @@ private fun com.hermes.agent.domain.model.ExecutionPlan.toSummary(): PlanSummary
 
 /** Best-effort label for the model the router will most likely use this turn. */
 private fun UserSettings.displayModelName(): String {
+    // Mirror HybridLlmRouter: provider profiles are only routed to while the master
+    // Cloud routing switch is on. Checking profiles first showed "Hermes Relay" in the
+    // chip and header while every turn was actually answered on-device.
+    if (!cloudEnabled) return "On-device"
     cloudProviderProfiles.firstOrNull { it.enabled && it.hasCredentials }?.let { return it.model }
-    if (cloudEnabled && cloudApiKey.isNotBlank()) return cloudModel
+    if (cloudApiKey.isNotBlank()) return cloudModel
     return "On-device"
 }
 
