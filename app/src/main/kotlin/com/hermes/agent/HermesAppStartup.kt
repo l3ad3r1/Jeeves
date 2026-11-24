@@ -136,6 +136,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     @Inject
     lateinit var butlerReplyVoiceProvider: Provider<com.hermes.agent.data.voice.ButlerReplyVoice>
 
+    @Inject
+    lateinit var contextWarmerProvider: Provider<com.hermes.agent.data.agent.ContextWarmer>
+
     private val applicationScope = CoroutineScope(Dispatchers.Default)
 
     private fun onCreate(restored: Boolean) {
@@ -178,6 +181,16 @@ class HermesAppStartup private constructor(private val app: Application) {
         applicationScope.launch {
             runCatching { (pluginRegistry.get() as? com.hermes.agent.data.plugin.PluginRegistryImpl)?.restoreActive() }
                 .onFailure { Timber.tag("PluginRegistry").w(it, "could not restore plugins") }
+        }
+
+        // Load the search model and memory index now, in the background: the first question's
+        // context lookups otherwise waited ~4 s for them (12 s before memory vectors were cached).
+        // Skipped on low-RAM devices, where a process started for background work should stay small.
+        val lowRam = (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+            ?.isLowRamDevice == true
+        if (!lowRam) {
+            runCatching { contextWarmerProvider.get().warm() }
+                .onFailure { Timber.tag("ContextWarmer").w(it, "context warm-up unavailable") }
         }
 
         applicationScope.launch {

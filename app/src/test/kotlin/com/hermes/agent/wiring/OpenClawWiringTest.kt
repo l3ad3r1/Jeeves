@@ -80,7 +80,7 @@ class OpenClawWiringTest {
         val controller = source("ui/voice/TalkSessionController.kt")
         assertTrue(
             "the barge-in monitor must consult the VAD",
-            controller.contains("vad.isSpeech("),
+            controller.contains("vad.computeRms("),
         )
         assertTrue(
             "detected speech must actually cut playback",

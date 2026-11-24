@@ -115,6 +115,8 @@ class OrchestratorImpl @Inject constructor(
     private val settingsRepository: com.hermes.agent.domain.settings.SettingsRepository,
     private val localBotStore: LocalBotStore,
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
+    /** Voice turns: a provider proven clearly faster than the routed one, tried first (see VoiceSpeed). */
+    private val voiceProviderChooser: VoiceProviderChooser? = null,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
@@ -224,6 +226,7 @@ class OrchestratorImpl @Inject constructor(
             is RoutingResult.Fallback -> AgentRole.DEFAULT
         }
         Timber.tag("Orchestrator").d("Routed to %s", primaryRole)
+        JeevesTiming.log("turn start: routed to $primaryRole after ${JeevesTiming.since(startedAt)} ms")
 
         // 2. Build plan.
         val plan = buildPlan(conversationId, userMessage, routing)
@@ -258,6 +261,7 @@ class OrchestratorImpl @Inject constructor(
         Timber.tag("Orchestrator").d(
             "context lookups took %d ms", System.currentTimeMillis() - contextStart,
         )
+        JeevesTiming.log("context lookups (memory, RAG, user model, skills): ${JeevesTiming.since(contextStart)} ms")
 
         val memoryBlock = buildString {
             if (userModel != null) {
@@ -295,6 +299,16 @@ class OrchestratorImpl @Inject constructor(
         val chatBlock = chatOptions.promptBlock()
         val generationOverrides = chatOptions.generationOverrides()
 
+        // Tools that can only fail right now are not offered. With no PC gateway set,
+        // a small on-device model still picked desktop_bots for "Reply with the word
+        // offline-ok", and its "not configured" error became the whole reply.
+        val unconfiguredTools = runCatching {
+            val s = settingsRepository.current()
+            buildSet {
+                if (s.remoteGatewayUrl.isBlank() || s.remoteGatewayApiKey.isBlank()) add("desktop_bots")
+            }
+        }.getOrDefault(emptySet())
+
         // 4. Execute each step; collect all tool names used for learning.
         val aggregator = StringBuilder()
         var lastModel = ""
@@ -325,8 +339,10 @@ class OrchestratorImpl @Inject constructor(
                 localBotStore.isChiefOfBots(conversationId) ->
                     listOfNotNull(toolRegistry.byName("manage_bots")?.descriptor)
                 localBotStore.isLocalBot(conversationId) -> emptyList()
+                // A spoken turn (Talk mode) gets a short voice toolset: see VoiceTurn.
+                coroutineContext[VoiceTurn.Key] != null -> VoiceTurn.narrow(agent.availableTools(toolRegistry))
                 else -> agent.availableTools(toolRegistry)
-            }
+            }.filterNot { it.name in unconfiguredTools }
             // Progressive disclosure: MCP and plugin tools hide behind the three
             // bridge tools once their schemas would eat into the context. Without
             // this call the bridge tools were advertised on every turn (with
@@ -412,7 +428,8 @@ class OrchestratorImpl @Inject constructor(
                 agent.systemPrompt
             }
             val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction
-            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock
+            val voiceBlock = if (coroutineContext[VoiceTurn.Key] != null) VoiceTurn.CONTEXT_BLOCK else ""
+            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock
             // A persona chat is replayed to a small model as history, so what it once said badly
             // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
             // ran; it was stored as if it were an answer) made the Chief answer the next request
@@ -440,20 +457,41 @@ class OrchestratorImpl @Inject constructor(
                 }
             }
 
-            val decision = llmRouter.route(
-                llmMessages,
-                RoutingContext(
-                    requiresReliableToolCalls = tools.isNotEmpty() &&
-                        step.agentRole != AgentRole.CONVERSATIONAL,
-                    // The router is handed messages, never the tool list, so it
-                    // cannot otherwise tell a tool turn from a chat turn — and
-                    // the on-device tool caller is only worth its prefill on the
-                    // former. This is the only path that advertises tools.
-                    toolCount = tools.size,
-                ),
+            val routingContext = RoutingContext(
+                requiresReliableToolCalls = tools.isNotEmpty() &&
+                    step.agentRole != AgentRole.CONVERSATIONAL,
+                // The router is handed messages, never the tool list, so it
+                // cannot otherwise tell a tool turn from a chat turn — and
+                // the on-device tool caller is only worth its prefill on the
+                // former. This is the only path that advertises tools.
+                toolCount = tools.size,
             )
+            suspend fun pick(): RoutingDecision {
+                val pickStartedAt = System.currentTimeMillis()
+                val decision = llmRouter.route(llmMessages, routingContext)
+                JeevesTiming.log(
+                    "provider pick: ${JeevesTiming.since(pickStartedAt)} ms -> " +
+                        ((decision as? RoutingDecision.Ready)?.provider?.let { "${it.name} (${it.model})" } ?: decision.toString()),
+                )
+                return decision
+            }
+            val voiceTurn = coroutineContext[VoiceTurn.Key] != null
+            // A spoken turn waits in silence: a provider proven quick is taken straight away, and the
+            // router (~1.2 s, whose pick it would override anyway) is asked only if that one fails.
+            val quick = if (voiceTurn) voiceProviderChooser?.fastEnough {
+                when (val d = pick()) {
+                    is RoutingDecision.Ready -> d.provider
+                    is RoutingDecision.Unavailable -> error(d.reason)
+                }
+            } else null
+            val decision = if (quick != null) RoutingDecision.Ready(quick, "voice turn: proven fast provider") else pick()
             val provider = when (decision) {
-                is RoutingDecision.Ready -> decision.provider
+                is RoutingDecision.Ready -> if (voiceTurn && quick == null) {
+                    // A spoken turn waits in silence: take the provider that has proven fastest.
+                    voiceProviderChooser?.choose(decision.provider) ?: decision.provider
+                } else {
+                    decision.provider
+                }
                 is RoutingDecision.Unavailable -> {
                     executionPlanRepository.markStepFinished(
                         step.id,
@@ -580,10 +618,17 @@ class OrchestratorImpl @Inject constructor(
             )
         )
 
+        JeevesTiming.log("turn done: ${JeevesTiming.since(startedAt)} ms total")
+
         // 5. Fire-and-forget learning tasks — do NOT block the UI.
         learningScope.launch {
+            // Not while a voice chat runs: on a one-request-at-a-time provider (the op8 relay) this
+            // call queued ahead of the user's next spoken question.
+            VoiceSession.awaitIdle()
             // Extract personal facts from this turn.
+            val learnStartedAt = System.currentTimeMillis()
             conversationLearner.extractAndLearn(userMessage, finalText)
+            JeevesTiming.log("after-turn learning: ${JeevesTiming.since(learnStartedAt)} ms (runs in the background)")
 
             // Auto-create a skill if this was a complex multi-tool task.
             if (allToolsUsed.toSet().size >= 2) {

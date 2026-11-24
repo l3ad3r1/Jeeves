@@ -7,10 +7,8 @@ From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 i
 - **CI/preflight:** the 57 `:feature:jotter`/`:feature:butler` unit tests now run (they never did); Android lint
   runs with a per-module `lint-baseline.xml`, so only new errors fail. Fixed the order-dependent
   `NoBakedCloudKeyTest` (it deleted the DataStore file while the process-wide instance kept the old key in memory).
-- **Voices:** the voice-pack URL was 404, so only the bundled Daniel could ever speak; now the kokoro-onnx
-  `voices-v1.0.bin`. Download is validated (status, ZIP magic, size), installed atomically, and no longer leaks the
-  Activity. One voice catalog (there were two, with different defaults: Settings showed Heart while alarms spoke
-  Daniel); Settings shows the voice actually heard and starts the download like the Butler sheet does.
+- **Voices:** superseded. This branch fixed the Kokoro voice-pack download, but master replaced Kokoro with
+  KittenTTS 2 Pico (1.2.0, no pack to download), so the merge took master's voice code and dropped that work.
 - **Coroutines:** `AgentFeature.habitInsight`/`composeBriefingContext` are suspend (Jotter's `runBlocking` gone,
   Butler I/O on `Dispatchers.IO`); 45 broad catches in suspend functions now rethrow `CancellationException`.
 - **API server:** `/v1/models` GET-only, 405 for a wrong method, 413 over 4 MiB (from Content-Length), no wildcard
@@ -29,12 +27,10 @@ From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 i
 - **Structure:** `NoteApp.kt` (4,669 lines) split into 9 screen files, `BotsScreen.kt` (2,166) into 4; pure moves,
   verified line-for-line.
 - **VERIFIED:** unit tests — app 1,081, jotter 16, butler 41, 0 failures; `lintDebug` on all three passes. Builds from `E:\jq` with
-  `-PagentCoreDir=E:/jac` (agent-core `d128227`, now on agent-core `main`).
-- [ ] UNVERIFIED on a device: voice-pack download end to end (DownloadManager, RECEIVER_EXPORTED receiver, the
-  28 MB install) and hearing George after it; HA dashboard and artifact-preview links opening in the browser; a Tasker
+  `-PagentCoreDir=E:/jac` (agent-core `bd6c632` from master, which includes `d128227`).
+- [ ] UNVERIFIED on a device: HA dashboard and artifact-preview links opening in the browser; a Tasker
   fire speaking its reply
-- [ ] Open, needs a decision: the agent-core pin (`d128227`) is on agent-core's `fix/coroutine-cancellation` branch, not `main`;
-  the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
+- [ ] Open, needs a decision: the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
   `hermes/jeeves` (`feature/postoffice-pull`, uncommitted Post Office feed files that are already on master)
 - [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
   `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores

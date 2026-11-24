@@ -1,28 +1,38 @@
 package com.sassybutler.alarm
 
 import android.content.Context
-import com.jeeves.core.settings.VoiceCatalog as CoreVoiceCatalog
 
 /**
- * Butler-side view of the shared [CoreVoiceCatalog]. This used to be a second copy of the voice
- * list with its own default (bm_george) while Settings used af_heart, so with no voice chosen
- * Settings showed one voice and the alarm spoke another. Everything now reads the core catalog.
+ * The Butler's view of the voice list, which lives in core settings
+ * ([com.jeeves.core.settings.VoiceCatalog]) so the app's settings and the Butler show the same voices.
+ * Every voice is a KittenTTS 2 voice named "kitten_<family>:<key>", e.g. "kitten_pico:otis".
  */
 object VoiceCatalog {
 
-    val VOICES: List<CoreVoiceCatalog.Voice> get() = CoreVoiceCatalog.VOICES
+    data class Voice(val name: String, val label: String)
 
-    fun selected(context: Context): String = CoreVoiceCatalog.selected(context)
+    private val core = com.jeeves.core.settings.VoiceCatalog
 
-    fun select(context: Context, voiceName: String) = CoreVoiceCatalog.select(context, voiceName)
+    const val DEFAULT_VOICE = com.jeeves.core.settings.VoiceCatalog.DEFAULT_VOICE
+    const val KITTEN_PREFIX = "kitten_"
 
-    fun indexOf(voiceName: String): Int = CoreVoiceCatalog.indexOf(voiceName)
+    val VOICES: List<Voice> = core.VOICES.map { Voice(it.name, it.label) }
 
-    fun isAvailable(context: Context, voiceName: String): Boolean =
-        CoreVoiceCatalog.isAvailable(context, voiceName)
+    /** The saved voice, or the default when the saved one no longer exists (an old Kokoro name). */
+    fun selected(context: Context): String = core.selected(context)
 
-    /** British voices are trained on en-gb phonemes; everything else en-us. */
-    fun dialectFor(voiceName: String): PhonemeEncoder.Dialect =
-        if (voiceName.startsWith("b")) PhonemeEncoder.Dialect.EN_GB
-        else PhonemeEncoder.Dialect.EN_US
+    fun select(context: Context, voiceName: String) = core.select(context, voiceName)
+
+    fun indexOf(voiceName: String): Int = core.indexOf(voiceName)
+
+    /** "kitten_pico:otis" → ("pico", "otis"); null for anything else. */
+    fun kitten(voiceName: String): Pair<String, String>? {
+        if (!voiceName.startsWith(KITTEN_PREFIX)) return null
+        val family = voiceName.substringAfter(KITTEN_PREFIX).substringBefore(':')
+        val key = voiceName.substringAfter(':', "")
+        return if (family.isNotBlank() && key.isNotBlank()) family to key else null
+    }
+
+    /** [kitten] of [voiceName], falling back to the default voice's. */
+    fun kittenOrDefault(voiceName: String): Pair<String, String> = kitten(voiceName) ?: kitten(DEFAULT_VOICE)!!
 }

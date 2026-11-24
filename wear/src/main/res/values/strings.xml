@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Jeeves</string>
+    <string name="phone_not_connected">The phone isn\'t connected.</string>
+    <string name="ask_prompt">Ask %1$s</string>
+    <string name="question">Question</string>
+    <string name="ask">Ask</string>
+    <string name="type">Type</string>
+    <string name="heard">“%1$s”</string>
+    <string name="next">Next: %1$s</string>
+    <string name="read_aloud">Read aloud</string>
+    <string name="answers_channel">Answers</string>
+    <string name="working">Working…</string>
+    <string name="no_events">No upcoming events</string>
+    <string name="preview_event">Dentist · 15:00</string>
+    <string name="name_working">%1$s working</string>
+    <string name="no_answer">No answer yet. Is Jeeves open on the phone?</string>
+</resources>

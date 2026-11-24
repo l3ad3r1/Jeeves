@@ -1,5 +1,6 @@
 package com.sassybutler.alarm
 
+import com.jeeves.core.util.runCatchingCancellable
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -9,7 +10,6 @@ import com.sassybutler.alarm.voice.VoiceOutputManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collect
 import java.util.concurrent.atomic.AtomicBoolean
-import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Audit note: previously, if the ONNX TTS model failed to produce PCM
@@ -38,7 +38,7 @@ class AudioEngine(private val context: Context) {
 
     private val scope      = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ttsEngineLock = Any()
-    @Volatile private var ttsEngine: TtsEngine? = null
+    @Volatile private var ttsEngine: KittenEngine? = null
     private val voiceOutputManager = VoiceOutputManager(context)
 
     init {
@@ -99,7 +99,7 @@ class AudioEngine(private val context: Context) {
         val ttsDeferred: Deferred<FloatArray?> = async {
             try {
                 Log.d(TAG, "TTS synthesis started")
-                ttsEngine().synthesize(greeting, VoiceCatalog.selected(context)).also {
+                speakVoice(greeting).also {
                     Log.d(TAG, "TTS synthesis complete — ${it?.size ?: 0} samples")
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
@@ -236,7 +236,7 @@ class AudioEngine(private val context: Context) {
 
     private suspend fun synthesizeAndPlay(text: String) {
         val pcm = try {
-            ttsEngine().synthesize(text, VoiceCatalog.selected(context))
+            speakVoice(text)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -311,8 +311,14 @@ class AudioEngine(private val context: Context) {
     }
 
     /** Load the large ONNX model only after a local wake signal is already playing. */
-    private fun ttsEngine(): TtsEngine = ttsEngine ?: synchronized(ttsEngineLock) {
-        ttsEngine ?: TtsEngine(context).also { ttsEngine = it }
+    private fun ttsEngine(): KittenEngine = ttsEngine ?: synchronized(ttsEngineLock) {
+        ttsEngine ?: KittenEngine(context, KittenEngine.FAMILY).also { ttsEngine = it }
+    }
+
+    /** The user's voice on KittenTTS (an old Kokoro voice name reads as the default). */
+    private fun speakVoice(text: String): FloatArray? {
+        val (_, key) = VoiceCatalog.kittenOrDefault(VoiceCatalog.selected(context))
+        return ttsEngine().synthesize(text, key, ButlerSpeech.KITTEN_SPEED)
     }
 
     // ─── Private: AudioTrack PCM playback ───────────────────────────────
@@ -324,7 +330,7 @@ class AudioEngine(private val context: Context) {
     private fun playPcmBuffer(samples: FloatArray) {
         if (isStopped.get()) return
 
-        val sampleRate   = TtsEngine.SAMPLE_RATE
+        val sampleRate   = KittenEngine.SAMPLE_RATE
         val channelMask  = AudioFormat.CHANNEL_OUT_MONO
         val encoding     = AudioFormat.ENCODING_PCM_FLOAT
 

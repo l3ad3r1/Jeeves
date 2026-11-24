@@ -347,6 +347,8 @@ class ChatRepositoryImpl @Inject constructor(
     }
 
     private suspend fun doSummarize(conversationId: String) {
+        // Held while a voice chat runs, so it never queues ahead of a spoken question.
+        com.hermes.agent.data.agent.VoiceSession.awaitIdle()
         val messages = conversationRepository.getRecentMessages(conversationId, limit = 50)
         if (messages.size < 4) return // Too short to summarize
         if (lastSummarizedCount[conversationId] == messages.size) return // Nothing new since last summary

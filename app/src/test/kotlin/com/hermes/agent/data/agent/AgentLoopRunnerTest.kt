@@ -341,6 +341,28 @@ class AgentLoopRunnerTest {
         assertEquals("unauthorized tool: shell", results.first().errorMessage)
     }
 
+    @Test
+    fun `a voice turn hears each tool step before the tools run`() = runTest {
+        val call = ToolCall(id = "c1", name = "calendar", arguments = mapOf("action" to JsonPrimitive("list")))
+        val fixture = fixture { round ->
+            if (round == 0) {
+                LlmToolResponse("Let me check your calendar.", listOf(call), 1, "fake", "tool_calls", reasoning = "I need to check the user's calendar.")
+            } else {
+                LlmToolResponse("You have a sales meeting at 11:30.", emptyList(), 1, "fake", "stop")
+            }
+        }
+        fixture.registry.register(stubTool("calendar"))
+        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returns ToolResult.ok("11:30 Sales meeting")
+        val steps = mutableListOf<Triple<String, String, List<String>>>()
+
+        kotlinx.coroutines.withContext(VoiceNarration { c, r, t -> steps += Triple(c, r, t) }) {
+            fixture.runWithTools()
+        }
+
+        // One step (the tool round); the final answer is not a step.
+        assertEquals(listOf(Triple("Let me check your calendar.", "I need to check the user's calendar.", listOf("calendar"))), steps)
+    }
+
     private fun bridged(name: String, action: String) = ToolCall(
         "c-$name",
         "tool_call",

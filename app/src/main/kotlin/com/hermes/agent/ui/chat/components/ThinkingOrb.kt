@@ -1,12 +1,6 @@
 package com.hermes.agent.ui.chat.components
 
 import android.provider.Settings
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -196,6 +191,18 @@ fun ThinkingOrb(
     color: Color = MaterialTheme.colorScheme.primary,
     /** Breathe instead of working the puzzle — Jeeves is waiting to be spoken to. */
     listening: Boolean = false,
+    /** Hold the sphere in its still pose (voice chat while listening: only the wave moves it). */
+    still: Boolean = false,
+    /** A ripple travelling out across the dots from the centre, 0..1 per cycle (see [drawOrb]). */
+    wavePhase: Float = 0f,
+    /** The ripple's strength, 0 (none) to 1 (strong): voice chat drives it with the mic level. */
+    waveAmp: Float = 0f,
+    /**
+     * Keep moving even when the system's animations are off (animator scale 0, which the S24U's
+     * battery saver sets): the voice chat overlay's orb is the only sign of listening vs thinking,
+     * and held still it looked broken.
+     */
+    alwaysAnimate: Boolean = false,
 ) {
     val context = LocalContext.current
     val animatorScale = Settings.Global.getFloat(
@@ -203,48 +210,28 @@ fun ThinkingOrb(
         Settings.Global.ANIMATOR_DURATION_SCALE,
         1f,
     )
-    val reducedMotion = animatorScale == 0f
+    val reducedMotion = (animatorScale == 0f && !alwaysAnimate) || still
     val style = if (listening) BREATHING else PUZZLE
 
-    val transition = rememberInfiniteTransition(label = "thinking-orb")
+    // Driven by the frame clock rather than an infinite transition: a transition runs at the
+    // animator scale, and at 0 it stops dead, which [alwaysAnimate] must survive.
+    val clockMs by rememberFrameClockMs(running = !reducedMotion)
 
     // Linear, so the spin never visibly stalls at the loop seam.
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.spinMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "spin",
-    )
+    val spin = loopPhase(clockMs, style.spinMs)
 
     // Its own clock, deliberately not a divisor of spinMs, so the twists do not
     // land on the same point of the body's rotation every cycle.
-    val twistCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.twistMs.coerceAtLeast(1), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "twist",
-    )
+    val twistCycle = loopPhase(clockMs, style.twistMs)
 
-    // Reverse, not Restart: a breath has to settle back the way it came. A
-    // sawtooth would snap from full to empty at the loop seam.
-    val breathCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.breathMs.coerceAtLeast(1), easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "breath",
-    )
+    // Out and back, not a sawtooth: a breath has to settle back the way it came,
+    // not snap from full to empty at the loop seam.
+    val breathCycle = loopPhase(clockMs, style.breathMs * 2).let { if (it <= 0.5f) it * 2f else 2f - it * 2f }
 
     // An off-axis angle still reads as a sphere; 0 would line the bands up.
-    val rotation = if (reducedMotion) 0.15f else spin
+    // Spinning starts from the still pose (0.15), so a sphere that was held still while listening
+    // starts turning from where it stood when it begins to think, instead of jumping.
+    val rotation = if (reducedMotion) 0.15f else (0.15f + spin) % 1f
     // Mid-turn, so a still frame shows the puzzle caught in the act.
     val twist = if (reducedMotion) 0.06f else twistCycle
     // Half-inflated when animations are off, so the still orb is not the
@@ -252,7 +239,7 @@ fun ThinkingOrb(
     val breath = if (reducedMotion) 0.5f else breathCycle
 
     Canvas(modifier = modifier.size(diameter)) {
-        drawOrb(rotation, color, style, twist, breath)
+        drawOrb(rotation, color, style, twist, breath, wavePhase, waveAmp)
     }
 }
 
@@ -304,6 +291,10 @@ internal fun DrawScope.drawOrb(
     twist: Float = 0f,
     /** Breath phase, 0 at rest and 1 fully swelled. Ignored unless the style breathes. */
     breath: Float = 0f,
+    /** Ripple phase, 0..1 per cycle: crests travel from the centre of the disc out to the rim. */
+    wavePhase: Float = 0f,
+    /** Ripple strength, 0..1. 0 draws the orb exactly as before. */
+    waveAmp: Float = 0f,
 ) {
     // Smoothed rather than linear: a breath eases at the top and bottom of its
     // travel, and a raw ramp reads as a mechanical throb.
@@ -388,14 +379,30 @@ internal fun DrawScope.drawOrb(
             } else {
                 1f
             }
-            val alpha = depthAlpha * tone
+            // The listening wave: circular ripples radiating out from the centre. Each dot is
+            // pushed out and drawn back along its line from the centre as a ring passes, and dots
+            // on a crest swell and brighten. Faded towards the rim, so the rings travel through the
+            // sphere while its outline holds (full strength at the rim made the whole ball breathe).
+            var px = x
+            var py = y
+            var crest = 0f
+            if (waveAmp > 0f) {
+                val d = sqrt(x * x + y * y)
+                val w = sin(TWO_PI * (WAVE_RINGS * d - wavePhase))
+                val taper = (1f - d * d).coerceAtLeast(0f)   // nothing at the rim: the outline holds
+                val push = 1f + WAVE_PUSH * waveAmp * taper * w
+                px *= push
+                py *= push
+                crest = max(0f, w) * waveAmp * taper
+            }
+            val alpha = (depthAlpha * tone * (1f + 0.30f * crest)).coerceAtMost(1f)
 
             drawCircle(
                 color = color.copy(alpha = alpha),
-                radius = dotBase * (0.45f + 0.55f * depth),
+                radius = dotBase * (0.45f + 0.55f * depth) * (1f + 0.25f * crest),
                 center = Offset(
-                    x = mid.x + x * radius,
-                    y = mid.y + y * radius,
+                    x = mid.x + px * radius,
+                    y = mid.y + py * radius,
                 ),
             )
         }
@@ -407,3 +414,25 @@ internal fun DrawScope.drawOrb(
 private fun ThinkingOrbPreview() {
     ThinkingOrb()
 }
+
+/** Ripple rings between the centre and the rim in the listening wave. */
+private const val WAVE_RINGS = 2f
+
+/** How far a ring pushes a dot outward, as a fraction of its distance from the centre, at full strength. */
+private const val WAVE_PUSH = 0.22f
+
+/** Milliseconds since this first composed, advancing every frame while [running]. */
+@Composable
+internal fun rememberFrameClockMs(running: Boolean): androidx.compose.runtime.State<Long> =
+    androidx.compose.runtime.produceState(0L, running) {
+        if (!running) return@produceState
+        val offset = value
+        val start = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { now -> value = offset + (now - start) / 1_000_000 }
+        }
+    }
+
+/** 0..1 through a cycle of [periodMs] at time [ms]. */
+internal fun loopPhase(ms: Long, periodMs: Int): Float =
+    if (periodMs <= 0) 0f else (ms % periodMs).toFloat() / periodMs

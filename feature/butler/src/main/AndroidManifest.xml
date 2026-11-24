@@ -50,6 +50,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Voice engine benchmark (TtsBenchReceiver): exported only so adb can reach it, and only
+             a sender holding DUMP may deliver to it (the shell and the system; no app can get it). -->
+        <receiver
+            android:name=".TtsBenchReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.jeeves.app.TTS_BENCH" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".AlarmForegroundService"
             android:exported="false"

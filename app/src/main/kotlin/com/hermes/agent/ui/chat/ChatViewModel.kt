@@ -66,7 +66,15 @@ class ChatViewModel @Inject constructor(
     private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
         com.hermes.agent.data.tools.SubagentMonitor(),
     private val readAloud: ChatReadAloud? = null,
+    /**
+     * Hands-free voice chat runs on the Talk engine, writing into this chat (barge-in, Bluetooth,
+     * sentence-by-sentence speech, the voice toolset). Null (tests) keeps the older built-in loop.
+     */
+    private val talk: com.hermes.agent.ui.voice.TalkSessionController? = null,
 ) : ViewModel() {
+
+    /** For the voice overlay over this chat; null when voice chat uses the older built-in loop. */
+    val talkController: com.hermes.agent.ui.voice.TalkSessionController? get() = talk
 
     /** Subagents `delegate` is running for this turn, for the live card above the composer. */
     val subagents: kotlinx.coroutines.flow.StateFlow<List<com.hermes.agent.data.tools.SubagentMonitor.Run>> =
@@ -325,7 +333,7 @@ class ChatViewModel @Inject constructor(
                 pendingClarification = ephemeral.pendingClarification,
                 rateLimitRetry = ephemeral.rateLimitRetry,
             )
-        }.combine(_voiceChatActive) { state, active ->
+        }.combine(voiceChatOn()) { state, active ->
             state.copy(voiceChatActive = active)
         }.combine(executionPlanRepository.observeLatest(conversationId)) { state, persistedPlan ->
             // Room is the source of truth once a plan has been persisted. The
@@ -486,14 +494,20 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
 
-                chatRepository.sendMessageOrchestrated(
-                    conversationId = conversationId,
-                    content = trimmed,
-                    origin = ExecutionOrigin.INTERACTIVE,
-                    attachmentUri = attachmentUri,
-                    attachmentMimeType = attachmentMimeType,
-                ).collect { event ->
-                    handleOrchestratorEvent(event)
+                // Voice chat: a spoken turn gets the short voice toolset and a short-answer
+                // instruction, like Talk mode (see VoiceTurn).
+                val voice = if (_voiceChatActive.value) com.hermes.agent.data.agent.VoiceTurn
+                else kotlin.coroutines.EmptyCoroutineContext
+                kotlinx.coroutines.withContext(voice) {
+                    chatRepository.sendMessageOrchestrated(
+                        conversationId = conversationId,
+                        content = trimmed,
+                        origin = ExecutionOrigin.INTERACTIVE,
+                        attachmentUri = attachmentUri,
+                        attachmentMimeType = attachmentMimeType,
+                    ).collect { event ->
+                        handleOrchestratorEvent(event)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 // Stopping a reply, or sending the next one while this is still
@@ -751,7 +765,31 @@ class ChatViewModel @Inject constructor(
      * and reads the answer back.
      */
     fun toggleVoiceChat() {
-        if (_voiceChatActive.value) stopVoiceChat() else startVoiceChat()
+        val t = talk
+        if (t == null) {
+            if (_voiceChatActive.value) stopVoiceChat() else startVoiceChat()
+            return
+        }
+        if (talkIsHere(t)) {
+            t.stopSession()
+        } else {
+            // One session at a time: a Talk session elsewhere (the Talk screen, another chat) ends.
+            if (t.state.value != com.hermes.agent.ui.voice.TalkState.IDLE) t.stopSession()
+            if (_isListening.value) stopVoiceInput()
+            t.startSession(conversationId)
+        }
+    }
+
+    /** Whether the Talk engine is running for this chat. */
+    private fun talkIsHere(t: com.hermes.agent.ui.voice.TalkSessionController) =
+        t.state.value != com.hermes.agent.ui.voice.TalkState.IDLE && t.conversation.value == conversationId
+
+    /** Voice chat is on: the Talk engine running for this chat, or the older loop. */
+    private fun voiceChatOn(): kotlinx.coroutines.flow.Flow<Boolean> {
+        val t = talk ?: return _voiceChatActive
+        return combine(_voiceChatActive, t.state, t.conversation) { legacy, state, conv ->
+            legacy || (state != com.hermes.agent.ui.voice.TalkState.IDLE && conv == conversationId)
+        }
     }
 
     private fun startVoiceChat() {
@@ -931,6 +969,9 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        android.util.Log.i("TalkMode", "ChatViewModel cleared for $conversationId")
+        // Leaving the chat ends its voice chat: the Talk engine would otherwise keep listening.
+        talk?.let { if (talkIsHere(it)) it.stopSession() }
         sendJob?.cancel()
         listenJob?.cancel()
         speakJob?.cancel()
@@ -962,8 +1003,12 @@ private fun com.hermes.agent.domain.model.ExecutionPlan.toSummary(): PlanSummary
 
 /** Best-effort label for the model the router will most likely use this turn. */
 private fun UserSettings.displayModelName(): String {
+    // Mirror HybridLlmRouter: provider profiles are only routed to while the master
+    // Cloud routing switch is on. Checking profiles first showed "Hermes Relay" in the
+    // chip and header while every turn was actually answered on-device.
+    if (!cloudEnabled) return "On-device"
     cloudProviderProfiles.firstOrNull { it.enabled && it.hasCredentials }?.let { return it.model }
-    if (cloudEnabled && cloudApiKey.isNotBlank()) return cloudModel
+    if (cloudApiKey.isNotBlank()) return cloudModel
     return "On-device"
 }
 

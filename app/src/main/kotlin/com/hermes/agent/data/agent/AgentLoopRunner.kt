@@ -57,6 +57,8 @@ class AgentLoopRunner @Inject constructor(
     private val executionGuard: ExecutionGuard,
     private val executionPolicy: ToolExecutionPolicy,
     private val deferredScope: DeferredToolScope = DeferredToolScope(),
+    /** Real round times per provider, which voice turns use to pick the fastest (see VoiceSpeed). */
+    private val providerLatency: ProviderLatency? = null,
 ) {
     suspend fun run(
         provider: LlmProvider,
@@ -116,6 +118,12 @@ class AgentLoopRunner @Inject constructor(
             val startedAt = System.nanoTime()
             val response = provider.completeWithTools(messages, tools)
             trace.record(response.reasoning, (System.nanoTime() - startedAt) / 1_000_000)
+            providerLatency?.record(provider.name, (System.nanoTime() - startedAt) / 1_000_000)
+            JeevesTiming.log(
+                "model round ${round + 1}: ${(System.nanoTime() - startedAt) / 1_000_000} ms, " +
+                    "provider=${provider.name} model=${response.model.ifBlank { provider.model }}, " +
+                    "${messages.size} msgs, ${tools.size} tools, -> ${response.toolCalls.size} tool calls",
+            )
             if (response.toolCalls.isEmpty()) {
                 return AgentLoopOutcome.Completed(
                     response.content, toolsInvoked.toList(), trace.text(), trace.millis,
@@ -127,6 +135,18 @@ class AgentLoopRunner @Inject constructor(
                 content = response.content,
                 toolCalls = response.toolCalls,
             )
+
+            // A voice turn thinks out loud: hand it this step's words and reasoning before the
+            // tools run (it chooses what, if anything, to say). Never fails the turn.
+            kotlin.coroutines.coroutineContext[VoiceNarration.Key]?.let { narration ->
+                runCatching {
+                    narration.onStep(
+                        response.content.orEmpty(),
+                        response.reasoning.orEmpty(),
+                        response.toolCalls.map { it.name },
+                    )
+                }
+            }
 
             val observations = mutableListOf<ToolExecutionObservation>()
             for (requested in response.toolCalls) {
@@ -140,6 +160,7 @@ class AgentLoopRunner @Inject constructor(
                 val decision = executionPolicy.evaluate(origin, gateName, requiresConfirmation)
                 val mustConfirm = decision is ToolExecutionDecision.Confirm
                 onToolRequested(call, mustConfirm)
+                val toolStartedAt = System.currentTimeMillis()
 
                 val signature = call.name + "|" +
                     RepeatedExecutionGuard.canonicalArguments(call.arguments)
@@ -204,6 +225,10 @@ class AgentLoopRunner @Inject constructor(
                 }
 
                 onToolResult(call, result)
+                JeevesTiming.log(
+                    "tool ${call.name}: ${JeevesTiming.since(toolStartedAt)} ms" +
+                        (if (mustConfirm) " (needed confirmation)" else "") + (if (result.success) "" else " FAILED"),
+                )
                 observations += ToolExecutionObservation(call, result)
                 messages = messages + LlmMessage(
                     role = "tool",
