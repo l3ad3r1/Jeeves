@@ -150,21 +150,36 @@ class ButlerSpeech @Inject constructor(
                     }
                 }
 
-                for (pcm in ready) {
-                    if (stopped.get() || !currentCoroutineContext().isActive) {
-                        overallResult = SpeakResult.STOPPED
-                        break
-                    }
-                    if (played == 0) Log.d(TAG, "first sentence audible after ${System.currentTimeMillis() - started} ms")
-                    runCatching { playPcm(pcm) }
-                        .onFailure {
-                            Log.e(TAG, "playback failed", it)
-                            overallResult = SpeakResult.UNAVAILABLE
+                // One AudioTrack for the whole reply, sentences written back to back, drained once
+                // at the end. A track per sentence, each stopped and drained, added ~1 s of silence
+                // after every sentence (the drain waited out its stall timeout).
+                var t: AudioTrack? = null
+                var written = 0
+                try {
+                    for (pcm in ready) {
+                        if (stopped.get() || !currentCoroutineContext().isActive) {
+                            overallResult = SpeakResult.STOPPED
+                            break
                         }
-                    if (overallResult == SpeakResult.UNAVAILABLE) break
-                    played++
+                        val result = runCatching {
+                            val tr = t ?: openTrack().also { t = it; it.play() }
+                            if (played == 0) Log.d(TAG, "first sentence audible after ${System.currentTimeMillis() - started} ms")
+                            written += writeAll(tr, pcm)
+                        }
+                        if (result.isFailure) {
+                            Log.e(TAG, "playback failed", result.exceptionOrNull())
+                            overallResult = SpeakResult.UNAVAILABLE
+                            break
+                        }
+                        played++
+                    }
+                    t?.let { if (!stopped.get()) drain(it, written) }
+                } finally {
+                    producer.cancel()
+                    t?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                    track = null
                 }
-                producer.cancel()
+                Log.d(TAG, "ButlerSpeech playback complete ($played sentences, ${System.currentTimeMillis() - started} ms)")
             }
             if (stopped.get() && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.STOPPED
             // Nothing could be synthesized at all: let the caller fall back to the phone's voice.
@@ -200,16 +215,14 @@ class ButlerSpeech @Inject constructor(
         }
     }
 
-    /** Mirrors AudioEngine.playPcmBuffer, but as assistant speech rather than an alarm. */
-    private fun playPcm(samples: FloatArray) {
+    /** Float32 mono at Kokoro's rate, as assistant speech (not the alarm stream). Not yet playing. */
+    private fun openTrack(): AudioTrack {
         val sampleRate = TtsEngine.SAMPLE_RATE
         val channelMask = AudioFormat.CHANNEL_OUT_MONO
         val encoding = AudioFormat.ENCODING_PCM_FLOAT
-
         val minBufSize = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
             .coerceAtLeast(4096) * 4 // float = 4 bytes
-
-        val t = AudioTrack.Builder()
+        return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     // NOT USAGE_ALARM: an agent reply must not be routed to the alarm stream.
@@ -227,47 +240,50 @@ class ButlerSpeech @Inject constructor(
             .setBufferSizeInBytes(minBufSize)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+            .also { track = it }
+    }
 
-        track = t
-        try {
-            t.play()
-
-            val chunkSize = minBufSize / 4 // floats, not bytes
-            var offset = 0
-            while (offset < samples.size && !stopped.get()) {
-                val end = minOf(offset + chunkSize, samples.size)
-                val wrote = t.write(samples, offset, end - offset, AudioTrack.WRITE_BLOCKING)
-                if (wrote < 0) {
-                    Log.e(TAG, "AudioTrack.write error: $wrote")
-                    break
-                }
-                offset += wrote
-            }
-
-            // stop() in MODE_STREAM plays out what was already written; without draining, the
-            // last ~bufferSize samples of speech are cut off.
-            if (!stopped.get()) {
-                runCatching {
-                    t.stop()
-                    var lastHead = -1
-                    var stalledMs = 0
-                    while (t.playbackHeadPosition < offset && !stopped.get() && stalledMs < 1_000) {
-                        val head = t.playbackHeadPosition
-                        stalledMs = if (head == lastHead) stalledMs + 20 else 0
-                        lastHead = head
-                        Thread.sleep(20)
-                    }
-                }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
-            }
-        } finally {
-            runCatching { t.release() }
-            track = null
+    /** Writes [samples] (blocking while the buffer is full); returns how many were written. */
+    private fun writeAll(t: AudioTrack, samples: FloatArray): Int {
+        val chunkSize = 4096
+        var offset = 0
+        while (offset < samples.size && !stopped.get()) {
+            val end = minOf(offset + chunkSize, samples.size)
+            val wrote = t.write(samples, offset, end - offset, AudioTrack.WRITE_BLOCKING)
+            if (wrote < 0) error("AudioTrack.write error: $wrote")
+            offset += wrote
         }
-        Log.d(TAG, "ButlerSpeech playback complete")
+        return offset
+    }
+
+    /**
+     * Waits while the track plays out what was written, so the last words aren't cut off. The track
+     * keeps playing (no stop() first: once stopped, the head can stall short of the end and the wait
+     * ran into its timeout). Ends when the head reaches the end or stops moving for [DRAIN_STALL_MS].
+     */
+    private fun drain(t: AudioTrack, frames: Int) {
+        runCatching {
+            // Never longer than the audio itself plus a margin, whatever the head reports.
+            val deadline = System.currentTimeMillis() + frames * 1000L / TtsEngine.SAMPLE_RATE + 2_000
+            var lastHead = -1
+            var stalledMs = 0
+            while (!stopped.get() && t.playbackHeadPosition < frames && stalledMs < DRAIN_STALL_MS &&
+                System.currentTimeMillis() < deadline
+            ) {
+                val head = t.playbackHeadPosition
+                // A head still at 0 hasn't started yet (a short reply fits in the buffer): not a stall.
+                stalledMs = if (head == lastHead && head > 0) stalledMs + 10 else 0
+                lastHead = head
+                Thread.sleep(10)
+            }
+        }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
     }
 
     private companion object {
         const val TAG = "ButlerSpeech"
+
+        /** The head stopped moving this long while playing: the buffer has run dry, playback is over. */
+        const val DRAIN_STALL_MS = 150
 
         /**
          * Kokoro `speed` input: 1.0 is normal, lower is slower (the model divides phoneme
