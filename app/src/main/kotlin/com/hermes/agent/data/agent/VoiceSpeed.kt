@@ -48,6 +48,22 @@ class VoiceProviderChooser @Inject constructor(
     private val factory: ProfileCloudProviderFactory,
     private val latency: ProviderLatency,
 ) {
+    /**
+     * A configured profile proven quick in absolute terms (at most [FAST_ENOUGH_MS] a round), so a
+     * voice turn can skip the router's pick (~1.2 s on the tablet, only to be overridden here).
+     * [routed] is asked only if that profile fails. Null: route as usual and use [choose].
+     */
+    suspend fun fastEnough(routed: suspend () -> LlmProvider): LlmProvider? {
+        val fastest = settings.current().cloudProviderProfiles
+            .filter { it.enabled && it.hasCredentials }
+            .mapNotNull { p -> latency.averageMs(p.name)?.let { p to it } }
+            .minByOrNull { it.second }
+            ?.takeIf { it.second <= FAST_ENOUGH_MS }
+            ?: return null
+        JeevesTiming.log("voice turn: ${fastest.first.name} (~${fastest.second} ms a round), router pick skipped")
+        return PreferredProvider(factory.create(fastest.first), routed)
+    }
+
     suspend fun choose(routed: LlmProvider): LlmProvider? {
         val routedMs = latency.averageMs(routed.name) ?: return null
         val usable = settings.current().cloudProviderProfiles
@@ -57,14 +73,14 @@ class VoiceProviderChooser @Inject constructor(
             .minByOrNull { it.second }
         if (fastest != null && fastest.second <= routedMs * FASTER_BY) {
             JeevesTiming.log("voice turn: ${fastest.first.name} (~${fastest.second} ms a round) over ${routed.name} (~$routedMs ms)")
-            return PreferredProvider(factory.create(fastest.first), routed)
+            return PreferredProvider(factory.create(fastest.first)) { routed }
         }
         // The routed provider has proven slow and another one has never been timed: try it once, so
         // a faster provider can be found at all (otherwise only the routed one ever gets measured).
         if (routedMs >= SLOW_MS) {
             val untried = usable.firstOrNull { latency.averageMs(it.name) == null } ?: return null
             JeevesTiming.log("voice turn: trying untimed ${untried.name}, ${routed.name} averages ~$routedMs ms")
-            return PreferredProvider(factory.create(untried), routed)
+            return PreferredProvider(factory.create(untried)) { routed }
         }
         return null
     }
@@ -75,27 +91,33 @@ class VoiceProviderChooser @Inject constructor(
 
         /** A routed provider this slow (ms a round) makes a voice turn try an untimed one. */
         const val SLOW_MS = 10_000L
+
+        /** A profile this quick (ms a round) is taken for a voice turn without asking the router. */
+        const val FAST_ENOUGH_MS = 8_000L
     }
 }
 
-/** [first], and [fallback] if [first] fails outright (not cancelled). */
+/** [first], and the [fallback] (resolved only when needed) if [first] fails outright (not cancelled). */
 internal class PreferredProvider(
     private val first: LlmProvider,
-    private val fallback: LlmProvider,
+    private val fallback: suspend () -> LlmProvider,
 ) : LlmProvider {
-    @Volatile private var usedFallback = false
-    override val name: String get() = if (usedFallback) fallback.name else first.name
-    override val isOnDevice: Boolean get() = if (usedFallback) fallback.isOnDevice else first.isOnDevice
-    override val model: String get() = if (usedFallback) fallback.model else first.model
+    constructor(first: LlmProvider, fallback: LlmProvider) : this(first, { fallback })
+
+    @Volatile private var used: LlmProvider? = null
+    override val name: String get() = (used ?: first).name
+    override val isOnDevice: Boolean get() = (used ?: first).isOnDevice
+    override val model: String get() = (used ?: first).model
 
     private suspend fun <T> attempt(block: suspend (LlmProvider) -> T): T = try {
         block(first)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        JeevesTiming.log("voice provider ${first.name} failed (${e.message}); falling back to ${fallback.name}")
-        usedFallback = true
-        block(fallback)
+        val other = fallback()
+        JeevesTiming.log("voice provider ${first.name} failed (${e.message}); falling back to ${other.name}")
+        used = other
+        block(other)
     }
 
     override suspend fun complete(messages: List<LlmMessage>): LlmResponse = attempt { it.complete(messages) }
@@ -104,7 +126,7 @@ internal class PreferredProvider(
     override fun stream(messages: List<LlmMessage>): Flow<LlmStreamChunk> = first.stream(messages)
     override fun streamWithTools(messages: List<LlmMessage>, tools: List<ToolDescriptor>): Flow<LlmStreamChunk> =
         first.streamWithTools(messages, tools)
-    override suspend fun isAvailable(): Boolean = first.isAvailable() || fallback.isAvailable()
+    override suspend fun isAvailable(): Boolean = first.isAvailable() || fallback().isAvailable()
 }
 
 /**

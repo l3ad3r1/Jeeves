@@ -457,25 +457,36 @@ class OrchestratorImpl @Inject constructor(
                 }
             }
 
-            val pickStartedAt = System.currentTimeMillis()
-            val decision = llmRouter.route(
-                llmMessages,
-                RoutingContext(
-                    requiresReliableToolCalls = tools.isNotEmpty() &&
-                        step.agentRole != AgentRole.CONVERSATIONAL,
-                    // The router is handed messages, never the tool list, so it
-                    // cannot otherwise tell a tool turn from a chat turn — and
-                    // the on-device tool caller is only worth its prefill on the
-                    // former. This is the only path that advertises tools.
-                    toolCount = tools.size,
-                ),
+            val routingContext = RoutingContext(
+                requiresReliableToolCalls = tools.isNotEmpty() &&
+                    step.agentRole != AgentRole.CONVERSATIONAL,
+                // The router is handed messages, never the tool list, so it
+                // cannot otherwise tell a tool turn from a chat turn — and
+                // the on-device tool caller is only worth its prefill on the
+                // former. This is the only path that advertises tools.
+                toolCount = tools.size,
             )
-            JeevesTiming.log(
-                "provider pick: ${JeevesTiming.since(pickStartedAt)} ms -> " +
-                    ((decision as? RoutingDecision.Ready)?.provider?.let { "${it.name} (${it.model})" } ?: decision.toString()),
-            )
+            suspend fun pick(): RoutingDecision {
+                val pickStartedAt = System.currentTimeMillis()
+                val decision = llmRouter.route(llmMessages, routingContext)
+                JeevesTiming.log(
+                    "provider pick: ${JeevesTiming.since(pickStartedAt)} ms -> " +
+                        ((decision as? RoutingDecision.Ready)?.provider?.let { "${it.name} (${it.model})" } ?: decision.toString()),
+                )
+                return decision
+            }
+            val voiceTurn = coroutineContext[VoiceTurn.Key] != null
+            // A spoken turn waits in silence: a provider proven quick is taken straight away, and the
+            // router (~1.2 s, whose pick it would override anyway) is asked only if that one fails.
+            val quick = if (voiceTurn) voiceProviderChooser?.fastEnough {
+                when (val d = pick()) {
+                    is RoutingDecision.Ready -> d.provider
+                    is RoutingDecision.Unavailable -> error(d.reason)
+                }
+            } else null
+            val decision = if (quick != null) RoutingDecision.Ready(quick, "voice turn: proven fast provider") else pick()
             val provider = when (decision) {
-                is RoutingDecision.Ready -> if (coroutineContext[VoiceTurn.Key] != null) {
+                is RoutingDecision.Ready -> if (voiceTurn && quick == null) {
                     // A spoken turn waits in silence: take the provider that has proven fastest.
                     voiceProviderChooser?.choose(decision.provider) ?: decision.provider
                 } else {

@@ -32,7 +32,7 @@ import javax.inject.Inject
  *
  * Each question runs as a Talk-mode turn would (VoiceTurn toolset and instruction, spoken-thought
  * hook, voice session held so background calls wait, context warm-up) but from text, with no
- * microphone or speaker, in its own "Voice bench" conversation. Logged under tag VoiceBench: one
+ * microphone or speaker, each in a fresh conversation deleted afterwards. Logged under tag VoiceBench: one
  * RESULT line per turn (first thought, first reply text, total, tools, reply) and a DONE line;
  * the orchestrator's JeevesTiming lines show where the time went.
  */
@@ -62,15 +62,21 @@ class VoiceBenchReceiver : BroadcastReceiver() {
     }
 
     private suspend fun run(questions: List<String>, runs: Int) {
-        val conversationId = CONVERSATION_ID
-        conversationRepository.ensureConversation(conversationId, "Voice bench")
         VoiceSession.active = true
         contextWarmer.warm()
         Log.i(TAG, "START ${questions.size} questions x $runs runs")
         val totals = mutableListOf<Long>()
         repeat(runs) { r ->
             for (q in questions) {
-                val result = turn(conversationId, q)
+                // A fresh conversation per question: in a shared one the model answered repeats from
+                // its earlier replies (a stale time included) without calling a tool.
+                val conversationId = "voice-bench-${java.util.UUID.randomUUID()}"
+                conversationRepository.ensureConversation(conversationId, "Voice bench")
+                val result = try {
+                    turn(conversationId, q)
+                } finally {
+                    runCatching { conversationRepository.deleteConversation(conversationId) }
+                }
                 totals += result.totalMs
                 Log.i(
                     TAG,
@@ -136,7 +142,6 @@ class VoiceBenchReceiver : BroadcastReceiver() {
 
     private companion object {
         const val TAG = "VoiceBench"
-        const val CONVERSATION_ID = "voice-bench"
         const val DEFAULT_QUESTIONS = "What time is it?|What's the weather in Hyderabad?|What's on my calendar today?"
         const val PAUSE_MS = 2_000L
         const val TURN_TIMEOUT_MS = 240_000L

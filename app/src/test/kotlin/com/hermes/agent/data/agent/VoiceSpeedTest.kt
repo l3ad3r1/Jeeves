@@ -88,6 +88,18 @@ class VoiceSpeedTest {
         assertNull(chooser(profile("quick"), profile("other")).choose(provider("quick")))
     }
 
+    @Test fun `a provider proven quick skips the router, which is asked only if it fails`() = runTest {
+        latency.record("NVIDIA NIM", 2_800)
+        var routerAsked = false
+        val chosen = chooser(profile("NVIDIA NIM"), profile("op8 relay")).fastEnough { routerAsked = true; provider("routed") }
+        assertEquals("NVIDIA NIM", chosen?.name)
+        assertFalse(routerAsked)
+        // Nothing measured, or nothing quick enough: route as usual.
+        assertNull(chooser(profile("op8 relay")).fastEnough { provider("routed") })
+        latency.record("op8 relay", 40_000)
+        assertNull(chooser(profile("op8 relay")).fastEnough { provider("routed") })
+    }
+
     @Test fun `a disabled or keyless profile is never chosen`() = runTest {
         latency.record("slow", 60_000)
         latency.record("off", 1_000)
