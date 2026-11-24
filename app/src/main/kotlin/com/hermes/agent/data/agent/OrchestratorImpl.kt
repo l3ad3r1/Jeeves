@@ -335,6 +335,8 @@ class OrchestratorImpl @Inject constructor(
                 localBotStore.isChiefOfBots(conversationId) ->
                     listOfNotNull(toolRegistry.byName("manage_bots")?.descriptor)
                 localBotStore.isLocalBot(conversationId) -> emptyList()
+                // A spoken turn (Talk mode) gets a short voice toolset: see VoiceTurn.
+                coroutineContext[VoiceTurn.Key] != null -> VoiceTurn.narrow(agent.availableTools(toolRegistry))
                 else -> agent.availableTools(toolRegistry)
             }.filterNot { it.name in unconfiguredTools }
             // Progressive disclosure: MCP and plugin tools hide behind the three

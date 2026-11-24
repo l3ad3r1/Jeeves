@@ -17,6 +17,7 @@ import com.hermes.agent.domain.agent.Orchestrator
 import com.hermes.agent.domain.agent.OrchestratorEvent
 import com.hermes.agent.domain.model.VoiceTurnContext
 import com.hermes.agent.domain.settings.SettingsRepository
+import com.hermes.agent.data.agent.VoiceTurn
 import com.sassybutler.alarm.SpeechChunks
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.Channel
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.Instant
 import java.util.UUID
@@ -105,6 +107,9 @@ class TalkSessionController @Inject constructor(
          * or the tail of the assistant's own voice through the speaker.
          */
         private const val SPEECH_FRAMES_TO_TRIGGER = 3
+
+        /** Said once when the agent starts a tool step before it has said anything. */
+        private const val FILLER = "One moment."
     }
 
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
@@ -192,7 +197,8 @@ class TalkSessionController @Inject constructor(
             lastInterruptionTimestamp = null
 
             val contextBlock = VoiceTurnContext.formatContextBlock(voiceContext)
-            val augmentedPrompt = if (contextBlock != null) "$contextBlock\n$userText" else userText
+            // Ask for a short spoken answer, visibly (it is saved with the message, like the watch's).
+            val augmentedPrompt = listOfNotNull(contextBlock, VoiceTurn.INSTRUCTION, userText).joinToString("\n")
 
             // Sentence by sentence: finished sentences are spoken while the rest of the reply is
             // still being written (a multi-step turn, or a gateway that streams), instead of
@@ -203,6 +209,15 @@ class TalkSessionController @Inject constructor(
             var speaker: Job? = null
             var failed = false
 
+            var saidFiller = false
+            var replying = true
+            val pending = java.util.concurrent.atomic.AtomicInteger(0)
+            fun say(text: String) {
+                pending.incrementAndGet()
+                speech.trySend(text)
+                if (speaker == null) speaker = launch { speakQueued(speech, pending) { replying } }
+            }
+
             fun queue(text: String, final: Boolean) {
                 // The final text can differ a little from the streamed one: never re-read what was said.
                 if (text.length < spokenUpTo) spokenUpTo = text.length
@@ -210,16 +225,25 @@ class TalkSessionController @Inject constructor(
                 spokenUpTo = upTo
                 if (clips.isEmpty()) return
                 // One utterance per batch, so the voice can synthesize its next sentence while one plays.
-                speech.trySend(clips.joinToString(" "))
-                if (speaker == null) speaker = launch { speakQueued(speech) }
+                say(clips.joinToString(" "))
             }
 
+
+            // VoiceTurn: the orchestrator offers this turn only a short voice toolset.
+            withContext(VoiceTurn) {
             chatRepository.sendMessageOrchestrated(
                 conversationId = activeConversationId,
                 content = augmentedPrompt,
                 origin = ExecutionOrigin.INTERACTIVE,
             ).collect { event ->
                 when (event) {
+                    is OrchestratorEvent.ToolCallRequested -> {
+                        // A tool step can take a while: say so once, rather than leave a silence.
+                        if (speaker == null && !saidFiller) {
+                            saidFiller = true
+                            say(FILLER)
+                        }
+                    }
                     is OrchestratorEvent.ReplyToken -> {
                         responseAccumulator.append(event.text)
                         _assistantReply.value = responseAccumulator.toString()
@@ -237,6 +261,8 @@ class TalkSessionController @Inject constructor(
                     else -> Unit
                 }
             }
+            }
+            replying = false
             speech.close()
             if (failed) speaker?.cancel()
             speaker?.join()
@@ -248,19 +274,23 @@ class TalkSessionController @Inject constructor(
         }
     }
 
-    /** Speaks each queued batch in order; the first one switches the session to SPEAKING. */
-    private suspend fun speakQueued(speech: Channel<String>) {
+    /**
+     * Speaks each queued batch in order. SPEAKING (with the barge-in monitor) while a batch plays,
+     * back to THINKING while the agent is still working with nothing left to say.
+     */
+    private suspend fun speakQueued(speech: Channel<String>, pending: java.util.concurrent.atomic.AtomicInteger, replying: () -> Boolean) {
         var first = true
         for (text in speech) {
-            if (first) {
-                first = false
-                _state.value = TalkState.SPEAKING
-                requestAudioFocus()
-                startBargeInMonitoring()
-            }
+            _state.value = TalkState.SPEAKING
+            if (first) { first = false; requestAudioFocus() }
+            startBargeInMonitoring()
             // Waits for this batch to finish (Done or Error) before the next.
             voiceOutputManager.speak(text).collect { event ->
                 if (event is VoiceOutputEvent.Error) Timber.tag("TalkMode").w("TTS error: %s", event.message)
+            }
+            if (pending.decrementAndGet() == 0 && replying()) {
+                bargeInJob?.cancel()
+                _state.value = TalkState.THINKING
             }
         }
     }
