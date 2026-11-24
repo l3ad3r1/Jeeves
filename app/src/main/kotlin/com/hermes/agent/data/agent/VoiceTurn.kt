@@ -52,6 +52,7 @@ object VoiceTurn : AbstractCoroutineContextElement(VoiceTurn.Key) {
             "The user is talking to you by voice and will hear your reply read aloud. Answer " +
             "directly in 1 to 3 short sentences, with no lists, tables, markdown or code. Use a " +
             "tool only when the request needs live information or an action; don't save memories " +
-            "or search past chats before answering. Never describe what you are about to do: do it, or " +
-            "answer."
+            "or search past chats before answering. When you need a tool, you may open with one short, " +
+            "natural line to the user, like \"Let me check your calendar.\", in the same reply as the " +
+            "tool call; never answer with only a description of what you will do."
 }

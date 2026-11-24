@@ -128,6 +128,18 @@ class AgentLoopRunner @Inject constructor(
                 toolCalls = response.toolCalls,
             )
 
+            // A voice turn thinks out loud: hand it this step's words and reasoning before the
+            // tools run (it chooses what, if anything, to say). Never fails the turn.
+            kotlin.coroutines.coroutineContext[VoiceNarration.Key]?.let { narration ->
+                runCatching {
+                    narration.onStep(
+                        response.content.orEmpty(),
+                        response.reasoning.orEmpty(),
+                        response.toolCalls.map { it.name },
+                    )
+                }
+            }
+
             val observations = mutableListOf<ToolExecutionObservation>()
             for (requested in response.toolCalls) {
                 val call = routeThroughBridge(requested, tools)

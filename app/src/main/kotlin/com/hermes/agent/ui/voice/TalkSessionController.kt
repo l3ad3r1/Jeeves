@@ -116,8 +116,8 @@ class TalkSessionController @Inject constructor(
          */
         private const val SPEECH_FRAMES_TO_TRIGGER = 3
 
-        /** Said once when the agent starts a tool step before it has said anything. */
-        private const val FILLER = "One moment."
+        /** Spoken thoughts per answer at most: enough to feel present, not a running commentary. */
+        private const val MAX_THOUGHTS = 2
     }
 
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
@@ -225,13 +225,32 @@ class TalkSessionController @Inject constructor(
             var speaker: Job? = null
             var failed = false
 
-            var saidFiller = false
             var replying = true
             val pending = java.util.concurrent.atomic.AtomicInteger(0)
-            fun say(text: String) {
+            // say() is called from this turn's collector and, for spoken thoughts, from inside the
+            // agent loop on another thread: one lock keeps the queue and the speaker consistent.
+            val sayLock = Any()
+            var spokeAnything = false
+            fun say(text: String) = synchronized(sayLock) {
+                spokeAnything = true
                 pending.incrementAndGet()
                 speech.trySend(text)
                 if (speaker == null) speaker = launch { speakQueued(speech, pending) { replying } }
+            }
+
+            // Thinking out loud: at each tool step, say one short natural line drawn from what the
+            // model wrote or reasoned (SpokenThought picks it, or stays with a tool-based line), at
+            // most MAX_THOUGHTS per answer and never the same line twice.
+            val thoughts = java.util.concurrent.atomic.AtomicInteger(0)
+            val saidThoughts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+            val narration = com.hermes.agent.data.agent.VoiceNarration { content, reasoning, tools ->
+                val n = thoughts.get()
+                if (n >= MAX_THOUGHTS) return@VoiceNarration
+                val line = SpokenThought.pick(content, reasoning, tools, n)
+                if (saidThoughts.add(line)) {
+                    thoughts.incrementAndGet()
+                    say(line)
+                }
             }
 
             fun queue(text: String, final: Boolean) {
@@ -247,7 +266,7 @@ class TalkSessionController @Inject constructor(
 
             // VoiceTurn: the orchestrator offers this turn a short voice toolset and asks for a
             // short spoken answer.
-            withContext(VoiceTurn) {
+            withContext(VoiceTurn + narration) {
             chatRepository.sendMessageOrchestrated(
                 conversationId = activeConversationId,
                 content = augmentedPrompt,
@@ -255,10 +274,11 @@ class TalkSessionController @Inject constructor(
             ).collect { event ->
                 when (event) {
                     is OrchestratorEvent.ToolCallRequested -> {
-                        // A tool step can take a while: say so once, rather than leave a silence.
-                        if (speaker == null && !saidFiller) {
-                            saidFiller = true
-                            say(FILLER)
+                        // A tool step can take a while. The agent loop's spoken thought normally
+                        // covers it; a path without one (e.g. a remote orchestrator) gets a line
+                        // about the tool instead of a silence.
+                        if (!synchronized(sayLock) { spokeAnything }) {
+                            say(SpokenThought.forTools(listOf(event.call.name)))
                         }
                     }
                     is OrchestratorEvent.ReplyToken -> {
