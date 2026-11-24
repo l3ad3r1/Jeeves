@@ -1278,7 +1278,7 @@ private fun VoiceChatOverlay(
                 if (state == com.hermes.agent.ui.voice.TalkState.LISTENING || state == com.hermes.agent.ui.voice.TalkState.IDLE) {
                     com.hermes.agent.ui.voice.ListeningOrb(level = micLevel, color = orbColor, diameter = 220.dp)
                 } else {
-                    com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor)
+                    com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor, alwaysAnimate = true)
                 }
             }
             Spacer(modifier = Modifier.height(28.dp))

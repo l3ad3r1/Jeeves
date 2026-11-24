@@ -1,20 +1,12 @@
 package com.hermes.agent.ui.voice
 
-import android.provider.Settings
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hermes.agent.ui.chat.components.ThinkingOrb
@@ -33,30 +25,27 @@ fun ListeningOrb(
     diameter: Dp = 220.dp,
     color: Color,
 ) {
-    val context = LocalContext.current
-    val reducedMotion = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-
     // The recogniser reports about ten levels a second: smooth them so the wave swells, not twitches.
+    // (At animator scale 0 the spring snaps to each level instead: still a wave, only less smooth.)
     val lvl by animateFloatAsState(
         targetValue = level.coerceIn(0f, 1f),
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "voice-level",
     )
-    val phase by rememberInfiniteTransition(label = "listening-wave").animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(WAVE_MS, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
+    // The frame clock, not an infinite transition, so the wave keeps moving with system
+    // animations off (see ThinkingOrb's alwaysAnimate): this orb is how listening shows.
+    val clockMs by com.hermes.agent.ui.chat.components.rememberFrameClockMs(running = true)
+    val phase = com.hermes.agent.ui.chat.components.loopPhase(clockMs, WAVE_MS)
 
     ThinkingOrb(
         modifier = modifier,
         diameter = diameter,
         color = color,
         still = true,
-        wavePhase = if (reducedMotion) 0f else phase,
+        wavePhase = phase,
         // Flat in silence: below the noise gate there is no wave at all.
-        waveAmp = if (reducedMotion) 0f else ((lvl - NOISE_GATE) / (1f - NOISE_GATE)).coerceIn(0f, 1f),
+        waveAmp = ((lvl - NOISE_GATE) / (1f - NOISE_GATE)).coerceIn(0f, 1f),
+        alwaysAnimate = true,
     )
 }
 

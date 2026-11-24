@@ -1,12 +1,6 @@
 package com.hermes.agent.ui.chat.components
 
 import android.provider.Settings
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -203,6 +197,12 @@ fun ThinkingOrb(
     wavePhase: Float = 0f,
     /** The ripple's strength, 0 (none) to 1 (strong): voice chat drives it with the mic level. */
     waveAmp: Float = 0f,
+    /**
+     * Keep moving even when the system's animations are off (animator scale 0, which the S24U's
+     * battery saver sets): the voice chat overlay's orb is the only sign of listening vs thinking,
+     * and held still it looked broken.
+     */
+    alwaysAnimate: Boolean = false,
 ) {
     val context = LocalContext.current
     val animatorScale = Settings.Global.getFloat(
@@ -210,45 +210,23 @@ fun ThinkingOrb(
         Settings.Global.ANIMATOR_DURATION_SCALE,
         1f,
     )
-    val reducedMotion = animatorScale == 0f || still
+    val reducedMotion = (animatorScale == 0f && !alwaysAnimate) || still
     val style = if (listening) BREATHING else PUZZLE
 
-    val transition = rememberInfiniteTransition(label = "thinking-orb")
+    // Driven by the frame clock rather than an infinite transition: a transition runs at the
+    // animator scale, and at 0 it stops dead, which [alwaysAnimate] must survive.
+    val clockMs by rememberFrameClockMs(running = !reducedMotion)
 
     // Linear, so the spin never visibly stalls at the loop seam.
-    val spin by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.spinMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "spin",
-    )
+    val spin = loopPhase(clockMs, style.spinMs)
 
     // Its own clock, deliberately not a divisor of spinMs, so the twists do not
     // land on the same point of the body's rotation every cycle.
-    val twistCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.twistMs.coerceAtLeast(1), easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "twist",
-    )
+    val twistCycle = loopPhase(clockMs, style.twistMs)
 
-    // Reverse, not Restart: a breath has to settle back the way it came. A
-    // sawtooth would snap from full to empty at the loop seam.
-    val breathCycle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(style.breathMs.coerceAtLeast(1), easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "breath",
-    )
+    // Out and back, not a sawtooth: a breath has to settle back the way it came,
+    // not snap from full to empty at the loop seam.
+    val breathCycle = loopPhase(clockMs, style.breathMs * 2).let { if (it <= 0.5f) it * 2f else 2f - it * 2f }
 
     // An off-axis angle still reads as a sphere; 0 would line the bands up.
     // Spinning starts from the still pose (0.15), so a sphere that was held still while listening
@@ -442,3 +420,19 @@ private const val WAVE_RINGS = 2f
 
 /** How far a ring pushes a dot outward, as a fraction of its distance from the centre, at full strength. */
 private const val WAVE_PUSH = 0.22f
+
+/** Milliseconds since this first composed, advancing every frame while [running]. */
+@Composable
+internal fun rememberFrameClockMs(running: Boolean): androidx.compose.runtime.State<Long> =
+    androidx.compose.runtime.produceState(0L, running) {
+        if (!running) return@produceState
+        val offset = value
+        val start = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { now -> value = offset + (now - start) / 1_000_000 }
+        }
+    }
+
+/** 0..1 through a cycle of [periodMs] at time [ms]. */
+internal fun loopPhase(ms: Long, periodMs: Int): Float =
+    if (periodMs <= 0) 0f else (ms % periodMs).toFloat() / periodMs
