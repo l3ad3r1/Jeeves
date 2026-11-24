@@ -969,6 +969,7 @@ class ChatViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        android.util.Log.i("TalkMode", "ChatViewModel cleared for $conversationId")
         // Leaving the chat ends its voice chat: the Talk engine would otherwise keep listening.
         talk?.let { if (talkIsHere(it)) it.stopSession() }
         sendJob?.cancel()

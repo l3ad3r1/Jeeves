@@ -9,6 +9,7 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import timber.log.Timber
 
 /**
@@ -24,9 +25,27 @@ import timber.log.Timber
  */
 class TalkSpeechRecognizer(private val context: Context) {
 
+    private companion object {
+        /** android.util.Log as well as Timber: release builds plant no Timber tree. */
+        const val TAG = "TalkMode"
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
+
+    /** The current recogniser is the on-device one. */
+    private var onDevice = false
+
+    /** It has produced a result or heard speech at least once (so it works on this device). */
+    private var provedWorking = false
+
+    /**
+     * Set when the on-device recogniser failed before ever working: from then on the standard one
+     * is used. Seen on a TCL tablet (Android 15), where the on-device service tore down before
+     * listening and Talk ended the moment it started.
+     */
+    private var forceStandard = false
 
     /** True when the device has no recogniser at all — Talk cannot listen. */
     val isAvailable: Boolean get() = SpeechRecognizer.isRecognitionAvailable(context)
@@ -55,7 +74,7 @@ class TalkSpeechRecognizer(private val context: Context) {
             }
             rec.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() = onSpeechStarted()
+                override fun onBeginningOfSpeech() { provedWorking = true; onSpeechStarted() }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
@@ -71,6 +90,7 @@ class TalkSpeechRecognizer(private val context: Context) {
 
                 override fun onResults(results: Bundle?) {
                     listening = false
+                    provedWorking = true
                     onFinalTranscript(
                         results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -87,7 +107,16 @@ class TalkSpeechRecognizer(private val context: Context) {
                         error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                     ) {
                         onFinalTranscript(null)
+                    } else if (onDevice && !provedWorking && !forceStandard) {
+                        // The on-device recogniser failed before it ever worked here: switch to the
+                        // standard one and try this turn again, once.
+                        Log.w(TAG, "on-device recognizer failed (error $error); retrying with the standard one")
+                        forceStandard = true
+                        runCatching { recognizer?.destroy() }
+                        recognizer = null
+                        start(onSpeechStarted, onPartial, onFinalTranscript, onError)
                     } else {
+                        Log.w(TAG, "recognizer error $error (onDevice=$onDevice)")
                         onError(error)
                     }
                 }
@@ -119,12 +148,11 @@ class TalkSpeechRecognizer(private val context: Context) {
     }
 
     private fun createRecognizer(): SpeechRecognizer? = try {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context) ->
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            else -> SpeechRecognizer.createSpeechRecognizer(context)
-        }
+        onDevice = !forceStandard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        Log.i(TAG, "creating ${if (onDevice) "on-device" else "standard"} recognizer")
+        if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        else SpeechRecognizer.createSpeechRecognizer(context)
     } catch (t: Throwable) {
         Timber.tag("TalkMode").w(t, "Could not create SpeechRecognizer")
         null

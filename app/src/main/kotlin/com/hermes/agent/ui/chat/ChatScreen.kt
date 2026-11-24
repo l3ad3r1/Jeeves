@@ -185,6 +185,12 @@ fun ChatScreen(
     }
 
     // Surface errors as a Snackbar.
+    // Voice chat that ended on an error (no recogniser, recogniser failure) says why, instead of
+    // the overlay just disappearing.
+    viewModel.talkController?.let { talk ->
+        val talkError by talk.error.collectAsStateWithLifecycle()
+        LaunchedEffect(talkError) { talkError?.let { snackbarHostState.showSnackbar("Voice chat: $it") } }
+    }
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)

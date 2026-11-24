@@ -117,6 +117,7 @@ class TalkSessionController @Inject constructor(
     }
 
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
+        android.util.Log.i("TalkMode", "startSession($conversationId), state=${_state.value}")
         if (_state.value != TalkState.IDLE) return
         activeConversationId = conversationId
         _conversation.value = conversationId
@@ -134,6 +135,7 @@ class TalkSessionController @Inject constructor(
     }
 
     fun stopSession() {
+        android.util.Log.i("TalkMode", "stopSession (was ${_state.value} for ${_conversation.value})")
         turnJob?.cancel()
         bargeInJob?.cancel()
         recognizer.stop()
@@ -162,6 +164,7 @@ class TalkSessionController @Inject constructor(
 
         if (!recognizer.isAvailable) {
             Timber.tag("TalkMode").w("No speech recogniser on this device — ending Talk session")
+            android.util.Log.w("TalkMode", "no speech recognizer on this device: ending Talk session")
             _error.value = "Speech recognition is unavailable on this device."
             stopSession()
             return
@@ -184,6 +187,7 @@ class TalkSessionController @Inject constructor(
             },
             onError = { code ->
                 Timber.tag("TalkMode").w("Recogniser error %d — ending Talk session", code)
+                android.util.Log.w("TalkMode", "recognizer error $code: ending Talk session")
                 _error.value = "Voice input stopped (recogniser error $code)."
                 stopSession()
             },
