@@ -17,7 +17,9 @@ import com.hermes.agent.domain.agent.Orchestrator
 import com.hermes.agent.domain.agent.OrchestratorEvent
 import com.hermes.agent.domain.model.VoiceTurnContext
 import com.hermes.agent.domain.settings.SettingsRepository
+import com.sassybutler.alarm.SpeechChunks
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -192,7 +194,26 @@ class TalkSessionController @Inject constructor(
             val contextBlock = VoiceTurnContext.formatContextBlock(voiceContext)
             val augmentedPrompt = if (contextBlock != null) "$contextBlock\n$userText" else userText
 
+            // Sentence by sentence: finished sentences are spoken while the rest of the reply is
+            // still being written (a multi-step turn, or a gateway that streams), instead of
+            // waiting for the whole reply.
             val responseAccumulator = StringBuilder()
+            val speech = Channel<String>(Channel.UNLIMITED)
+            var spokenUpTo = 0
+            var speaker: Job? = null
+            var failed = false
+
+            fun queue(text: String, final: Boolean) {
+                // The final text can differ a little from the streamed one: never re-read what was said.
+                if (text.length < spokenUpTo) spokenUpTo = text.length
+                val (clips, upTo) = SpeechChunks.speakable(text, spokenUpTo, final)
+                spokenUpTo = upTo
+                if (clips.isEmpty()) return
+                // One utterance per batch, so the voice can synthesize its next sentence while one plays.
+                speech.trySend(clips.joinToString(" "))
+                if (speaker == null) speaker = launch { speakQueued(speech) }
+            }
+
             chatRepository.sendMessageOrchestrated(
                 conversationId = activeConversationId,
                 content = augmentedPrompt,
@@ -202,47 +223,44 @@ class TalkSessionController @Inject constructor(
                     is OrchestratorEvent.ReplyToken -> {
                         responseAccumulator.append(event.text)
                         _assistantReply.value = responseAccumulator.toString()
+                        queue(responseAccumulator.toString(), final = false)
                     }
                     is OrchestratorEvent.ReplyComplete -> {
                         val replyText = event.finalText.ifBlank { responseAccumulator.toString() }
                         _assistantReply.value = replyText
-                        speakReply(replyText)
+                        queue(replyText, final = true)
                     }
                     is OrchestratorEvent.Failed -> {
                         Timber.tag("TalkMode").e("Orchestrator failed: %s", event.message)
-                        startListeningTurn()
+                        failed = true
                     }
                     else -> Unit
                 }
             }
+            speech.close()
+            if (failed) speaker?.cancel()
+            speaker?.join()
+            // Reached only when nothing interrupted the turn (barge-in and stop cancel this job).
+            bargeInJob?.cancel()
+            abandonAudioFocus()
+            Timber.tag("TalkMode").d(if (speaker == null) "Nothing to say; listening again" else "Assistant finished speaking")
+            startListeningTurn()
         }
     }
 
-    private fun speakReply(text: String) {
-        turnJob?.cancel()
-        turnJob = scope.launch {
-            _state.value = TalkState.SPEAKING
-            requestAudioFocus()
-
-            // Start barge-in monitor while speaking
-            startBargeInMonitoring()
-
+    /** Speaks each queued batch in order; the first one switches the session to SPEAKING. */
+    private suspend fun speakQueued(speech: Channel<String>) {
+        var first = true
+        for (text in speech) {
+            if (first) {
+                first = false
+                _state.value = TalkState.SPEAKING
+                requestAudioFocus()
+                startBargeInMonitoring()
+            }
+            // Waits for this batch to finish (Done or Error) before the next.
             voiceOutputManager.speak(text).collect { event ->
-                when (event) {
-                    is VoiceOutputEvent.Done -> {
-                        bargeInJob?.cancel()
-                        abandonAudioFocus()
-                        Timber.tag("TalkMode").d("Assistant finished speaking naturally")
-                        startListeningTurn()
-                    }
-                    is VoiceOutputEvent.Error -> {
-                        bargeInJob?.cancel()
-                        abandonAudioFocus()
-                        Timber.tag("TalkMode").w("TTS speech error, returning to listening")
-                        startListeningTurn()
-                    }
-                    else -> Unit
-                }
+                if (event is VoiceOutputEvent.Error) Timber.tag("TalkMode").w("TTS error: %s", event.message)
             }
         }
     }

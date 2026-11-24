@@ -6,9 +6,13 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -118,39 +122,53 @@ class ButlerSpeech @Inject constructor(
             val tts = engine() ?: return@withContext SpeakResult.UNAVAILABLE
             val voice = voiceName ?: VoiceCatalog.selected(context)
 
-            // Split into sentences for streaming synthesis
-            val sentences = text.split(Regex("(?<=[.!?])\\s+"))
+            // Sentence by sentence, and the next one is synthesized while this one plays: speaking
+            // one after the other left a silent gap of a whole synthesis between sentences.
+            val sentences = SpeechChunks.split(text)
             var overallResult = SpeakResult.SPOKEN
+            var played = 0
+            val started = System.currentTimeMillis()
 
-            for (sentence in sentences) {
-                if (sentence.isBlank()) continue
-                if (stopped.get() || !currentCoroutineContext().isActive) {
-                    overallResult = SpeakResult.STOPPED
-                    break
-                }
-
-                val pcm = runCatching { tts.synthesize(sentence, voice, REPLY_SPEED) }
-                    .onFailure { Log.e(TAG, "synthesis threw", it) }
-                    .getOrNull()
-                
-                if (pcm == null || pcm.isEmpty()) {
-                    Log.w(TAG, "synthesis produced no samples for sentence: $sentence")
-                    continue
-                }
-
-                if (stopped.get() || !currentCoroutineContext().isActive) {
-                    overallResult = SpeakResult.STOPPED
-                    break
-                }
-
-                runCatching { playPcm(pcm) }
-                    .onFailure { 
-                        Log.e(TAG, "playback failed", it)
-                        overallResult = SpeakResult.UNAVAILABLE
+            coroutineScope {
+                // One sentence ahead is enough: synthesis is faster than playback.
+                val ready = Channel<FloatArray>(capacity = 1)
+                val producer = launch {
+                    try {
+                        for (sentence in sentences) {
+                            if (stopped.get()) break
+                            val pcm = runCatching { tts.synthesize(sentence, voice, REPLY_SPEED) }
+                                .onFailure { if (it is CancellationException) throw it; Log.e(TAG, "synthesis threw", it) }
+                                .getOrNull()
+                            if (pcm == null || pcm.isEmpty()) {
+                                Log.w(TAG, "synthesis produced no samples for sentence: $sentence")
+                                continue
+                            }
+                            ready.send(pcm)
+                        }
+                    } finally {
+                        ready.close()
                     }
-                
-                if (overallResult == SpeakResult.UNAVAILABLE) break
+                }
+
+                for (pcm in ready) {
+                    if (stopped.get() || !currentCoroutineContext().isActive) {
+                        overallResult = SpeakResult.STOPPED
+                        break
+                    }
+                    if (played == 0) Log.d(TAG, "first sentence audible after ${System.currentTimeMillis() - started} ms")
+                    runCatching { playPcm(pcm) }
+                        .onFailure {
+                            Log.e(TAG, "playback failed", it)
+                            overallResult = SpeakResult.UNAVAILABLE
+                        }
+                    if (overallResult == SpeakResult.UNAVAILABLE) break
+                    played++
+                }
+                producer.cancel()
             }
+            if (stopped.get() && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.STOPPED
+            // Nothing could be synthesized at all: let the caller fall back to the phone's voice.
+            if (played == 0 && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.UNAVAILABLE
 
             overallResult
         }
