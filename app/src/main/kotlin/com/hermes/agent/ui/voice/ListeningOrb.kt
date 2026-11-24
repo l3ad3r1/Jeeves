@@ -10,23 +10,20 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hermes.agent.ui.chat.components.ThinkingOrb
 
 /**
- * Jeeves listening: a glowing core that swells with the user's voice, a halo that brightens as
- * they speak, and rings rippling outward, more visible and thicker the louder they are. Still and
- * calm in silence, so it reads at a glance as "I can hear you", unlike the spinning thinking orb.
+ * Jeeves listening: the same dotted sphere as when it thinks, held still, its dots rippling outward
+ * in a wave that follows the user's voice: a gentle wave in silence, so it is clearly listening,
+ * surging as they speak. One character throughout: waving while it listens, working its puzzle
+ * (the spinning ThinkingOrb) while it thinks of the answer.
  *
  * [level] is the mic level, 0 (silence) to 1 (loud), from [TalkSessionController.micLevel].
  */
@@ -40,56 +37,31 @@ fun ListeningOrb(
     val context = LocalContext.current
     val reducedMotion = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
-    // The recogniser reports about ten levels a second: smooth them so the orb moves, not twitches.
+    // The recogniser reports about ten levels a second: smooth them so the wave swells, not twitches.
     val lvl by animateFloatAsState(
         targetValue = level.coerceIn(0f, 1f),
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow),
         label = "voice-level",
     )
-    val ripple by rememberInfiniteTransition(label = "listening-orb").animateFloat(
+    val phase by rememberInfiniteTransition(label = "listening-wave").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
-        label = "ripple",
+        animationSpec = infiniteRepeatable(tween(WAVE_MS, easing = LinearEasing), RepeatMode.Restart),
+        label = "phase",
     )
 
-    Canvas(modifier = modifier.size(diameter)) {
-        val c = Offset(size.width / 2f, size.height / 2f)
-        val outer = size.minDimension / 2f
-        val core = outer * 0.30f * (1f + 0.35f * lvl)
-
-        // Rings: three, a third of a cycle apart, born at the core and fading as they reach the edge.
-        if (!reducedMotion) {
-            for (i in 0 until RINGS) {
-                val p = (ripple + i.toFloat() / RINGS) % 1f
-                val r = core + (outer - core) * p
-                val alpha = (1f - p) * (0.18f + 0.62f * lvl)
-                drawCircle(color.copy(alpha = alpha), radius = r, center = c, style = Stroke(width = (1.5f + 3f * lvl).dp.toPx()))
-            }
-        }
-
-        // Halo: a soft glow just around the core, brighter while the user speaks.
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(color.copy(alpha = 0.22f + 0.33f * lvl), Color.Transparent),
-                center = c,
-                radius = core * 2.1f,
-            ),
-            radius = core * 2.1f,
-            center = c,
-        )
-
-        // Core: lit from the middle, so it reads as a sphere rather than a flat dot.
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(color, color.copy(alpha = 0.75f)),
-                center = Offset(c.x - core * 0.25f, c.y - core * 0.25f),
-                radius = core * 1.2f,
-            ),
-            radius = core,
-            center = c,
-        )
-    }
+    ThinkingOrb(
+        modifier = modifier,
+        diameter = diameter,
+        color = color,
+        still = true,
+        wavePhase = if (reducedMotion) 0f else phase,
+        waveAmp = if (reducedMotion) 0f else IDLE_WAVE + (1f - IDLE_WAVE) * lvl,
+    )
 }
 
-private const val RINGS = 3
+/** One crest's trip from the centre to the rim. */
+private const val WAVE_MS = 1400
+
+/** The wave's strength in silence: alive, but clearly quieter than when the user speaks. */
+private const val IDLE_WAVE = 0.25f

@@ -20,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.atan2
+import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -196,6 +198,12 @@ fun ThinkingOrb(
     color: Color = MaterialTheme.colorScheme.primary,
     /** Breathe instead of working the puzzle — Jeeves is waiting to be spoken to. */
     listening: Boolean = false,
+    /** Hold the sphere in its still pose (voice chat while listening: only the wave moves it). */
+    still: Boolean = false,
+    /** A ripple travelling out across the dots from the centre, 0..1 per cycle (see [drawOrb]). */
+    wavePhase: Float = 0f,
+    /** The ripple's strength, 0 (none) to 1 (strong): voice chat drives it with the mic level. */
+    waveAmp: Float = 0f,
 ) {
     val context = LocalContext.current
     val animatorScale = Settings.Global.getFloat(
@@ -203,7 +211,7 @@ fun ThinkingOrb(
         Settings.Global.ANIMATOR_DURATION_SCALE,
         1f,
     )
-    val reducedMotion = animatorScale == 0f
+    val reducedMotion = animatorScale == 0f || still
     val style = if (listening) BREATHING else PUZZLE
 
     val transition = rememberInfiniteTransition(label = "thinking-orb")
@@ -252,7 +260,7 @@ fun ThinkingOrb(
     val breath = if (reducedMotion) 0.5f else breathCycle
 
     Canvas(modifier = modifier.size(diameter)) {
-        drawOrb(rotation, color, style, twist, breath)
+        drawOrb(rotation, color, style, twist, breath, wavePhase, waveAmp)
     }
 }
 
@@ -304,6 +312,10 @@ internal fun DrawScope.drawOrb(
     twist: Float = 0f,
     /** Breath phase, 0 at rest and 1 fully swelled. Ignored unless the style breathes. */
     breath: Float = 0f,
+    /** Ripple phase, 0..1 per cycle: crests travel from the centre of the disc out to the rim. */
+    wavePhase: Float = 0f,
+    /** Ripple strength, 0..1. 0 draws the orb exactly as before. */
+    waveAmp: Float = 0f,
 ) {
     // Smoothed rather than linear: a breath eases at the top and bottom of its
     // travel, and a raw ramp reads as a mechanical throb.
@@ -388,14 +400,30 @@ internal fun DrawScope.drawOrb(
             } else {
                 1f
             }
-            val alpha = depthAlpha * tone
+            // The listening wave: concentric ripples in the picture plane, travelling outward.
+            // Each dot is pushed out and pulled in along its line from the centre, and dots on
+            // a crest swell and brighten, so the whole cloud visibly pulses with the voice.
+            var px = x
+            var py = y
+            var crest = 0f
+            if (waveAmp > 0f) {
+                val d = sqrt(x * x + y * y)
+                // Lobes around the centre as well as rings outward: without them every rim dot
+                // (they all sit at d ~ 1) moved in step and the whole ball looked to breathe.
+                val w = sin(TWO_PI * (WAVE_RINGS * d - wavePhase) + WAVE_LOBES * atan2(y, x))
+                val push = 1f + WAVE_PUSH * waveAmp * w
+                px *= push
+                py *= push
+                crest = max(0f, w) * waveAmp
+            }
+            val alpha = (depthAlpha * tone * (1f + 0.30f * crest)).coerceAtMost(1f)
 
             drawCircle(
                 color = color.copy(alpha = alpha),
-                radius = dotBase * (0.45f + 0.55f * depth),
+                radius = dotBase * (0.45f + 0.55f * depth) * (1f + 0.25f * crest),
                 center = Offset(
-                    x = mid.x + x * radius,
-                    y = mid.y + y * radius,
+                    x = mid.x + px * radius,
+                    y = mid.y + py * radius,
                 ),
             )
         }
@@ -407,3 +435,12 @@ internal fun DrawScope.drawOrb(
 private fun ThinkingOrbPreview() {
     ThinkingOrb()
 }
+
+/** Crests across the disc, centre to rim, in the listening wave. */
+private const val WAVE_RINGS = 2.2f
+
+/** Lobes around the disc: the ripple spirals out in this many arms, so the rim undulates. */
+private const val WAVE_LOBES = 3f
+
+/** How far a crest pushes a dot outward, as a fraction of the radius, at full strength. */
+private const val WAVE_PUSH = 0.08f

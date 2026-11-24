@@ -1269,12 +1269,17 @@ private fun VoiceChatOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(modifier = Modifier.weight(1f))
-            val orbDescription = Modifier.semantics { contentDescription = "Voice chat: $label" }
-            if (state == com.hermes.agent.ui.voice.TalkState.LISTENING || state == com.hermes.agent.ui.voice.TalkState.IDLE) {
-                // Listening has its own orb, alive with the user's voice; the spinning one means "working".
-                com.hermes.agent.ui.voice.ListeningOrb(level = micLevel, color = orbColor, diameter = 220.dp, modifier = orbDescription)
-            } else {
-                com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor, modifier = orbDescription)
+            // One sphere throughout, the same size in a fixed frame so nothing jumps between states:
+            // its dots rippling with the voice while listening, working its puzzle while thinking.
+            Box(
+                modifier = Modifier.size(260.dp).semantics { contentDescription = "Voice chat: $label" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state == com.hermes.agent.ui.voice.TalkState.LISTENING || state == com.hermes.agent.ui.voice.TalkState.IDLE) {
+                    com.hermes.agent.ui.voice.ListeningOrb(level = micLevel, color = orbColor, diameter = 220.dp)
+                } else {
+                    com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor)
+                }
             }
             Spacer(modifier = Modifier.height(28.dp))
             Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = orbColor)
