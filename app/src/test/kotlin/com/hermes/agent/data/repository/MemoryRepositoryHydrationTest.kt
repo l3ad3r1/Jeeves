@@ -2,6 +2,7 @@ package com.hermes.agent.data.repository
 
 import com.hermes.agent.data.local.dao.MemoryDao
 import com.hermes.agent.data.local.entity.MemoryEntity
+import com.hermes.agent.data.memory.EmbeddingService
 import com.hermes.agent.data.memory.HashingEmbeddingService
 import com.hermes.agent.data.memory.InMemoryVectorStore
 import com.hermes.agent.util.DispatcherProvider
@@ -47,5 +48,47 @@ class MemoryRepositoryHydrationTest {
 
         assertEquals(4, found.size)
         assertEquals(true, found.containsAll(stored.map { it.content }))
+    }
+
+    /** Counts the texts it embeds; [salt] makes it a "different model". */
+    private class CountingEmbedder(private val salt: String = "") : EmbeddingService {
+        private val inner = HashingEmbeddingService()
+        val embedded = mutableListOf<String>()
+        override val dimension = inner.dimension
+        override suspend fun embed(text: String): FloatArray = inner.embed(salt + text)
+        override suspend fun embedAll(texts: List<String>): List<FloatArray> {
+            embedded += texts
+            return texts.map { embed(it) }
+        }
+    }
+
+    @Test
+    fun `the next launch reuses saved vectors and embeds only new or edited memories`() = runTest {
+        val file = java.io.File.createTempFile("memory_vectors", ".bin").apply { delete(); deleteOnExit() }
+        val dispatchers = mockk<DispatcherProvider> { every { io } returns Dispatchers.Unconfined }
+        fun launch(rows: List<MemoryEntity>, embedder: CountingEmbedder): MemoryRepositoryImpl {
+            val dao = mockk<MemoryDao>(relaxed = true) {
+                every { observeAll() } returns flowOf(rows)
+                coEvery { getById(any()) } answers { rows.firstOrNull { it.id == firstArg() } }
+            }
+            return MemoryRepositoryImpl(dao, embedder, InMemoryVectorStore(), dispatchers, MemoryVectorCache(file))
+        }
+        val first = listOf(row("a", "User prefers metric units."), row("b", "User wants short replies."))
+
+        val e1 = CountingEmbedder()
+        launch(first, e1).searchMemories("units", limit = 5)
+        assertEquals(2, e1.embedded.size)
+
+        // Restart: one memory edited, one added, one unchanged.
+        val second = listOf(row("a", "User prefers metric units."), row("b", "User wants long replies."), row("c", "User has a cat."))
+        val e2 = CountingEmbedder()
+        val found = launch(second, e2).searchMemories("", limit = 10).map { it.id }.toSet()
+        assertEquals(listOf("User wants long replies.", "User has a cat."), e2.embedded)
+        assertEquals(setOf("a", "b", "c"), found)
+
+        // A different embedding model: nothing is reused.
+        val e3 = CountingEmbedder(salt = "other model ")
+        launch(second, e3).searchMemories("cat", limit = 5)
+        assertEquals(3, e3.embedded.size)
     }
 }

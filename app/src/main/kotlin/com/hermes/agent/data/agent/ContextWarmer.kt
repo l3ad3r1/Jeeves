@@ -30,14 +30,19 @@ class ContextWarmer @Inject constructor(
         if (warmed) return
         scope.launch {
             val started = System.currentTimeMillis()
-            listOf(
-                async { runCatching { memoryRepository.searchMemories(QUERY, limit = 1) } },
-                async { runCatching { ragPipeline.buildContext(QUERY, maxChars = 200) } },
-                async { runCatching { userModelService.currentModel() } },
-                async { runCatching { skillMatcher.findRelevantSkill(QUERY) } },
+            suspend fun timed(name: String, block: suspend () -> Unit): String {
+                val t = System.currentTimeMillis()
+                runCatching { block() }
+                return "$name ${JeevesTiming.since(t)} ms"
+            }
+            val parts = listOf(
+                async { timed("memory") { memoryRepository.searchMemories(QUERY, limit = 1) } },
+                async { timed("rag") { ragPipeline.buildContext(QUERY, maxChars = 200) } },
+                async { timed("user model") { userModelService.currentModel() } },
+                async { timed("skills") { skillMatcher.findRelevantSkill(QUERY) } },
             ).awaitAll()
             warmed = true
-            JeevesTiming.log("context warm-up: ${JeevesTiming.since(started)} ms")
+            JeevesTiming.log("context warm-up: ${JeevesTiming.since(started)} ms (${parts.joinToString()})")
         }
     }
 

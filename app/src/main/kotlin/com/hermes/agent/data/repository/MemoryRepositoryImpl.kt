@@ -41,6 +41,7 @@ class MemoryRepositoryImpl @Inject constructor(
     private val embeddingService: EmbeddingService,
     private val vectorStore: VectorStore,
     private val dispatchers: DispatcherProvider,
+    private val vectorCache: MemoryVectorCache? = null,
 ) : MemoryRepository {
 
     // The vector store lives in RAM, so memories saved before this process started
@@ -127,11 +128,24 @@ class MemoryRepositoryImpl @Inject constructor(
         hydrationLock.withLock {
             if (indexHydrated) return
             val rows = memoryDao.observeAll().first()
-            val vectors = runCatching { embeddingService.embedAll(rows.map { it.content }) }
+            // Vectors saved by the last launch are reused for unchanged memories; only new or
+            // edited ones are embedded (re-embedding all of them took 12 s on the tablet).
+            val cached = vectorCache?.load(embeddingService).orEmpty()
+            val keys = rows.associate { it.id to MemoryVectorCache.textKey(it.content) }
+            val reusable = rows.mapNotNull { row -> cached[row.id]?.takeIf { it.textKey == keys[row.id] }?.let { row to it.vector } }
+            val reusedIds = reusable.mapTo(HashSet()) { it.first.id }
+            val missing = rows.filter { it.id !in reusedIds }
+            val fresh = if (missing.isEmpty()) emptyList() else runCatching { embeddingService.embedAll(missing.map { it.content }) }
                 .onFailure { Timber.tag("MemoryRepo").w(it, "memory index hydration failed") }
                 .getOrNull()
-            vectors?.forEachIndexed { i, vector ->
-                vectorStore.upsert(VectorEntry(id = rows[i].id, vector = vector, payload = rows[i].content))
+                ?.let { vectors -> missing.zip(vectors) }
+            val indexed = reusable + fresh.orEmpty()
+            indexed.forEach { (row, vector) ->
+                vectorStore.upsert(VectorEntry(id = row.id, vector = vector, payload = row.content))
+            }
+            Timber.tag("MemoryRepo").i("index hydrated: %d reused, %d embedded", reusable.size, fresh?.size ?: 0)
+            if (fresh != null && (fresh.isNotEmpty() || cached.size != reusable.size)) {
+                vectorCache?.save(embeddingService, indexed.map { (row, v) -> MemoryVectorCache.Entry(row.id, keys.getValue(row.id), v) })
             }
             indexHydrated = true
         }
