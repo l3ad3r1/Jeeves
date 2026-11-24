@@ -43,6 +43,10 @@ graphify-out/
 #   cp "<Butler Alarm>/app/src/main/assets/tts/"*.{onnx,bin} feature/butler/src/main/assets/tts/
 feature/butler/src/main/assets/tts/*.onnx
 feature/butler/src/main/assets/tts/*.bin
+# KittenTTS 2 trial models (~32 MB, Apache-2.0): restore from huggingface.co/KittenML/kitten-tts-2-{pico,nano}
+#   kitten_tts_2_<m>_en.onnx and voices_en.npz -> tts/kitten/kitten_tts_2_<m>_voices_en.npz
+feature/butler/src/main/assets/tts/kitten/*.onnx
+feature/butler/src/main/assets/tts/kitten/*.npz
 
 # Build/CI/test debris — untracked, never commit (Antigravity leaves these)
 *.log

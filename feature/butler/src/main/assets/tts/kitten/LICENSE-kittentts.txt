@@ -1,0 +1,10 @@
+KittenTTS 2 Pico and Nano (English): models and voice packs by KittenML
+https://huggingface.co/KittenML/kitten-tts-2-pico
+https://huggingface.co/KittenML/kitten-tts-2-nano
+
+Licensed under the Apache License, Version 2.0 ("the models, voice packs and the bundled G2P
+files", per both model cards). You may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0
+
+Files here: kitten_tts_2_{pico,nano}_en.onnx (int8) and kitten_tts_2_{pico,nano}_voices_en.npz
+(renamed from voices_en.npz). Unmodified.

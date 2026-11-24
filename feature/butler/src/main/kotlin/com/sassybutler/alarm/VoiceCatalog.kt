@@ -75,7 +75,32 @@ object VoiceCatalog {
         Voice("pf_dora",       "🇧🇷 Dora — Portuguese female"),
         Voice("pm_alex",       "🇧🇷 Alex — Portuguese male"),
         Voice("pm_santa",      "🇧🇷 Santa — Portuguese male"),
+        // KittenTTS 2 (trial): smaller, faster models from KittenML; see KittenEngine.
+        Voice("kitten_pico:eleanor", "🧪 Eleanor — Kitten Pico, female (somber historian)"),
+        Voice("kitten_pico:edith",   "🧪 Edith — Kitten Pico, female (soft, elderly)"),
+        Voice("kitten_pico:otis",    "🧪 Otis — Kitten Pico, male (rumbling)"),
+        Voice("kitten_pico:frank",   "🧪 Frank — Kitten Pico, male (gravelly)"),
+        Voice("kitten_nano:eleanor", "🧪 Eleanor — Kitten Nano, female (somber historian)"),
+        Voice("kitten_nano:martha",  "🧪 Martha — Kitten Nano, female (radio journalist)"),
+        Voice("kitten_nano:serena",  "🧪 Serena — Kitten Nano, female (gentle)"),
+        Voice("kitten_nano:iris",    "🧪 Iris — Kitten Nano, female (hushed)"),
+        Voice("kitten_nano:grace",   "🧪 Grace — Kitten Nano, female (soothing)"),
+        Voice("kitten_nano:edith",   "🧪 Edith — Kitten Nano, female (soft, elderly)"),
+        Voice("kitten_nano:otis",    "🧪 Otis — Kitten Nano, male (rumbling)"),
+        Voice("kitten_nano:vincent", "🧪 Vincent — Kitten Nano, male (hushed)"),
+        Voice("kitten_nano:max",     "🧪 Max — Kitten Nano, male (energetic)"),
+        Voice("kitten_nano:danny",   "🧪 Danny — Kitten Nano, male (cheerful)"),
     )
+
+    /** "kitten_pico:eleanor" → ("pico", "eleanor"); null for a Kokoro voice. */
+    fun kitten(voiceName: String): Pair<String, String>? {
+        if (!voiceName.startsWith(KITTEN_PREFIX)) return null
+        val family = voiceName.substringAfter(KITTEN_PREFIX).substringBefore(':')
+        val key = voiceName.substringAfter(':', "")
+        return if (family.isNotBlank() && key.isNotBlank()) family to key else null
+    }
+
+    const val KITTEN_PREFIX = "kitten_"
 
     // The selection now lives in the one settings store (which migrates the old
     // `voice_prefs` file on first touch); TtsEngine.DEFAULT_VOICE remains the default.

@@ -127,7 +127,8 @@ fun PreferencesSheet(onDismiss: () -> Unit) {
                                 voice = v.name
                                 VoiceCatalog.select(context, v.name)
                                 expanded = false
-                                if (v.name != "bm_daniel" && !VoiceDownloader.isDownloaded(context)) {
+                                // Kitten voices ship in the app; only Kokoro's extra voices are downloaded.
+                                if (v.name != "bm_daniel" && VoiceCatalog.kitten(v.name) == null && !VoiceDownloader.isDownloaded(context)) {
                                     VoiceDownloader.downloadVoices(context) {
                                         Toast.makeText(context, "Voice ready!", Toast.LENGTH_SHORT).show()
                                     }

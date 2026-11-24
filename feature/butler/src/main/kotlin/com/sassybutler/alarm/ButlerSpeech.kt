@@ -90,8 +90,36 @@ class ButlerSpeech @Inject constructor(
         }
     }
 
+    /** KittenTTS engines by family ("pico", "nano"), built on first use of one of their voices. */
+    private val kittens = HashMap<String, KittenEngine>()
+
+    private suspend fun kitten(family: String): KittenEngine? = engineMutex.withLock {
+        kittens[family] ?: withContext(Dispatchers.IO) {
+            val t0 = System.currentTimeMillis()
+            runCatching { KittenEngine(context, family) }.getOrNull()?.takeIf { it.isReady }
+                ?.also { Log.d(TAG, "Kitten $family loaded in ${System.currentTimeMillis() - t0} ms") }
+        }?.also { kittens[family] = it }
+    }
+
+    /**
+     * The voice's engine as one call per sentence: a Kitten voice ("kitten_pico:eleanor") on its
+     * KittenTTS model, any other on Kokoro. Null when that engine cannot load.
+     */
+    private suspend fun synthesizerFor(voice: String): ((String) -> FloatArray?)? {
+        val k = VoiceCatalog.kitten(voice)
+        if (k != null) {
+            val engine = kitten(k.first) ?: return null
+            return { sentence -> engine.synthesize(sentence, k.second, KITTEN_SPEED) }
+        }
+        val tts = engine() ?: return null
+        return { sentence -> tts.synthesize(sentence, voice, REPLY_SPEED) }
+    }
+
     /** Load the model ahead of time so the first spoken reply is not delayed. Safe to call twice. */
-    suspend fun warmUp(): Boolean = engine() != null
+    suspend fun warmUp(): Boolean {
+        val voice = withContext(Dispatchers.IO) { VoiceCatalog.selected(context) }
+        return VoiceCatalog.kitten(voice)?.let { kitten(it.first) != null } ?: (engine() != null)
+    }
 
     /**
      * Synthesize [text] and play it to completion. Suspends until playback finishes.
@@ -119,8 +147,10 @@ class ButlerSpeech @Inject constructor(
 
     private suspend fun speakNow(text: String, voiceName: String?): SpeakResult {
         return withContext(Dispatchers.IO) {
-            val tts = engine() ?: return@withContext SpeakResult.UNAVAILABLE
             val voice = voiceName ?: VoiceCatalog.selected(context)
+            val synthesize = synthesizerFor(voice) ?: return@withContext SpeakResult.UNAVAILABLE
+            var synthMs = 0L
+            var audioSamples = 0L
 
             // Sentence by sentence, and the next one is synthesized while this one plays: speaking
             // one after the other left a silent gap of a whole synthesis between sentences.
@@ -136,9 +166,12 @@ class ButlerSpeech @Inject constructor(
                     try {
                         for (sentence in sentences) {
                             if (stopped.get()) break
-                            val pcm = runCatching { tts.synthesize(sentence, voice, REPLY_SPEED) }
+                            val t0 = System.currentTimeMillis()
+                            val pcm = runCatching { synthesize(sentence) }
                                 .onFailure { if (it is CancellationException) throw it; Log.e(TAG, "synthesis threw", it) }
                                 .getOrNull()
+                            synthMs += System.currentTimeMillis() - t0
+                            audioSamples += pcm?.size ?: 0
                             if (pcm == null || pcm.isEmpty()) {
                                 Log.w(TAG, "synthesis produced no samples for sentence: $sentence")
                                 continue
@@ -179,7 +212,10 @@ class ButlerSpeech @Inject constructor(
                     t?.let { runCatching { it.stop() }; runCatching { it.release() } }
                     track = null
                 }
-                Log.d(TAG, "ButlerSpeech playback complete ($played sentences, ${System.currentTimeMillis() - started} ms)")
+                // Engine timings for comparing voices: synthesis time against the audio it made (RTF).
+                val audioMs = audioSamples * 1000 / TtsEngine.SAMPLE_RATE
+                Log.d(TAG, "ButlerSpeech playback complete ($played sentences, ${System.currentTimeMillis() - started} ms) " +
+                    "voice=$voice synth=${synthMs} ms audio=${audioMs} ms rtf=${if (audioMs > 0) "%.3f".format(synthMs.toDouble() / audioMs) else "-"}")
             }
             if (stopped.get() && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.STOPPED
             // Nothing could be synthesized at all: let the caller fall back to the phone's voice.
@@ -212,6 +248,8 @@ class ButlerSpeech @Inject constructor(
         engineMutex.withLock {
             runCatching { engine?.close() }.onFailure { Log.w(TAG, "close() failed", it) }
             engine = null
+            kittens.values.forEach { k -> runCatching { k.close() } }
+            kittens.clear()
         }
     }
 
@@ -291,5 +329,8 @@ class ButlerSpeech @Inject constructor(
          * default; alarm greetings go through [AudioEngine] and keep 1.0.
          */
         const val REPLY_SPEED = 0.9f
+
+        /** KittenTTS voices keep their trained pace (their characters are part of the voice). */
+        const val KITTEN_SPEED = 1.0f
     }
 }
