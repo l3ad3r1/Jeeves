@@ -113,11 +113,20 @@ class TalkSessionController @Inject constructor(
         private const val VAD_FRAME_SAMPLES = 512
 
         /**
-         * Consecutive speech frames before playback is cut. One frame is ~32 ms,
-         * so this is ~100 ms of sustained speech — long enough to ignore a click
-         * or the tail of the assistant's own voice through the speaker.
+         * Consecutive frames above the echo threshold before playback is cut. A frame is a ~32 ms
+         * read plus a 30 ms pause, so this is ~350 ms of sustained speech: a cough or a click, or
+         * a burst of the assistant's own voice through the speaker, does not interrupt it.
          */
-        private const val SPEECH_FRAMES_TO_TRIGGER = 3
+        private const val SPEECH_FRAMES_TO_TRIGGER = 6
+
+        /** Frames (~60 ms each with the read pause) measured at the start of playback as its echo. */
+        private const val CALIBRATION_FRAMES = 8
+
+        /** The user must be this many times louder than Jeeves's echo to interrupt. */
+        private const val ECHO_MARGIN = 2.5
+
+        /** Never interrupt below this RMS, whatever the echo measured. */
+        private const val MIN_BARGE_IN_RMS = 800.0
 
         /** Spoken thoughts per answer at most: enough to feel present, not a running commentary. */
         private const val MAX_THOUGHTS = 2
@@ -229,7 +238,7 @@ class TalkSessionController @Inject constructor(
             // still being written (a multi-step turn, or a gateway that streams), instead of
             // waiting for the whole reply.
             val responseAccumulator = StringBuilder()
-            val speech = Channel<String>(Channel.UNLIMITED)
+            val speech = Channel<Utterance>(Channel.UNLIMITED)
             var spokenUpTo = 0
             var speaker: Job? = null
             var failed = false
@@ -243,10 +252,12 @@ class TalkSessionController @Inject constructor(
             // agent loop on another thread: one lock keeps the queue and the speaker consistent.
             val sayLock = Any()
             var spokeAnything = false
-            fun say(text: String) = synchronized(sayLock) {
+            // answer = part of the reply (interruptible by voice); otherwise a filler (acknowledgement,
+            // spoken thought, "still on it"), said while the turn is still working.
+            fun say(text: String, answer: Boolean = false) = synchronized(sayLock) {
                 spokeAnything = true
                 pending.incrementAndGet()
-                speech.trySend(text)
+                speech.trySend(Utterance(text, answer))
                 if (speaker == null) speaker = launch {
                     speakQueued(speech, pending, { isReplying.get() }) { quietSince.set(System.currentTimeMillis()) }
                 }
@@ -274,7 +285,7 @@ class TalkSessionController @Inject constructor(
                 spokenUpTo = upTo
                 if (clips.isEmpty()) return
                 // One utterance per batch, so the voice can synthesize its next sentence while one plays.
-                say(clips.joinToString(" "))
+                say(clips.joinToString(" "), answer = true)
             }
 
 
@@ -347,18 +358,26 @@ class TalkSessionController @Inject constructor(
      * back to THINKING while the agent is still working with nothing left to say.
      */
     private suspend fun speakQueued(
-        speech: Channel<String>,
+        speech: Channel<Utterance>,
         pending: java.util.concurrent.atomic.AtomicInteger,
         replying: () -> Boolean,
         onQuiet: () -> Unit,
     ) {
         var first = true
-        for (text in speech) {
-            _state.value = TalkState.SPEAKING
+        for (u in speech) {
             if (first) { first = false; requestAudioFocus() }
-            startBargeInMonitoring()
+            if (u.answer) {
+                // The reply itself: SPEAKING, and the user can talk over it.
+                _state.value = TalkState.SPEAKING
+                startBargeInMonitoring()
+            } else {
+                // A filler while the turn still works: stays THINKING with no barge-in monitor. The
+                // monitor heard these through the tablet's speaker as the user talking and cancelled
+                // the whole turn, request and all (op8 saw it drop every 10-20 s).
+                bargeInJob?.cancel()
+            }
             // Waits for this batch to finish (Done or Error) before the next.
-            voiceOutputManager.speak(text).collect { event ->
+            voiceOutputManager.speak(u.text).collect { event ->
                 if (event is VoiceOutputEvent.Error) Timber.tag("TalkMode").w("TTS error: %s", event.message)
             }
             val left = pending.decrementAndGet()
@@ -406,19 +425,49 @@ class TalkSessionController @Inject constructor(
                     Timber.tag("TalkMode").w("Barge-in VAD unavailable; assistant speech cannot be interrupted by voice")
                     return@launch
                 }
+                // The device's echo canceller and noise suppressor, where it has them: they take some of
+                // Jeeves's own voice out of what the mic hears.
+                val aec = if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                    android.media.audiofx.AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+                } else null
+                val ns = if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                    android.media.audiofx.NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+                } else null
                 record.startRecording()
 
+                // Calibrate first: how loud Jeeves's own voice comes back into the mic while it plays.
+                // Only sound well above that echo, held for a while, counts as the user talking over it.
                 val frame = ShortArray(VAD_FRAME_SAMPLES)
                 var speechFrames = 0
-                while (isActive && _state.value == TalkState.SPEAKING && !detected) {
-                    val read = record.read(frame, 0, frame.size)
-                    if (read > 0 && vad.isSpeech(frame, read)) {
-                        speechFrames++
-                        if (speechFrames >= SPEECH_FRAMES_TO_TRIGGER) detected = true
-                    } else {
-                        speechFrames = 0
+                var calibrated = 0
+                var echo = 0.0
+                var threshold = Double.MAX_VALUE
+                var loudest = 0.0
+                try {
+                    while (isActive && _state.value == TalkState.SPEAKING && !detected) {
+                        val read = record.read(frame, 0, frame.size)
+                        if (read > 0) {
+                            val rms = vad.computeRms(frame, read)
+                            if (calibrated < CALIBRATION_FRAMES) {
+                                echo = maxOf(echo, rms)
+                                if (++calibrated == CALIBRATION_FRAMES) {
+                                    threshold = maxOf(MIN_BARGE_IN_RMS, echo * ECHO_MARGIN)
+                                }
+                            } else if (rms >= threshold) {
+                                loudest = maxOf(loudest, rms)
+                                if (++speechFrames >= SPEECH_FRAMES_TO_TRIGGER) detected = true
+                            } else {
+                                speechFrames = 0
+                            }
+                        }
+                        delay(30)
                     }
-                    delay(30)
+                } finally {
+                    runCatching { aec?.release() }
+                    runCatching { ns?.release() }
+                }
+                if (detected) {
+                    android.util.Log.i("TalkMode", "barge-in: rms ${loudest.toInt()} over threshold ${threshold.toInt()} (echo ${echo.toInt()})")
                 }
             } catch (t: Throwable) {
                 Timber.tag("TalkMode").w(t, "Barge-in monitor failed; continuing without voice interruption")
@@ -543,3 +592,6 @@ class TalkSessionController @Inject constructor(
         wakeLock = null
     }
 }
+
+/** One line for the speaker: part of the reply ([answer], interruptible) or a filler said while working. */
+private data class Utterance(val text: String, val answer: Boolean)
