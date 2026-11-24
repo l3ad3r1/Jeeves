@@ -140,13 +140,17 @@ class TalkSessionController @Inject constructor(
         private const val MAX_RESERVE = 3
     }
 
+    /** This session's hold on [com.hermes.agent.data.agent.VoiceSession], while it runs. */
+    @Volatile private var voiceHold: com.hermes.agent.data.agent.VoiceSession.Hold? = null
+
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
         android.util.Log.i("TalkMode", "startSession($conversationId), state=${_state.value}")
         if (_state.value != TalkState.IDLE) return
         activeConversationId = conversationId
         _conversation.value = conversationId
         isTalkActive = true
-        com.hermes.agent.data.agent.VoiceSession.active = true
+        voiceHold?.close()
+        voiceHold = com.hermes.agent.data.agent.VoiceSession.open()
         contextWarmer?.warm()
 
         setupAudioRouting()
@@ -174,7 +178,8 @@ class TalkSessionController @Inject constructor(
         _state.value = TalkState.IDLE
         _conversation.value = null
         isTalkActive = false
-        com.hermes.agent.data.agent.VoiceSession.active = false
+        voiceHold?.close()
+        voiceHold = null
     }
 
     fun onUserSpoke(text: String) {

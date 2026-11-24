@@ -123,11 +123,21 @@ class VoiceSpeedTest {
     }
 
     @Test fun `background work waits for the voice chat to end`() = runBlocking {
-        VoiceSession.active = true
+        val hold = VoiceSession.open()
         val waiting = async { VoiceSession.awaitIdle(maxWaitMs = 5_000); true }
         delay(1_500)
         assertFalse(waiting.isCompleted)
-        VoiceSession.active = false
+        hold.close()
         assertTrue(waiting.await())
+    }
+
+    @Test fun `one voice session ending does not release another's hold`() {
+        val talk = VoiceSession.open()
+        val bench = VoiceSession.open()
+        talk.close()
+        talk.close()   // closing twice must not release the bench's hold
+        assertTrue(VoiceSession.active)
+        bench.close()
+        assertFalse(VoiceSession.active)
     }
 }

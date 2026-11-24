@@ -132,10 +132,29 @@ internal class PreferredProvider(
 /**
  * A voice chat is running: background model calls (after-turn learning, summaries) wait until it ends,
  * so on a provider that takes one request at a time (the op8 relay) they never queue ahead of the
- * user's next question. Set by Talk mode.
+ * user's next question.
+ *
+ * Counted, not a flag: Talk mode and the voice bench can each hold it, and with one shared flag the
+ * first to finish released the hold while the other still ran (seen on the S24U: learning calls ran
+ * mid-bench once a voice chat closed). Each holder [open]s its own [Hold] and closes that; closing
+ * twice is harmless.
  */
 object VoiceSession {
-    @Volatile var active: Boolean = false
+    private val holds = java.util.concurrent.atomic.AtomicInteger(0)
+
+    val active: Boolean get() = holds.get() > 0
+
+    class Hold internal constructor() : AutoCloseable {
+        private val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        override fun close() {
+            if (open.compareAndSet(true, false)) holds.decrementAndGet()
+        }
+    }
+
+    fun open(): Hold {
+        holds.incrementAndGet()
+        return Hold()
+    }
 
     /** Suspends while a voice chat runs, at most [maxWaitMs], then returns. */
     suspend fun awaitIdle(maxWaitMs: Long = 10 * 60_000L) {

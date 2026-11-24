@@ -50,19 +50,19 @@ class VoiceBenchReceiver : BroadcastReceiver() {
         // Turns take far longer than a broadcast may stay open (the system would call it an ANR):
         // the broadcast ends now and the bench runs on in the app process.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            val hold = VoiceSession.open()
             try {
                 run(questions, runs)
             } catch (t: Throwable) {
                 Log.e(TAG, "bench failed", t)
             } finally {
-                VoiceSession.active = false
+                hold.close()
                 Log.i(TAG, "DONE")
             }
         }
     }
 
     private suspend fun run(questions: List<String>, runs: Int) {
-        VoiceSession.active = true
         contextWarmer.warm()
         Log.i(TAG, "START ${questions.size} questions x $runs runs")
         val totals = mutableListOf<Long>()
