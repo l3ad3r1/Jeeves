@@ -351,6 +351,9 @@ dependencies {
     implementation(libs.material.color.utilities)
     // Scans the Hermes relay's pairing QR (Settings -> Providers); no camera permission needed.
     implementation(libs.play.services.code.scanner)
+    // Wear OS companion (:wear): questions from the watch over the Wearable Data Layer.
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(project(":core:util"))
     implementation(project(":core:domain"))
     implementation(project(":core:plugin"))

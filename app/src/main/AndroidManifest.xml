@@ -234,6 +234,16 @@
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
 
+        <!-- Wear OS companion (:wear): questions from the watch over the Wearable Data Layer. -->
+        <service
+            android:name=".watch.WatchListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/jeeves" />
+            </intent-filter>
+        </service>
+
         <!-- Quick Settings Tile -->
         <service
             android:name=".ui.tile.JeevesQuickTileService"
