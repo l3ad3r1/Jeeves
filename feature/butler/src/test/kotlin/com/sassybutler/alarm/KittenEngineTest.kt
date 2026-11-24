@@ -53,14 +53,16 @@ class KittenEngineTest {
 
     @Test fun kittenVoiceNamesAreRecognised() {
         assertEquals("pico" to "eleanor", VoiceCatalog.kitten("kitten_pico:eleanor"))
-        assertEquals("nano" to "danny", VoiceCatalog.kitten("kitten_nano:danny"))
         assertNull(VoiceCatalog.kitten("bm_george"))
         assertNull(VoiceCatalog.kitten("kitten_pico"))
-        // Every Kitten entry in the picker resolves.
-        assertTrue(VoiceCatalog.VOICES.filter { it.name.startsWith(VoiceCatalog.KITTEN_PREFIX) }.all { VoiceCatalog.kitten(it.name) != null })
+        // Every voice in the picker is a Pico voice that resolves.
+        assertTrue(VoiceCatalog.VOICES.all { VoiceCatalog.kitten(it.name)?.first == KittenEngine.FAMILY })
     }
 
-    @Test fun kittenVoicesUseTheUsLexicon() {
-        assertEquals(PhonemeEncoder.Dialect.EN_US, VoiceCatalog.dialectFor("kitten_nano:max"))
+    @Test fun anOldKokoroVoiceFallsBackToOtis() {
+        assertEquals("kitten_pico:otis", VoiceCatalog.DEFAULT_VOICE)
+        assertEquals("pico" to "otis", VoiceCatalog.kittenOrDefault("bm_george"))
+        assertEquals("pico" to "otis", VoiceCatalog.kittenOrDefault("af_heart"))
+        assertEquals("pico" to "frank", VoiceCatalog.kittenOrDefault("kitten_pico:frank"))
     }
 }

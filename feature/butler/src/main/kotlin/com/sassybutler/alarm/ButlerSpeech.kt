@@ -24,10 +24,10 @@ import javax.inject.Singleton
  * Butler's on-device ONNX voice, exposed as an injectable service so the Hermes agent can
  * speak its replies with it instead of the platform TextToSpeech engine.
  *
- * **Why this wrapper exists.** [TtsEngine]'s `init` block calls `initSession()`, which reads
- * the whole ~92 MB Kokoro model with `assets.open(...).readBytes()` and builds an ONNX Runtime
- * session *synchronously*. Constructing it from a Hilt `@Provides` would therefore load 92 MB
- * on whichever thread first injected it — quite possibly the main thread. So [TtsEngine] is
+ * **Why this wrapper exists.** [KittenEngine]'s constructor reads its ONNX model with
+ * `assets.open(...).readBytes()` and builds an ONNX Runtime session *synchronously*.
+ * Constructing it from a Hilt `@Provides` would therefore load the model on whichever thread
+ * first injected it — quite possibly the main thread. So [KittenEngine] is
  * deliberately not a Hilt binding; this class owns it and builds it exactly once, lazily, on
  * [Dispatchers.IO], behind a [Mutex] so two concurrent `speak` calls cannot both load the model.
  *
@@ -63,62 +63,39 @@ class ButlerSpeech @Inject constructor(
     /** One utterance at a time, in call order; [stop] also voids the ones still queued. */
     private val turnstile = SpeechTurnstile()
 
-    @Volatile private var engine: TtsEngine? = null
     @Volatile private var track: AudioTrack? = null
 
     /** Set by [stop] to unblock an in-flight AudioTrack write and abort the drain loop. */
     private val stopped = AtomicBoolean(false)
 
-    /** True once the model has been loaded successfully at least once. */
-    val isLoaded: Boolean get() = engine != null
-
-    /**
-     * Build (or return) the ONNX engine. Loads ~92 MB on first call — always off the main
-     * thread, and only once even under concurrent callers.
-     *
-     * Returns null if the model is missing or the session cannot be created; [TtsEngine]'s own
-     * init swallows that and leaves `session` null, so [TtsEngine.synthesize] then yields null.
-     */
-    private suspend fun engine(): TtsEngine? {
-        engine?.let { return it }
-        return engineMutex.withLock {
-            engine ?: withContext(Dispatchers.IO) {
-                runCatching { TtsEngine(context) }
-                    .onFailure { Log.e(TAG, "TtsEngine init failed — falling back to platform TTS", it) }
-                    .getOrNull()
-            }?.also { engine = it }
-        }
-    }
-
-    /** KittenTTS engines by family ("pico", "nano"), built on first use of one of their voices. */
+    /** KittenTTS engines by family ("pico"), built on first use. */
     private val kittens = HashMap<String, KittenEngine>()
 
+    /** True once a voice model has been loaded successfully. */
+    val isLoaded: Boolean get() = kittens.isNotEmpty()
+
+    /** The family's engine, loaded once, off the main thread, behind [engineMutex]. Null if it cannot load. */
     private suspend fun kitten(family: String): KittenEngine? = engineMutex.withLock {
         kittens[family] ?: withContext(Dispatchers.IO) {
             val t0 = System.currentTimeMillis()
-            runCatching { KittenEngine(context, family) }.getOrNull()?.takeIf { it.isReady }
+            runCatching { KittenEngine(context, family) }
+                .onFailure { Log.e(TAG, "Kitten $family init failed: falling back to platform TTS", it) }
+                .getOrNull()?.takeIf { it.isReady }
                 ?.also { Log.d(TAG, "Kitten $family loaded in ${System.currentTimeMillis() - t0} ms") }
         }?.also { kittens[family] = it }
     }
 
-    /**
-     * The voice's engine as one call per sentence: a Kitten voice ("kitten_pico:eleanor") on its
-     * KittenTTS model, any other on Kokoro. Null when that engine cannot load.
-     */
+    /** The voice's engine as one call per sentence. Null when it cannot load. */
     private suspend fun synthesizerFor(voice: String): ((String) -> FloatArray?)? {
-        val k = VoiceCatalog.kitten(voice)
-        if (k != null) {
-            val engine = kitten(k.first) ?: return null
-            return { sentence -> engine.synthesize(sentence, k.second, KITTEN_SPEED) }
-        }
-        val tts = engine() ?: return null
-        return { sentence -> tts.synthesize(sentence, voice, REPLY_SPEED) }
+        val (family, key) = VoiceCatalog.kittenOrDefault(voice)
+        val engine = kitten(family) ?: return null
+        return { sentence -> engine.synthesize(sentence, key, KITTEN_SPEED) }
     }
 
     /** Load the model ahead of time so the first spoken reply is not delayed. Safe to call twice. */
     suspend fun warmUp(): Boolean {
         val voice = withContext(Dispatchers.IO) { VoiceCatalog.selected(context) }
-        return VoiceCatalog.kitten(voice)?.let { kitten(it.first) != null } ?: (engine() != null)
+        return kitten(VoiceCatalog.kittenOrDefault(voice).first) != null
     }
 
     /**
@@ -213,7 +190,7 @@ class ButlerSpeech @Inject constructor(
                     track = null
                 }
                 // Engine timings for comparing voices: synthesis time against the audio it made (RTF).
-                val audioMs = audioSamples * 1000 / TtsEngine.SAMPLE_RATE
+                val audioMs = audioSamples * 1000 / KittenEngine.SAMPLE_RATE
                 Log.d(TAG, "ButlerSpeech playback complete ($played sentences, ${System.currentTimeMillis() - started} ms) " +
                     "voice=$voice synth=${synthMs} ms audio=${audioMs} ms rtf=${if (audioMs > 0) "%.3f".format(synthMs.toDouble() / audioMs) else "-"}")
             }
@@ -239,23 +216,21 @@ class ButlerSpeech @Inject constructor(
     }
 
     /**
-     * Release the ONNX session and its ~92 MB of weights. Call under memory pressure; the next
+     * Release the ONNX session and its weights. Call under memory pressure; the next
      * [speak] transparently reloads. Not called automatically — the engine is kept warm because
      * reloading costs seconds.
      */
     suspend fun release() {
         stop()
         engineMutex.withLock {
-            runCatching { engine?.close() }.onFailure { Log.w(TAG, "close() failed", it) }
-            engine = null
             kittens.values.forEach { k -> runCatching { k.close() } }
             kittens.clear()
         }
     }
 
-    /** Float32 mono at Kokoro's rate, as assistant speech (not the alarm stream). Not yet playing. */
+    /** Float32 mono at the model's rate, as assistant speech (not the alarm stream). Not yet playing. */
     private fun openTrack(): AudioTrack {
-        val sampleRate = TtsEngine.SAMPLE_RATE
+        val sampleRate = KittenEngine.SAMPLE_RATE
         val channelMask = AudioFormat.CHANNEL_OUT_MONO
         val encoding = AudioFormat.ENCODING_PCM_FLOAT
         val minBufSize = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
@@ -302,7 +277,7 @@ class ButlerSpeech @Inject constructor(
     private fun drain(t: AudioTrack, frames: Int) {
         runCatching {
             // Never longer than the audio itself plus a margin, whatever the head reports.
-            val deadline = System.currentTimeMillis() + frames * 1000L / TtsEngine.SAMPLE_RATE + 2_000
+            val deadline = System.currentTimeMillis() + frames * 1000L / KittenEngine.SAMPLE_RATE + 2_000
             var lastHead = -1
             var stalledMs = 0
             while (!stopped.get() && t.playbackHeadPosition < frames && stalledMs < DRAIN_STALL_MS &&
@@ -321,16 +296,9 @@ class ButlerSpeech @Inject constructor(
         private const val TAG = "ButlerSpeech"
 
         /** The head stopped moving this long while playing: the buffer has run dry, playback is over. */
-        const val DRAIN_STALL_MS = 150
+        private const val DRAIN_STALL_MS = 150
 
-        /**
-         * Kokoro `speed` input: 1.0 is normal, lower is slower (the model divides phoneme
-         * durations by it). Replies and the agent's `speak` tool run 10% slower than the
-         * default; alarm greetings go through [AudioEngine] and keep 1.0.
-         */
-        const val REPLY_SPEED = 0.9f
-
-        /** KittenTTS voices keep their trained pace (their characters are part of the voice). */
+        /** KittenTTS `speed`: 1.0 keeps the voice's trained pace (its character is part of the voice). */
         const val KITTEN_SPEED = 1.0f
     }
 }

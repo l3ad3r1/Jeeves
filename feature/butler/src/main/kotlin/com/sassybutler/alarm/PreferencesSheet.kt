@@ -31,7 +31,7 @@ fun PreferencesSheet(onDismiss: () -> Unit) {
     var isPreviewing by remember { mutableStateOf(false) }
 
     val coroutineScope = rememberCoroutineScope()
-    var previewEngine by remember { mutableStateOf<TtsEngine?>(null) }
+    var previewEngine by remember { mutableStateOf<KittenEngine?>(null) }
     var previewTrack by remember { mutableStateOf<AudioTrack?>(null) }
 
     DisposableEffect(Unit) {
@@ -127,12 +127,6 @@ fun PreferencesSheet(onDismiss: () -> Unit) {
                                 voice = v.name
                                 VoiceCatalog.select(context, v.name)
                                 expanded = false
-                                // Kitten voices ship in the app; only Kokoro's extra voices are downloaded.
-                                if (v.name != "bm_daniel" && VoiceCatalog.kitten(v.name) == null && !VoiceDownloader.isDownloaded(context)) {
-                                    VoiceDownloader.downloadVoices(context) {
-                                        Toast.makeText(context, "Voice ready!", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
                             }
                         )
                     }
@@ -142,8 +136,8 @@ fun PreferencesSheet(onDismiss: () -> Unit) {
                 onClick = {
                     isPreviewing = true
                     coroutineScope.launch(Dispatchers.IO) {
-                        val engine = previewEngine ?: TtsEngine(context).also { previewEngine = it }
-                        val pcm = engine.synthesize(PREVIEW_LINE, voice)
+                        val engine = previewEngine ?: KittenEngine(context, KittenEngine.FAMILY).also { previewEngine = it }
+                        val pcm = engine.synthesize(PREVIEW_LINE, VoiceCatalog.kittenOrDefault(voice).second, ButlerSpeech.KITTEN_SPEED)
                         withContext(Dispatchers.Main) {
                             if (pcm == null) {
                                 Toast.makeText(context, "Jeeves has lost his voice. (TTS model missing?)", Toast.LENGTH_SHORT).show()
@@ -235,7 +229,7 @@ private fun sassSample(level: Int): String = when {
 
 private fun createAudioTrack(): AudioTrack {
     val minBuf = AudioTrack.getMinBufferSize(
-        TtsEngine.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT
+        KittenEngine.SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT
     ).coerceAtLeast(4096) * 4
 
     return AudioTrack.Builder()
@@ -244,7 +238,7 @@ private fun createAudioTrack(): AudioTrack {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
         .setAudioFormat(AudioFormat.Builder()
             .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-            .setSampleRate(TtsEngine.SAMPLE_RATE)
+            .setSampleRate(KittenEngine.SAMPLE_RATE)
             .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
         .setBufferSizeInBytes(minBuf)
         .setTransferMode(AudioTrack.MODE_STREAM)

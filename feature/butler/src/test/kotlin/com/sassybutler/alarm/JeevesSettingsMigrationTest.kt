@@ -53,7 +53,10 @@ class JeevesSettingsMigrationTest {
         assertFalse(ButlerPrefs.voiceEnabled(context))
         assertTrue(ButlerPrefs.haptics(context))
         assertFalse(ButlerPrefs.snoozeCommentary(context))
-        assertEquals("bf_emma", VoiceCatalog.selected(context))
+        // The stored name survives the move unchanged...
+        assertEquals("bf_emma", JeevesSettings.voiceName(context, VoiceCatalog.DEFAULT_VOICE))
+        // ...but Kokoro is gone (2026-11-24), so an old Kokoro voice now speaks as the default.
+        assertEquals(VoiceCatalog.DEFAULT_VOICE, VoiceCatalog.selected(context))
     }
 
     @Test

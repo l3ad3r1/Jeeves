@@ -99,6 +99,10 @@ class KittenEngine(private val context: Context, val family: String) : Closeable
     companion object {
         private const val TAG = "KittenEngine"
         const val DIR = "tts/kitten"
+        /** Output rate of every KittenTTS 2 model. */
+        const val SAMPLE_RATE = 24_000
+        /** The only family shipped: Pico (7M parameters, 8 MB int8). */
+        const val FAMILY = "pico"
         const val END_TOKEN = 10L
         private const val STYLE_DIM = 256
         /** Style rows (510) minus the start, end and padding tokens. */

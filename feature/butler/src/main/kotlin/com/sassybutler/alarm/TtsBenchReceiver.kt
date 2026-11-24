@@ -18,7 +18,7 @@ import java.nio.ByteOrder
  * the shell and the system have, so no app can trigger it):
  *
  *   adb shell am broadcast -n com.jeeves.app/com.sassybutler.alarm.TtsBenchReceiver \
- *       -a com.jeeves.app.TTS_BENCH --es voices "kitten_pico:eleanor,kitten_nano:eleanor,bm_daniel"
+ *       -a com.jeeves.app.TTS_BENCH --es voices "kitten_pico:otis,kitten_pico:frank"
  *
  * Nothing is played. For each voice: model load time, then [RUNS] syntheses of the same sentences
  * (first sentence latency, total synthesis time, audio length, real-time factor), logged under
@@ -51,19 +51,11 @@ class TtsBenchReceiver : BroadcastReceiver() {
         val dir = File(context.getExternalFilesDir(null), "tts-bench").apply { mkdirs() }
         Log.i(TAG, "START ${voices.size} voices, ${sentences.size} sentences, $RUNS runs each")
         for (voice in voices) {
-            val kitten = VoiceCatalog.kitten(voice)
+            val (family, key) = VoiceCatalog.kittenOrDefault(voice)
             val t0 = System.nanoTime()
-            val synth: (String) -> FloatArray?
-            val closer: () -> Unit
-            if (kitten != null) {
-                val engine = KittenEngine(context, kitten.first)
-                synth = { engine.synthesize(it, kitten.second, ButlerSpeech.KITTEN_SPEED) }
-                closer = { engine.close() }
-            } else {
-                val engine = TtsEngine(context)
-                synth = { engine.synthesize(it, voice, ButlerSpeech.REPLY_SPEED) }
-                closer = { engine.close() }
-            }
+            val engine = KittenEngine(context, family)
+            val synth: (String) -> FloatArray? = { engine.synthesize(it, key, ButlerSpeech.KITTEN_SPEED) }
+            val closer: () -> Unit = { engine.close() }
             val loadMs = ms(t0)
             // Warm-up (first inference allocates; the lexicon loads on first lookup).
             val w0 = System.nanoTime(); synth(sentences.first()); val warmMs = ms(w0)
@@ -82,7 +74,7 @@ class TtsBenchReceiver : BroadcastReceiver() {
                 audio = concat(parts)
             }
             closer()
-            val audioMs = audio.size * 1000L / TtsEngine.SAMPLE_RATE
+            val audioMs = audio.size * 1000L / KittenEngine.SAMPLE_RATE
             val total = totals.sorted()[totals.size / 2]
             val first = firsts.sorted()[firsts.size / 2]
             val wav = File(dir, voice.replace(':', '_') + ".wav").also { writeWav(it, audio) }
@@ -104,7 +96,7 @@ class TtsBenchReceiver : BroadcastReceiver() {
     private fun writeWav(file: File, samples: FloatArray) {
         val data = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         samples.forEach { data.putShort((it.coerceIn(-1f, 1f) * 32767).toInt().toShort()) }
-        val rate = TtsEngine.SAMPLE_RATE
+        val rate = KittenEngine.SAMPLE_RATE
         val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(36 + data.capacity()); put("WAVE".toByteArray())
             put("fmt ".toByteArray()); putInt(16); putShort(1); putShort(1); putInt(rate); putInt(rate * 2)
@@ -116,7 +108,7 @@ class TtsBenchReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "TtsBench"
         private const val RUNS = 3
-        const val DEFAULT_VOICES = "kitten_pico:eleanor,kitten_nano:eleanor,bm_daniel"
+        const val DEFAULT_VOICES = "kitten_pico:otis,kitten_pico:eleanor"
         const val DEFAULT_TEXT = "Good evening, sir. Here are three tips for sleeping better tonight. " +
             "First, keep your bedroom cool, dark and quiet. Second, put your phone away an hour before bed. " +
             "Third, try to wake up at the same time every day, even at weekends."
