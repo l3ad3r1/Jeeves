@@ -317,8 +317,8 @@ class ButlerSpeech @Inject constructor(
         }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
     }
 
-    private companion object {
-        const val TAG = "ButlerSpeech"
+    companion object {
+        private const val TAG = "ButlerSpeech"
 
         /** The head stopped moving this long while playing: the buffer has run dry, playback is over. */
         const val DRAIN_STALL_MS = 150
