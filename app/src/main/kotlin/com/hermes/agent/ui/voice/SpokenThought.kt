@@ -104,4 +104,20 @@ object SpokenThought {
     )
 
     private val GENERIC = listOf("Let me see.", "One moment.", "Just a second.")
+
+    /**
+     * Reserve lines, so a spoken turn is never silent for long. [acknowledgement] is said the moment
+     * the user finishes (the model's first reply can take 15-20 s on the relay); [stillWorking] when
+     * Jeeves has been quiet a while and is still working. Both rotate by [index] across turns.
+     */
+    fun acknowledgement(index: Int): String = ACKS[index.mod(ACKS.size)]
+
+    fun stillWorking(index: Int): String = STILL_WORKING[index.mod(STILL_WORKING.size)]
+
+    private val ACKS = listOf("Okay.", "Sure, let me see.", "Alright.", "Okay, one moment.", "Right, let me think.", "Sure.")
+
+    private val STILL_WORKING = listOf(
+        "Still on it.", "Bear with me a moment.", "Almost there.", "Just pulling that together.",
+        "Nearly done.", "Thanks for waiting.",
+    )
 }

@@ -52,4 +52,15 @@ class SpokenThoughtTest {
             (0..2).forEach { i -> assertTrue(SpokenThought.forTools(listOf(t), i).length <= SpokenThought.MAX_CHARS) }
         }
     }
+
+    @Test fun reserveLinesRotateAndStayShort() {
+        val acks = (0 until 6).map(SpokenThought::acknowledgement)
+        val still = (0 until 6).map(SpokenThought::stillWorking)
+        // Consecutive turns never open with the same line; nor do consecutive "still" fillers.
+        (1 until 6).forEach { i ->
+            assertTrue(acks[i] != acks[i - 1])
+            assertTrue(still[i] != still[i - 1])
+        }
+        (acks + still).forEach { assertTrue(it, it.length <= SpokenThought.MAX_CHARS && !it.contains("user", ignoreCase = true)) }
+    }
 }

@@ -97,6 +97,9 @@ class TalkSessionController @Inject constructor(
     private var activeConversationId = UUID.randomUUID().toString()
     private var lastInterruptionTimestamp: String? = null
 
+    /** Rotates the reserve lines across turns, so the same acknowledgement is not said every time. */
+    private var reserveTurn = 0
+
     /** The chat the running session writes into; null while idle. Lets a chat show its own session. */
     private val _conversation = MutableStateFlow<String?>(null)
     val conversation = _conversation.asStateFlow()
@@ -118,6 +121,12 @@ class TalkSessionController @Inject constructor(
 
         /** Spoken thoughts per answer at most: enough to feel present, not a running commentary. */
         private const val MAX_THOUGHTS = 2
+
+        /** Quiet this long while still working, and a reserve "still on it" line is said. */
+        private const val SILENCE_MS = 6_000L
+
+        /** Reserve "still on it" lines per answer at most. */
+        private const val MAX_RESERVE = 3
     }
 
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
@@ -225,7 +234,10 @@ class TalkSessionController @Inject constructor(
             var speaker: Job? = null
             var failed = false
 
-            var replying = true
+            // Read from the silence watchdog's coroutine as well as this one.
+            val isReplying = java.util.concurrent.atomic.AtomicBoolean(true)
+            // When the speaker last went quiet (or the turn began): the watchdog's clock.
+            val quietSince = java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis())
             val pending = java.util.concurrent.atomic.AtomicInteger(0)
             // say() is called from this turn's collector and, for spoken thoughts, from inside the
             // agent loop on another thread: one lock keeps the queue and the speaker consistent.
@@ -235,7 +247,9 @@ class TalkSessionController @Inject constructor(
                 spokeAnything = true
                 pending.incrementAndGet()
                 speech.trySend(text)
-                if (speaker == null) speaker = launch { speakQueued(speech, pending) { replying } }
+                if (speaker == null) speaker = launch {
+                    speakQueued(speech, pending, { isReplying.get() }) { quietSince.set(System.currentTimeMillis()) }
+                }
             }
 
             // Thinking out loud: at each tool step, say one short natural line drawn from what the
@@ -263,6 +277,23 @@ class TalkSessionController @Inject constructor(
                 say(clips.joinToString(" "))
             }
 
+
+            // Reserve lines: acknowledge at once (the first model reply can take 15-20 s), then, while
+            // still working, fill each SILENCE_MS of quiet with a "still on it" line, up to MAX_RESERVE.
+            val turnNo = reserveTurn++
+            say(SpokenThought.acknowledgement(turnNo))
+            launch {
+                var used = 0
+                while (isActive && isReplying.get() && used < MAX_RESERVE) {
+                    delay(500)
+                    val quiet = pending.get() == 0 && System.currentTimeMillis() - quietSince.get() >= SILENCE_MS
+                    if (quiet && isReplying.get()) {
+                        say(SpokenThought.stillWorking(turnNo + used))
+                        used++
+                        quietSince.set(System.currentTimeMillis())
+                    }
+                }
+            }
 
             // VoiceTurn: the orchestrator offers this turn a short voice toolset and asks for a
             // short spoken answer.
@@ -299,7 +330,7 @@ class TalkSessionController @Inject constructor(
                 }
             }
             }
-            replying = false
+            isReplying.set(false)
             speech.close()
             if (failed) speaker?.cancel()
             speaker?.join()
@@ -315,7 +346,12 @@ class TalkSessionController @Inject constructor(
      * Speaks each queued batch in order. SPEAKING (with the barge-in monitor) while a batch plays,
      * back to THINKING while the agent is still working with nothing left to say.
      */
-    private suspend fun speakQueued(speech: Channel<String>, pending: java.util.concurrent.atomic.AtomicInteger, replying: () -> Boolean) {
+    private suspend fun speakQueued(
+        speech: Channel<String>,
+        pending: java.util.concurrent.atomic.AtomicInteger,
+        replying: () -> Boolean,
+        onQuiet: () -> Unit,
+    ) {
         var first = true
         for (text in speech) {
             _state.value = TalkState.SPEAKING
@@ -325,7 +361,9 @@ class TalkSessionController @Inject constructor(
             voiceOutputManager.speak(text).collect { event ->
                 if (event is VoiceOutputEvent.Error) Timber.tag("TalkMode").w("TTS error: %s", event.message)
             }
-            if (pending.decrementAndGet() == 0 && replying()) {
+            val left = pending.decrementAndGet()
+            if (left == 0) onQuiet()
+            if (left == 0 && replying()) {
                 bargeInJob?.cancel()
                 _state.value = TalkState.THINKING
             }
