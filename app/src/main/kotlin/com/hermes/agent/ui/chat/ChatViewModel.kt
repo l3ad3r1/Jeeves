@@ -486,14 +486,20 @@ class ChatViewModel @Inject constructor(
                     return@launch
                 }
 
-                chatRepository.sendMessageOrchestrated(
-                    conversationId = conversationId,
-                    content = trimmed,
-                    origin = ExecutionOrigin.INTERACTIVE,
-                    attachmentUri = attachmentUri,
-                    attachmentMimeType = attachmentMimeType,
-                ).collect { event ->
-                    handleOrchestratorEvent(event)
+                // Voice chat: a spoken turn gets the short voice toolset and a short-answer
+                // instruction, like Talk mode (see VoiceTurn).
+                val voice = if (_voiceChatActive.value) com.hermes.agent.data.agent.VoiceTurn
+                else kotlin.coroutines.EmptyCoroutineContext
+                kotlinx.coroutines.withContext(voice) {
+                    chatRepository.sendMessageOrchestrated(
+                        conversationId = conversationId,
+                        content = trimmed,
+                        origin = ExecutionOrigin.INTERACTIVE,
+                        attachmentUri = attachmentUri,
+                        attachmentMimeType = attachmentMimeType,
+                    ).collect { event ->
+                        handleOrchestratorEvent(event)
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 // Stopping a reply, or sending the next one while this is still

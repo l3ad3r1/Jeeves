@@ -424,7 +424,8 @@ class OrchestratorImpl @Inject constructor(
                 agent.systemPrompt
             }
             val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction
-            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock
+            val voiceBlock = if (coroutineContext[VoiceTurn.Key] != null) VoiceTurn.CONTEXT_BLOCK else ""
+            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock
             // A persona chat is replayed to a small model as history, so what it once said badly
             // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
             // ran; it was stored as if it were an answer) made the Chief answer the next request

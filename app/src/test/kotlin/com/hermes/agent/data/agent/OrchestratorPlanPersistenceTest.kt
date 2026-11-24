@@ -240,13 +240,38 @@ class OrchestratorPlanPersistenceTest {
         assertNull(fixture.seenOverrides())
     }
 
+    private fun tool(name: String, vararg caps: String) =
+        com.hermes.agent.domain.tool.ToolDescriptor(name, "does $name", emptyList(), category = "information", capabilities = caps.toSet())
+
+    private val catalogue = listOf(tool("datetime", "time"), tool("web_search", "web"), tool("read_file", "files"), tool("speak", "voice"), tool("kanban", "kanban"))
+
+    @Test
+    fun `a voice turn gets the voice toolset and a short spoken-answer instruction`() = runTest {
+        val fixture = fixture(AgentLoopOutcome.Completed("ok", emptyList()), agentTools = catalogue)
+        kotlinx.coroutines.withContext(VoiceTurn) {
+            fixture.orchestrator.run("c1", "what time is it", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
+        }
+        assertEquals(listOf("datetime", "web_search"), fixture.seenTools().map { it.name })
+        assertTrue(fixture.shownToModel.single().any { it.content.contains("This turn is spoken") })
+    }
+
+    @Test
+    fun `a typed turn keeps every tool and no voice instruction`() = runTest {
+        val fixture = fixture(AgentLoopOutcome.Completed("ok", emptyList()), agentTools = catalogue)
+        fixture.orchestrator.run("c1", "what time is it", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
+        assertEquals(catalogue.map { it.name }, fixture.seenTools().map { it.name })
+        assertFalse(fixture.shownToModel.single().any { it.content.contains("This turn is spoken") })
+    }
+
     private fun fixture(
         outcome: AgentLoopOutcome,
         personaChat: Boolean = false,
+        agentTools: List<com.hermes.agent.domain.tool.ToolDescriptor> = emptyList(),
         routerWouldPick: AgentRole = AgentRole.CONVERSATIONAL,
         chatOptions: com.hermes.agent.data.chat.ChatOptions? = null,
     ): Fixture {
         var seenOverrides: com.hermes.agent.domain.llm.GenerationOverrides? = null
+        var seenTools: List<com.hermes.agent.domain.tool.ToolDescriptor> = emptyList()
         // Phase observed at each stage, recorded from inside the producer
         // coroutine where it is actually accurate.
         val phases = mutableMapOf<String, AgentPhase>()
@@ -260,7 +285,7 @@ class OrchestratorPlanPersistenceTest {
 
         val agent = mockk<Agent>()
         every { agent.systemPrompt } returns "system"
-        every { agent.availableTools(any()) } returns emptyList()
+        every { agent.availableTools(any()) } returns agentTools
         val agentRegistry = mockk<AgentRegistry>()
         every { agentRegistry.get(any()) } returns agent
 
@@ -277,6 +302,7 @@ class OrchestratorPlanPersistenceTest {
         coEvery { loopRunner.run(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             mark("inference")
             seenOverrides = kotlinx.coroutines.currentCoroutineContext()[com.hermes.agent.domain.llm.GenerationOverrides]
+            seenTools = arg(2)
             outcome
         }
 
@@ -331,7 +357,7 @@ class OrchestratorPlanPersistenceTest {
                 mockk<com.hermes.agent.data.chat.ChatOptionsStore>().also { store -> every { store.get(any()) } returns options }
             },
         )
-        return Fixture(orchestrator, plans, agentRouter, agentRegistry, shownToModel, { seenOverrides }) { phases.toMap() }
+        return Fixture(orchestrator, plans, agentRouter, agentRegistry, shownToModel, { seenOverrides }, { seenTools }) { phases.toMap() }
     }
 
     private data class Fixture(
@@ -341,6 +367,7 @@ class OrchestratorPlanPersistenceTest {
         val registry: AgentRegistry,
         val shownToModel: List<List<LlmMessage>>,
         val seenOverrides: () -> com.hermes.agent.domain.llm.GenerationOverrides?,
+        val seenTools: () -> List<com.hermes.agent.domain.tool.ToolDescriptor>,
         val phases: () -> Map<String, AgentPhase>,
     )
 }

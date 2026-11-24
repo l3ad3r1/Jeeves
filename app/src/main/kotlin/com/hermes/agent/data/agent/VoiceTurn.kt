@@ -42,10 +42,16 @@ object VoiceTurn : AbstractCoroutineContextElement(VoiceTurn.Key) {
         tags.none { it in EXCLUDED } && tags.any { it in ALLOWED }
     }
 
-    /** Put before the user's words in a voice turn, so the reply is quick and made to be heard. */
-    const val INSTRUCTION =
-        "[Talk mode: the user is speaking and will hear your reply. Answer directly in 1 to 3 " +
-            "short sentences, with no lists, tables, markdown or code. Use a tool only when the " +
-            "request needs live information or an action; don't save memories or search past " +
-            "chats before answering.]"
+    /**
+     * Added to a voice turn's per-turn context (not the cached system prompt, so the on-device
+     * model's prompt prefix is reused across voice and typed turns, and not the user's message,
+     * so it stays out of the chat history). It overrides the role's "call a tool whenever one
+     * fits" and "save personal info immediately", which cost a voice reply extra tool steps.
+     */
+    const val CONTEXT_BLOCK =
+        "\n\n## This turn is spoken\n" +
+            "The user is talking to you by voice and will hear your reply read aloud. Answer " +
+            "directly in 1 to 3 short sentences, with no lists, tables, markdown or code. Use a " +
+            "tool only when the request needs live information or an action; don't save memories " +
+            "or search past chats before answering."
 }

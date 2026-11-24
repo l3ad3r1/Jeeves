@@ -197,8 +197,7 @@ class TalkSessionController @Inject constructor(
             lastInterruptionTimestamp = null
 
             val contextBlock = VoiceTurnContext.formatContextBlock(voiceContext)
-            // Ask for a short spoken answer, visibly (it is saved with the message, like the watch's).
-            val augmentedPrompt = listOfNotNull(contextBlock, VoiceTurn.INSTRUCTION, userText).joinToString("\n")
+            val augmentedPrompt = if (contextBlock != null) "$contextBlock\n$userText" else userText
 
             // Sentence by sentence: finished sentences are spoken while the rest of the reply is
             // still being written (a multi-step turn, or a gateway that streams), instead of
@@ -229,7 +228,8 @@ class TalkSessionController @Inject constructor(
             }
 
 
-            // VoiceTurn: the orchestrator offers this turn only a short voice toolset.
+            // VoiceTurn: the orchestrator offers this turn a short voice toolset and asks for a
+            // short spoken answer.
             withContext(VoiceTurn) {
             chatRepository.sendMessageOrchestrated(
                 conversationId = activeConversationId,
