@@ -87,6 +87,7 @@ class ChatViewModelTest {
         planRepository: ExecutionPlanRepository? = null,
         voiceOutputManager: VoiceOutputManager = mockk(relaxed = true),
         readAloud: ChatReadAloud? = null,
+        talk: com.hermes.agent.ui.voice.TalkSessionController? = null,
     ): ChatViewModel {
         val plans = planRepository ?: mockk<ExecutionPlanRepository>(relaxed = true).also {
             every { it.observeLatest(conversationId) } returns flowOf(null)
@@ -109,7 +110,54 @@ class ChatViewModelTest {
             io.mockk.coEvery { it.intercept(any(), any()) } returns false
         },
         readAloud = readAloud,
+        talk = talk,
         )
+    }
+
+    /** A Talk engine whose state and chat follow startSession/stopSession, as the real one's do. */
+    private fun fakeTalk(): com.hermes.agent.ui.voice.TalkSessionController {
+        val state = kotlinx.coroutines.flow.MutableStateFlow(com.hermes.agent.ui.voice.TalkState.IDLE)
+        val conversation = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+        return mockk(relaxed = true) {
+            every { this@mockk.state } returns state
+            every { this@mockk.conversation } returns conversation
+            every { startSession(any()) } answers {
+                conversation.value = firstArg(); state.value = com.hermes.agent.ui.voice.TalkState.LISTENING
+            }
+            every { stopSession() } answers {
+                conversation.value = null; state.value = com.hermes.agent.ui.voice.TalkState.IDLE
+            }
+        }
+    }
+
+    @Test
+    fun `voice chat runs the Talk engine on this chat and shows as on`() = runTest {
+        val talk = fakeTalk()
+        val vm = buildViewModel(conversationId = "conv-voice", talk = talk)
+        backgroundScope.launch(testDispatcher) { vm.uiState.collect {} }
+        vm.toggleVoiceChat()
+        advanceUntilIdle()
+        io.mockk.verify { talk.startSession("conv-voice") }
+        assertTrue(vm.uiState.value.voiceChatActive)
+        vm.toggleVoiceChat()
+        advanceUntilIdle()
+        io.mockk.verify { talk.stopSession() }
+        assertFalse(vm.uiState.value.voiceChatActive)
+    }
+
+    @Test
+    fun `a Talk session for another chat is not this chat's voice chat`() = runTest {
+        val talk = fakeTalk()
+        talk.startSession("some-other-chat")
+        val vm = buildViewModel(conversationId = "conv-here", talk = talk)
+        backgroundScope.launch(testDispatcher) { vm.uiState.collect {} }
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.voiceChatActive)
+        // Turning voice chat on here moves the one session to this chat.
+        vm.toggleVoiceChat()
+        advanceUntilIdle()
+        assertEquals("conv-here", talk.conversation.value)
+        assertTrue(vm.uiState.value.voiceChatActive)
     }
 
     @Before

@@ -132,5 +132,6 @@ A red CI on your commit means you stop feature work and fix it first.
   shadow only `ToolOverridePolicy`-allowed built-ins (plus `JeevesOverrideGuard`) and
   auto-revert after 3 failures. App changes go through `RepairReporter` → draft PR → human
   merge → PC-built Tinker patch.
-- The ~89 MB TTS models are gitignored but required at `feature/butler/src/main/assets/tts/`
-  to package a runnable APK.
+- The voice is KittenTTS 2 Pico (`feature/butler/src/main/assets/tts/kitten/`, ~10 MB, tracked,
+  Apache-2.0), fed by `PhonemeEncoder` + `lexicon_us.tsv` + `cmu_us.tsv`. Kokoro was replaced on
+  2026-11-24. Compare voices on a device with the adb-only benchmark in `TtsBenchReceiver`.

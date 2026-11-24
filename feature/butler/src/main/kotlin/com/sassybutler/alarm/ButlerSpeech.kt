@@ -6,9 +6,13 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,10 +24,10 @@ import javax.inject.Singleton
  * Butler's on-device ONNX voice, exposed as an injectable service so the Hermes agent can
  * speak its replies with it instead of the platform TextToSpeech engine.
  *
- * **Why this wrapper exists.** [TtsEngine]'s `init` block calls `initSession()`, which reads
- * the whole ~92 MB Kokoro model with `assets.open(...).readBytes()` and builds an ONNX Runtime
- * session *synchronously*. Constructing it from a Hilt `@Provides` would therefore load 92 MB
- * on whichever thread first injected it — quite possibly the main thread. So [TtsEngine] is
+ * **Why this wrapper exists.** [KittenEngine]'s constructor reads its ONNX model with
+ * `assets.open(...).readBytes()` and builds an ONNX Runtime session *synchronously*.
+ * Constructing it from a Hilt `@Provides` would therefore load the model on whichever thread
+ * first injected it — quite possibly the main thread. So [KittenEngine] is
  * deliberately not a Hilt binding; this class owns it and builds it exactly once, lazily, on
  * [Dispatchers.IO], behind a [Mutex] so two concurrent `speak` calls cannot both load the model.
  *
@@ -59,35 +63,40 @@ class ButlerSpeech @Inject constructor(
     /** One utterance at a time, in call order; [stop] also voids the ones still queued. */
     private val turnstile = SpeechTurnstile()
 
-    @Volatile private var engine: TtsEngine? = null
     @Volatile private var track: AudioTrack? = null
 
     /** Set by [stop] to unblock an in-flight AudioTrack write and abort the drain loop. */
     private val stopped = AtomicBoolean(false)
 
-    /** True once the model has been loaded successfully at least once. */
-    val isLoaded: Boolean get() = engine != null
+    /** KittenTTS engines by family ("pico"), built on first use. */
+    private val kittens = HashMap<String, KittenEngine>()
 
-    /**
-     * Build (or return) the ONNX engine. Loads ~92 MB on first call — always off the main
-     * thread, and only once even under concurrent callers.
-     *
-     * Returns null if the model is missing or the session cannot be created; [TtsEngine]'s own
-     * init swallows that and leaves `session` null, so [TtsEngine.synthesize] then yields null.
-     */
-    private suspend fun engine(): TtsEngine? {
-        engine?.let { return it }
-        return engineMutex.withLock {
-            engine ?: withContext(Dispatchers.IO) {
-                runCatching { TtsEngine(context) }
-                    .onFailure { Log.e(TAG, "TtsEngine init failed — falling back to platform TTS", it) }
-                    .getOrNull()
-            }?.also { engine = it }
-        }
+    /** True once a voice model has been loaded successfully. */
+    val isLoaded: Boolean get() = kittens.isNotEmpty()
+
+    /** The family's engine, loaded once, off the main thread, behind [engineMutex]. Null if it cannot load. */
+    private suspend fun kitten(family: String): KittenEngine? = engineMutex.withLock {
+        kittens[family] ?: withContext(Dispatchers.IO) {
+            val t0 = System.currentTimeMillis()
+            runCatching { KittenEngine(context, family) }
+                .onFailure { Log.e(TAG, "Kitten $family init failed: falling back to platform TTS", it) }
+                .getOrNull()?.takeIf { it.isReady }
+                ?.also { Log.d(TAG, "Kitten $family loaded in ${System.currentTimeMillis() - t0} ms") }
+        }?.also { kittens[family] = it }
+    }
+
+    /** The voice's engine as one call per sentence. Null when it cannot load. */
+    private suspend fun synthesizerFor(voice: String): ((String) -> FloatArray?)? {
+        val (family, key) = VoiceCatalog.kittenOrDefault(voice)
+        val engine = kitten(family) ?: return null
+        return { sentence -> engine.synthesize(sentence, key, KITTEN_SPEED) }
     }
 
     /** Load the model ahead of time so the first spoken reply is not delayed. Safe to call twice. */
-    suspend fun warmUp(): Boolean = engine() != null
+    suspend fun warmUp(): Boolean {
+        val voice = withContext(Dispatchers.IO) { VoiceCatalog.selected(context) }
+        return kitten(VoiceCatalog.kittenOrDefault(voice).first) != null
+    }
 
     /**
      * Synthesize [text] and play it to completion. Suspends until playback finishes.
@@ -115,42 +124,79 @@ class ButlerSpeech @Inject constructor(
 
     private suspend fun speakNow(text: String, voiceName: String?): SpeakResult {
         return withContext(Dispatchers.IO) {
-            val tts = engine() ?: return@withContext SpeakResult.UNAVAILABLE
             val voice = voiceName ?: VoiceCatalog.selected(context)
+            val synthesize = synthesizerFor(voice) ?: return@withContext SpeakResult.UNAVAILABLE
+            var synthMs = 0L
+            var audioSamples = 0L
 
-            // Split into sentences for streaming synthesis
-            val sentences = text.split(Regex("(?<=[.!?])\\s+"))
+            // Sentence by sentence, and the next one is synthesized while this one plays: speaking
+            // one after the other left a silent gap of a whole synthesis between sentences.
+            val sentences = SpeechChunks.split(text)
             var overallResult = SpeakResult.SPOKEN
+            var played = 0
+            val started = System.currentTimeMillis()
 
-            for (sentence in sentences) {
-                if (sentence.isBlank()) continue
-                if (stopped.get() || !currentCoroutineContext().isActive) {
-                    overallResult = SpeakResult.STOPPED
-                    break
-                }
-
-                val pcm = runCatching { tts.synthesize(sentence, voice, REPLY_SPEED) }
-                    .onFailure { Log.e(TAG, "synthesis threw", it) }
-                    .getOrNull()
-                
-                if (pcm == null || pcm.isEmpty()) {
-                    Log.w(TAG, "synthesis produced no samples for sentence: $sentence")
-                    continue
-                }
-
-                if (stopped.get() || !currentCoroutineContext().isActive) {
-                    overallResult = SpeakResult.STOPPED
-                    break
-                }
-
-                runCatching { playPcm(pcm) }
-                    .onFailure { 
-                        Log.e(TAG, "playback failed", it)
-                        overallResult = SpeakResult.UNAVAILABLE
+            coroutineScope {
+                // One sentence ahead is enough: synthesis is faster than playback.
+                val ready = Channel<FloatArray>(capacity = 1)
+                val producer = launch {
+                    try {
+                        for (sentence in sentences) {
+                            if (stopped.get()) break
+                            val t0 = System.currentTimeMillis()
+                            val pcm = runCatching { synthesize(sentence) }
+                                .onFailure { if (it is CancellationException) throw it; Log.e(TAG, "synthesis threw", it) }
+                                .getOrNull()
+                            synthMs += System.currentTimeMillis() - t0
+                            audioSamples += pcm?.size ?: 0
+                            if (pcm == null || pcm.isEmpty()) {
+                                Log.w(TAG, "synthesis produced no samples for sentence: $sentence")
+                                continue
+                            }
+                            ready.send(pcm)
+                        }
+                    } finally {
+                        ready.close()
                     }
-                
-                if (overallResult == SpeakResult.UNAVAILABLE) break
+                }
+
+                // One AudioTrack for the whole reply, sentences written back to back, drained once
+                // at the end. A track per sentence, each stopped and drained, added ~1 s of silence
+                // after every sentence (the drain waited out its stall timeout).
+                var t: AudioTrack? = null
+                var written = 0
+                try {
+                    for (pcm in ready) {
+                        if (stopped.get() || !currentCoroutineContext().isActive) {
+                            overallResult = SpeakResult.STOPPED
+                            break
+                        }
+                        val result = runCatching {
+                            val tr = t ?: openTrack().also { t = it; it.play() }
+                            if (played == 0) Log.d(TAG, "first sentence audible after ${System.currentTimeMillis() - started} ms")
+                            written += writeAll(tr, pcm)
+                        }
+                        if (result.isFailure) {
+                            Log.e(TAG, "playback failed", result.exceptionOrNull())
+                            overallResult = SpeakResult.UNAVAILABLE
+                            break
+                        }
+                        played++
+                    }
+                    t?.let { if (!stopped.get()) drain(it, written) }
+                } finally {
+                    producer.cancel()
+                    t?.let { runCatching { it.stop() }; runCatching { it.release() } }
+                    track = null
+                }
+                // Engine timings for comparing voices: synthesis time against the audio it made (RTF).
+                val audioMs = audioSamples * 1000 / KittenEngine.SAMPLE_RATE
+                Log.d(TAG, "ButlerSpeech playback complete ($played sentences, ${System.currentTimeMillis() - started} ms) " +
+                    "voice=$voice synth=${synthMs} ms audio=${audioMs} ms rtf=${if (audioMs > 0) "%.3f".format(synthMs.toDouble() / audioMs) else "-"}")
             }
+            if (stopped.get() && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.STOPPED
+            // Nothing could be synthesized at all: let the caller fall back to the phone's voice.
+            if (played == 0 && overallResult == SpeakResult.SPOKEN) overallResult = SpeakResult.UNAVAILABLE
 
             overallResult
         }
@@ -170,28 +216,26 @@ class ButlerSpeech @Inject constructor(
     }
 
     /**
-     * Release the ONNX session and its ~92 MB of weights. Call under memory pressure; the next
+     * Release the ONNX session and its weights. Call under memory pressure; the next
      * [speak] transparently reloads. Not called automatically — the engine is kept warm because
      * reloading costs seconds.
      */
     suspend fun release() {
         stop()
         engineMutex.withLock {
-            runCatching { engine?.close() }.onFailure { Log.w(TAG, "close() failed", it) }
-            engine = null
+            kittens.values.forEach { k -> runCatching { k.close() } }
+            kittens.clear()
         }
     }
 
-    /** Mirrors AudioEngine.playPcmBuffer, but as assistant speech rather than an alarm. */
-    private fun playPcm(samples: FloatArray) {
-        val sampleRate = TtsEngine.SAMPLE_RATE
+    /** Float32 mono at the model's rate, as assistant speech (not the alarm stream). Not yet playing. */
+    private fun openTrack(): AudioTrack {
+        val sampleRate = KittenEngine.SAMPLE_RATE
         val channelMask = AudioFormat.CHANNEL_OUT_MONO
         val encoding = AudioFormat.ENCODING_PCM_FLOAT
-
         val minBufSize = AudioTrack.getMinBufferSize(sampleRate, channelMask, encoding)
             .coerceAtLeast(4096) * 4 // float = 4 bytes
-
-        val t = AudioTrack.Builder()
+        return AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     // NOT USAGE_ALARM: an agent reply must not be routed to the alarm stream.
@@ -209,53 +253,52 @@ class ButlerSpeech @Inject constructor(
             .setBufferSizeInBytes(minBufSize)
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
-
-        track = t
-        try {
-            t.play()
-
-            val chunkSize = minBufSize / 4 // floats, not bytes
-            var offset = 0
-            while (offset < samples.size && !stopped.get()) {
-                val end = minOf(offset + chunkSize, samples.size)
-                val wrote = t.write(samples, offset, end - offset, AudioTrack.WRITE_BLOCKING)
-                if (wrote < 0) {
-                    Log.e(TAG, "AudioTrack.write error: $wrote")
-                    break
-                }
-                offset += wrote
-            }
-
-            // stop() in MODE_STREAM plays out what was already written; without draining, the
-            // last ~bufferSize samples of speech are cut off.
-            if (!stopped.get()) {
-                runCatching {
-                    t.stop()
-                    var lastHead = -1
-                    var stalledMs = 0
-                    while (t.playbackHeadPosition < offset && !stopped.get() && stalledMs < 1_000) {
-                        val head = t.playbackHeadPosition
-                        stalledMs = if (head == lastHead) stalledMs + 20 else 0
-                        lastHead = head
-                        Thread.sleep(20)
-                    }
-                }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
-            }
-        } finally {
-            runCatching { t.release() }
-            track = null
-        }
-        Log.d(TAG, "ButlerSpeech playback complete")
+            .also { track = it }
     }
 
-    private companion object {
-        const val TAG = "ButlerSpeech"
+    /** Writes [samples] (blocking while the buffer is full); returns how many were written. */
+    private fun writeAll(t: AudioTrack, samples: FloatArray): Int {
+        val chunkSize = 4096
+        var offset = 0
+        while (offset < samples.size && !stopped.get()) {
+            val end = minOf(offset + chunkSize, samples.size)
+            val wrote = t.write(samples, offset, end - offset, AudioTrack.WRITE_BLOCKING)
+            if (wrote < 0) error("AudioTrack.write error: $wrote")
+            offset += wrote
+        }
+        return offset
+    }
 
-        /**
-         * Kokoro `speed` input: 1.0 is normal, lower is slower (the model divides phoneme
-         * durations by it). Replies and the agent's `speak` tool run 10% slower than the
-         * default; alarm greetings go through [AudioEngine] and keep 1.0.
-         */
-        const val REPLY_SPEED = 0.9f
+    /**
+     * Waits while the track plays out what was written, so the last words aren't cut off. The track
+     * keeps playing (no stop() first: once stopped, the head can stall short of the end and the wait
+     * ran into its timeout). Ends when the head reaches the end or stops moving for [DRAIN_STALL_MS].
+     */
+    private fun drain(t: AudioTrack, frames: Int) {
+        runCatching {
+            // Never longer than the audio itself plus a margin, whatever the head reports.
+            val deadline = System.currentTimeMillis() + frames * 1000L / KittenEngine.SAMPLE_RATE + 2_000
+            var lastHead = -1
+            var stalledMs = 0
+            while (!stopped.get() && t.playbackHeadPosition < frames && stalledMs < DRAIN_STALL_MS &&
+                System.currentTimeMillis() < deadline
+            ) {
+                val head = t.playbackHeadPosition
+                // A head still at 0 hasn't started yet (a short reply fits in the buffer): not a stall.
+                stalledMs = if (head == lastHead && head > 0) stalledMs + 10 else 0
+                lastHead = head
+                Thread.sleep(10)
+            }
+        }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
+    }
+
+    companion object {
+        private const val TAG = "ButlerSpeech"
+
+        /** The head stopped moving this long while playing: the buffer has run dry, playback is over. */
+        private const val DRAIN_STALL_MS = 150
+
+        /** KittenTTS `speed`: 1.0 keeps the voice's trained pace (its character is part of the voice). */
+        const val KITTEN_SPEED = 1.0f
     }
 }

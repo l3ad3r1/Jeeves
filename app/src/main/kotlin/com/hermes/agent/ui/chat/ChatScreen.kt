@@ -1,4 +1,12 @@
 package com.hermes.agent.ui.chat
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.CallEnd
 import com.hermes.agent.domain.settings.*
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -185,6 +193,12 @@ fun ChatScreen(
     }
 
     // Surface errors as a Snackbar.
+    // Voice chat that ended on an error (no recogniser, recogniser failure) says why, instead of
+    // the overlay just disappearing.
+    viewModel.talkController?.let { talk ->
+        val talkError by talk.error.collectAsStateWithLifecycle()
+        LaunchedEffect(talkError) { talkError?.let { snackbarHostState.showSnackbar("Voice chat: $it") } }
+    }
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
@@ -200,7 +214,17 @@ fun ChatScreen(
         }
     }
 
+    // The voice chat overlay sits over the whole chat (drawer, top bar, messages), so a Box holds both.
+    val talkForOverlay = viewModel.talkController
+    Box(modifier = Modifier.fillMaxSize()) {
     ModalNavigationDrawer(
+        // Frosted under the voice overlay: the conversation stays visible as shapes and light,
+        // so it does not compete with the orb (Android 12+; older versions just dim).
+        modifier = if (uiState.voiceChatActive && talkForOverlay != null) {
+            Modifier.blur(12.dp)
+        } else {
+            Modifier
+        },
         drawerContent = {
             PlanDrawer(
                 plan = uiState.currentPlan,
@@ -300,14 +324,20 @@ fun ChatScreen(
                                 onSendNow = viewModel::sendQueuedNow,
                             )
                         }
-                        ChatInputBar(
+                        val talk = viewModel.talkController
+                        // Voice chat runs the Talk engine on this chat: ask for the microphone first.
+                        val startVoiceChat = com.hermes.agent.ui.voice.rememberTalkStarter { viewModel.toggleVoiceChat() }
+                        // In voice chat the composer gives way to the full-screen voice overlay.
+                        if (!(uiState.voiceChatActive && talk != null)) ChatInputBar(
                             queueWhileSending = true,
                             isSending = uiState.isSending,
                             isListening = uiState.isListening,
                             onSend = viewModel::sendMessage,
                             onCancel = viewModel::cancel,
                             onMicToggle = viewModel::toggleVoiceInput,
-                            onVoiceChatToggle = viewModel::toggleVoiceChat,
+                            onVoiceChatToggle = {
+                                if (talk != null && !uiState.voiceChatActive) startVoiceChat() else viewModel.toggleVoiceChat()
+                            },
                             prefillText = uiState.inputPrefill,
                             voiceChatActive = uiState.voiceChatActive,
                             onSendWithAttachment = { text, uri, mime ->
@@ -382,6 +412,10 @@ fun ChatScreen(
             } // closes Column
         } // closes Scaffold
     } // closes ModalNavigationDrawer
+        if (uiState.voiceChatActive && talkForOverlay != null) {
+            VoiceChatOverlay(controller = talkForOverlay, onEnd = viewModel::toggleVoiceChat)
+        }
+    } // closes Box (chat + voice overlay)
 
     pendingConfirmation?.let { pending ->
         com.hermes.agent.ui.components.ToolApprovalDialog(pending, viewModel::submitToolConfirmation)
@@ -1182,6 +1216,108 @@ private fun QueuedMessagesCard(
                     IconButton(onClick = { onRemove(q.id) }, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Outlined.Close, contentDescription = "Remove queued message", modifier = Modifier.size(18.dp))
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Voice chat over a chat: a see-through layer over the whole chat, so the conversation stays
+ * visible underneath and fills in as each spoken turn and reply is saved. In the middle, a large
+ * [ThinkingOrb]: breathing while it listens, working its puzzle while it thinks, and in the
+ * speaking colour while it talks. Below it, what is being heard or said, then Interrupt / End.
+ * The layer takes the taps, so nothing in the chat below is pressed by accident.
+ */
+@Composable
+private fun VoiceChatOverlay(
+    controller: com.hermes.agent.ui.voice.TalkSessionController,
+    onEnd: () -> Unit,
+) {
+    val state by controller.state.collectAsStateWithLifecycle()
+    val transcript by controller.transcript.collectAsStateWithLifecycle()
+    val reply by controller.assistantReply.collectAsStateWithLifecycle()
+    val isBt by controller.isBluetoothConnected.collectAsStateWithLifecycle()
+    val error by controller.error.collectAsStateWithLifecycle()
+    val micLevel by controller.micLevel.collectAsStateWithLifecycle()
+    val scheme = MaterialTheme.colorScheme
+    val (label, orbColor) = when (state) {
+        com.hermes.agent.ui.voice.TalkState.IDLE -> "Starting…" to scheme.outline
+        com.hermes.agent.ui.voice.TalkState.LISTENING -> "Listening" to scheme.primary
+        com.hermes.agent.ui.voice.TalkState.THINKING -> "Thinking" to scheme.tertiary
+        com.hermes.agent.ui.voice.TalkState.SPEAKING -> "Speaking · talk to interrupt" to scheme.secondary
+    }
+    // What is being heard while listening, else what is being said.
+    val live = when {
+        state == com.hermes.agent.ui.voice.TalkState.LISTENING && transcript.isNotBlank() -> "“$transcript”"
+        state != com.hermes.agent.ui.voice.TalkState.LISTENING && reply.isNotBlank() -> reply
+        else -> null
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(scheme.background.copy(alpha = 0.78f))
+            // Swallow taps so the chat below cannot be pressed through the layer.
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(modifier = Modifier.weight(1f))
+            // One sphere throughout, the same size in a fixed frame so nothing jumps between states:
+            // its dots rippling with the voice while listening, working its puzzle while thinking.
+            Box(
+                modifier = Modifier.size(260.dp).semantics { contentDescription = "Voice chat: $label" },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (state == com.hermes.agent.ui.voice.TalkState.LISTENING || state == com.hermes.agent.ui.voice.TalkState.IDLE) {
+                    com.hermes.agent.ui.voice.ListeningOrb(level = micLevel, color = orbColor, diameter = 220.dp)
+                } else {
+                    com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor, alwaysAnimate = true)
+                }
+            }
+            Spacer(modifier = Modifier.height(28.dp))
+            Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = orbColor)
+            Spacer(modifier = Modifier.height(12.dp))
+            // Fixed height, so the orb does not jump as the line appears and goes.
+            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp), contentAlignment = Alignment.TopCenter) {
+                live?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        color = scheme.onBackground,
+                    )
+                }
+            }
+            if (isBt) Text("Bluetooth headset", style = MaterialTheme.typography.bodySmall, color = scheme.outline)
+            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.error, textAlign = TextAlign.Center) }
+            Spacer(modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (state == com.hermes.agent.ui.voice.TalkState.SPEAKING) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = { controller.triggerBargeIn() },
+                        modifier = Modifier.weight(1f).height(52.dp),
+                    ) { Text("Interrupt") }
+                }
+                androidx.compose.material3.Button(
+                    onClick = onEnd,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = scheme.error),
+                    modifier = Modifier.weight(1f).height(52.dp),
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Default.CallEnd, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("End voice chat")
                 }
             }
         }

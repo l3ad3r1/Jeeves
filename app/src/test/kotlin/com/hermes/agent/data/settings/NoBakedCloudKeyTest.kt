@@ -2,6 +2,7 @@ package com.hermes.agent.data.settings
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,10 +20,21 @@ class NoBakedCloudKeyTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    /** Other Robolectric tests in the same JVM (e.g. FullBackupTest) leave a stored key in the shared DataStore file. */
+    /**
+     * Other Robolectric tests in the same JVM (e.g. FullBackupTest) leave a stored key behind.
+     * Deleting the file is not enough: the settings DataStore is a process-wide singleton that
+     * keeps its contents in memory (CI read FullBackupTest's "sk-live-original" here), so it is
+     * cleared through its own API. It is private to SettingsRepositoryImpl.kt, hence reflection.
+     */
     @Before
     fun freshDataStore() {
         java.io.File(context.filesDir, "datastore").deleteRecursively()
+        val accessor = Class.forName("com.hermes.agent.data.settings.SettingsRepositoryImplKt")
+            .getDeclaredMethod("getHermesDataStore", Context::class.java)
+            .apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val store = accessor.invoke(null, context) as androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>
+        runBlocking { store.edit { it.clear() } }
     }
 
     @Test

@@ -18,11 +18,10 @@ import javax.inject.Singleton
  * can inject it for the Phase 6 `set_alarm` tool.
  *
  * Deliberately NOT bound here:
- *  - `TtsEngine`. Its `init` block calls `initSession()`, which reads the entire ~92 MB
- *    ONNX model via `context.assets.open(...).readBytes()` and builds an ORT session
- *    synchronously. A `@Singleton @Provides` binding would therefore load 92 MB on
- *    whatever thread first injected it — potentially the main thread. Exposing TTS as a
- *    shared service requires a lazy, off-main-thread guard; that is Phase 6 work.
+ *  - `KittenEngine`. Its constructor reads the ONNX model via
+ *    `context.assets.open(...).readBytes()` and builds an ORT session synchronously, so a
+ *    `@Singleton @Provides` binding would load it on whatever thread first injected it —
+ *    potentially the main thread. [ButlerSpeech] owns it and loads it lazily off the main thread.
  *  - `AlarmStore`. It is a stateless Kotlin `object` whose functions already take a
  *    `Context` parameter, so there is nothing to inject.
  */

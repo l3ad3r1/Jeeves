@@ -38,6 +38,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "Jeeves"
 include(":app")
+// Wear OS companion: talks only to :app over the Wearable Data Layer.
+include(":wear")
 
 // Shared engine modules — source lives in the separate agent-core repo, which
 // is NOT vendored here. Resolution order, first hit wins:

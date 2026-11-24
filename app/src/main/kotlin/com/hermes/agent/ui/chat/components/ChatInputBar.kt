@@ -76,7 +76,14 @@ internal fun shortModelName(raw: String): String {
         tokens.removeAt(tokens.lastIndex)
     }
     return tokens
-        .joinToString(" ") { if (it.length <= 3) it.uppercase() else it.replaceFirstChar(Char::uppercase) }
+        .joinToString(" ") {
+            when {
+                // Already human-cased ("On-device" → "On"): keep it, or "On" became "ON".
+                it.any(Char::isUpperCase) && it.any(Char::isLowerCase) -> it
+                it.length <= 3 -> it.uppercase()
+                else -> it.replaceFirstChar(Char::uppercase)
+            }
+        }
         .ifBlank { "Auto" }
 }
 

@@ -37,10 +37,9 @@ hermes.local.properties
 KEYSTORE_CREDENTIALS.txt
 graphify-out/
 
-# --- Sassy Butler TTS models (~120 MB, re-downloadable) ---
-# Mirrors the standalone Sassy Butler repo, which also keeps these untracked.
-# The build REQUIRES them at feature/butler/src/main/assets/tts/. Restore with:
-#   cp "<Butler Alarm>/app/src/main/assets/tts/"*.{onnx,bin} feature/butler/src/main/assets/tts/
+# --- Voice models ---
+# The voice is KittenTTS 2 Pico (assets/tts/kitten/, ~10 MB, Apache-2.0), TRACKED so a fresh
+# checkout builds. Kokoro (~92 MB) was replaced on 2026-11-24; keep any stray copy out of git.
 feature/butler/src/main/assets/tts/*.onnx
 feature/butler/src/main/assets/tts/*.bin
 

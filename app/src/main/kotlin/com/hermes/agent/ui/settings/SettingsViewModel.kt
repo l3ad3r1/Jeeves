@@ -263,7 +263,8 @@ class SettingsViewModel @Inject constructor(
         birdsIntro = JeevesSettings.birdsIntro(appContext),
         snoozeCommentary = JeevesSettings.snoozeCommentary(appContext),
         haptics = JeevesSettings.haptics(appContext),
-        voiceName = JeevesSettings.voiceName(appContext, VoiceCatalog.DEFAULT_VOICE),
+        // selected(): a saved voice that no longer exists (an old Kokoro name) reads as the default.
+        voiceName = VoiceCatalog.selected(appContext),
         briefingCalendar = JeevesSettings.briefingCalendar(appContext),
         briefingWeather = JeevesSettings.briefingWeather(appContext),
         briefingTodos = JeevesSettings.briefingTodos(appContext),
