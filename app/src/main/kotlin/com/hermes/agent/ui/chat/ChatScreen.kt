@@ -300,14 +300,23 @@ fun ChatScreen(
                                 onSendNow = viewModel::sendQueuedNow,
                             )
                         }
-                        ChatInputBar(
+                        val talk = viewModel.talkController
+                        // Voice chat runs the Talk engine on this chat: ask for the microphone first.
+                        val startVoiceChat = com.hermes.agent.ui.voice.rememberTalkStarter { viewModel.toggleVoiceChat() }
+                        if (uiState.voiceChatActive && talk != null) {
+                            // The Talk panel over the bottom of the chat; the conversation keeps
+                            // filling in above it as each turn is saved.
+                            VoiceChatOverlay(controller = talk, onEnd = viewModel::toggleVoiceChat)
+                        } else ChatInputBar(
                             queueWhileSending = true,
                             isSending = uiState.isSending,
                             isListening = uiState.isListening,
                             onSend = viewModel::sendMessage,
                             onCancel = viewModel::cancel,
                             onMicToggle = viewModel::toggleVoiceInput,
-                            onVoiceChatToggle = viewModel::toggleVoiceChat,
+                            onVoiceChatToggle = {
+                                if (talk != null && !uiState.voiceChatActive) startVoiceChat() else viewModel.toggleVoiceChat()
+                            },
                             prefillText = uiState.inputPrefill,
                             voiceChatActive = uiState.voiceChatActive,
                             onSendWithAttachment = { text, uri, mime ->
@@ -1185,5 +1194,33 @@ private fun QueuedMessagesCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * Voice chat over a chat: the Talk panel (state, orb, the line being heard or said, interrupt,
+ * end) where the composer was. The chat above stays visible and fills in as each spoken turn and
+ * reply is saved, so the conversation is transcribed in the window while it runs.
+ */
+@Composable
+private fun VoiceChatOverlay(
+    controller: com.hermes.agent.ui.voice.TalkSessionController,
+    onEnd: () -> Unit,
+) {
+    androidx.compose.material3.Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 6.dp,
+        shadowElevation = 8.dp,
+    ) {
+        com.hermes.agent.ui.voice.TalkPanel(
+            controller = controller,
+            onEnd = onEnd,
+            compact = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }

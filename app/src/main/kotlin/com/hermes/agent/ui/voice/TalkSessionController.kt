@@ -93,6 +93,10 @@ class TalkSessionController @Inject constructor(
     private var activeConversationId = UUID.randomUUID().toString()
     private var lastInterruptionTimestamp: String? = null
 
+    /** The chat the running session writes into; null while idle. Lets a chat show its own session. */
+    private val _conversation = MutableStateFlow<String?>(null)
+    val conversation = _conversation.asStateFlow()
+
     companion object {
         @Volatile
         var isTalkActive: Boolean = false
@@ -115,6 +119,7 @@ class TalkSessionController @Inject constructor(
     fun startSession(conversationId: String = UUID.randomUUID().toString()) {
         if (_state.value != TalkState.IDLE) return
         activeConversationId = conversationId
+        _conversation.value = conversationId
         isTalkActive = true
 
         setupAudioRouting()
@@ -139,6 +144,7 @@ class TalkSessionController @Inject constructor(
         releaseWakeLock()
 
         _state.value = TalkState.IDLE
+        _conversation.value = null
         isTalkActive = false
     }
 
