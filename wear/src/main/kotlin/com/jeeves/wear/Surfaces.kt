@@ -30,7 +30,12 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import java.text.DateFormat
 import java.util.Date
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 // The tile (an Ask button + your next event) and the watch-face complication (next event, or that
 // Jeeves is working). Both read the status the phone pushes as a data item.
@@ -41,8 +46,17 @@ private const val BLACK = 0xFF000000.toInt()
 private fun nextLine(): String? = WatchState.nextTitle?.let { nextLine(it, WatchState.nextAt) }
 
 class Tile : TileService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
-        runBlocking { Phone.loadStatus(this@Tile) }
+        // Never wait on the Data Layer here: this runs on the main thread, which is where Play services delivers
+        // the read's result, so blocking for it hangs until Wear OS gives up and shows a black tile.
+        // Draw from what's known now; a fresh read that changes anything redraws the tile.
+        val before = Phone.signature()
+        scope.launch {
+            withTimeoutOrNull(5_000) { Phone.loadStatus(this@Tile) }
+            if (Phone.signature() != before) refresh(this@Tile)
+        }
         val open = ActionBuilders.LaunchAction.Builder().setAndroidActivity(
             ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(MainActivity::class.java.name)
                 .addKeyToExtraMapping(MainActivity.EXTRA_LISTEN, ActionBuilders.AndroidBooleanExtra.Builder().setValue(true).build()).build()
@@ -60,6 +74,8 @@ class Tile : TileService() {
             .setTileTimeline(TimelineBuilders.Timeline.fromLayoutElement(layout)).build()
         return Futures.immediateFuture(tile)
     }
+
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     override fun onTileResourcesRequest(requestParams: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         Futures.immediateFuture(ResourceBuilders.Resources.Builder().setVersion("1").build())

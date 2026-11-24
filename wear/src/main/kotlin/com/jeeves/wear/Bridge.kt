@@ -66,6 +66,9 @@ object Phone {
         }
     }
 
+    /** What the tile and complication show, to tell whether a fresh read changed anything. */
+    fun signature() = listOf(WatchState.name, WatchState.nextTitle, WatchState.nextAt, WatchState.working)
+
     fun apply(map: DataMap) {
         map.getString("name")?.takeIf { it.isNotBlank() }?.let { WatchState.name = it }
         WatchState.nextTitle = map.getString("next_title")?.takeIf { it.isNotBlank() }
