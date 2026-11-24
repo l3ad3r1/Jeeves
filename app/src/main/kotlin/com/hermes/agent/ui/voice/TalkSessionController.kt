@@ -64,6 +64,8 @@ class TalkSessionController @Inject constructor(
     private val orchestrator: com.hermes.agent.domain.agent.Orchestrator,
     private val chatRepository: com.hermes.agent.domain.repository.ChatRepository,
     private val settingsRepository: SettingsRepository,
+    /** Warms the turn's context lookups as a session starts (the first one took 13 s cold). */
+    private val contextWarmer: com.hermes.agent.data.agent.ContextWarmer? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var turnJob: Job? = null
@@ -144,6 +146,8 @@ class TalkSessionController @Inject constructor(
         activeConversationId = conversationId
         _conversation.value = conversationId
         isTalkActive = true
+        com.hermes.agent.data.agent.VoiceSession.active = true
+        contextWarmer?.warm()
 
         setupAudioRouting()
         acquireWakeLock()
@@ -170,6 +174,7 @@ class TalkSessionController @Inject constructor(
         _state.value = TalkState.IDLE
         _conversation.value = null
         isTalkActive = false
+        com.hermes.agent.data.agent.VoiceSession.active = false
     }
 
     fun onUserSpoke(text: String) {

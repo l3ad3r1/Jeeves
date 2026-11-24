@@ -57,6 +57,8 @@ class AgentLoopRunner @Inject constructor(
     private val executionGuard: ExecutionGuard,
     private val executionPolicy: ToolExecutionPolicy,
     private val deferredScope: DeferredToolScope = DeferredToolScope(),
+    /** Real round times per provider, which voice turns use to pick the fastest (see VoiceSpeed). */
+    private val providerLatency: ProviderLatency? = null,
 ) {
     suspend fun run(
         provider: LlmProvider,
@@ -116,6 +118,7 @@ class AgentLoopRunner @Inject constructor(
             val startedAt = System.nanoTime()
             val response = provider.completeWithTools(messages, tools)
             trace.record(response.reasoning, (System.nanoTime() - startedAt) / 1_000_000)
+            providerLatency?.record(provider.name, (System.nanoTime() - startedAt) / 1_000_000)
             JeevesTiming.log(
                 "model round ${round + 1}: ${(System.nanoTime() - startedAt) / 1_000_000} ms, " +
                     "provider=${provider.name} model=${response.model.ifBlank { provider.model }}, " +

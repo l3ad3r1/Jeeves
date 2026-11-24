@@ -1,0 +1,126 @@
+package com.hermes.agent.data.agent
+
+import android.content.Context
+import com.hermes.agent.data.llm.ProfileCloudProviderFactory
+import com.hermes.agent.domain.llm.LlmMessage
+import com.hermes.agent.domain.llm.LlmProvider
+import com.hermes.agent.domain.llm.LlmResponse
+import com.hermes.agent.domain.llm.LlmStreamChunk
+import com.hermes.agent.domain.llm.LlmToolResponse
+import com.hermes.agent.domain.settings.SettingsRepository
+import com.hermes.agent.domain.tool.ToolDescriptor
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * How fast each provider really answers: a running average of model-round times per provider name,
+ * kept across restarts. Measured on the tablet: the op8 relay took 15-108 s a round, NVIDIA NIM 2-3 s,
+ * while the router ranks by static profile scores and cannot know that.
+ */
+@Singleton
+class ProviderLatency @Inject constructor(@ApplicationContext context: Context) {
+    private val prefs = context.getSharedPreferences("provider_latency", Context.MODE_PRIVATE)
+
+    /** Average round time in ms for [providerName], or null if it has never answered. */
+    fun averageMs(providerName: String): Long? =
+        prefs.getLong(providerName, -1L).takeIf { it >= 0 }
+
+    fun record(providerName: String, ms: Long) {
+        if (providerName.isBlank() || ms <= 0) return
+        val old = averageMs(providerName)
+        // Exponential average: recent rounds count most, one outlier does not decide it.
+        val updated = if (old == null) ms else ((old * 2 + ms) / 3)
+        prefs.edit().putLong(providerName, updated).apply()
+    }
+}
+
+/**
+ * For a voice turn: a configured cloud profile that has proven clearly faster than the provider the
+ * router picked, tried first, with the router's pick as the fallback. Null keeps the router's pick.
+ */
+@Singleton
+class VoiceProviderChooser @Inject constructor(
+    private val settings: SettingsRepository,
+    private val factory: ProfileCloudProviderFactory,
+    private val latency: ProviderLatency,
+) {
+    suspend fun choose(routed: LlmProvider): LlmProvider? {
+        val routedMs = latency.averageMs(routed.name) ?: return null
+        val usable = settings.current().cloudProviderProfiles
+            .filter { it.enabled && it.hasCredentials && it.name != routed.name }
+        val fastest = usable
+            .mapNotNull { p -> latency.averageMs(p.name)?.let { p to it } }
+            .minByOrNull { it.second }
+        if (fastest != null && fastest.second <= routedMs * FASTER_BY) {
+            JeevesTiming.log("voice turn: ${fastest.first.name} (~${fastest.second} ms a round) over ${routed.name} (~$routedMs ms)")
+            return PreferredProvider(factory.create(fastest.first), routed)
+        }
+        // The routed provider has proven slow and another one has never been timed: try it once, so
+        // a faster provider can be found at all (otherwise only the routed one ever gets measured).
+        if (routedMs >= SLOW_MS) {
+            val untried = usable.firstOrNull { latency.averageMs(it.name) == null } ?: return null
+            JeevesTiming.log("voice turn: trying untimed ${untried.name}, ${routed.name} averages ~$routedMs ms")
+            return PreferredProvider(factory.create(untried), routed)
+        }
+        return null
+    }
+
+    companion object {
+        /** Only switch for a clear win: at least 40% faster. */
+        const val FASTER_BY = 0.6
+
+        /** A routed provider this slow (ms a round) makes a voice turn try an untimed one. */
+        const val SLOW_MS = 10_000L
+    }
+}
+
+/** [first], and [fallback] if [first] fails outright (not cancelled). */
+internal class PreferredProvider(
+    private val first: LlmProvider,
+    private val fallback: LlmProvider,
+) : LlmProvider {
+    @Volatile private var usedFallback = false
+    override val name: String get() = if (usedFallback) fallback.name else first.name
+    override val isOnDevice: Boolean get() = if (usedFallback) fallback.isOnDevice else first.isOnDevice
+    override val model: String get() = if (usedFallback) fallback.model else first.model
+
+    private suspend fun <T> attempt(block: suspend (LlmProvider) -> T): T = try {
+        block(first)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        JeevesTiming.log("voice provider ${first.name} failed (${e.message}); falling back to ${fallback.name}")
+        usedFallback = true
+        block(fallback)
+    }
+
+    override suspend fun complete(messages: List<LlmMessage>): LlmResponse = attempt { it.complete(messages) }
+    override suspend fun completeWithTools(messages: List<LlmMessage>, tools: List<ToolDescriptor>): LlmToolResponse =
+        attempt { it.completeWithTools(messages, tools) }
+    override fun stream(messages: List<LlmMessage>): Flow<LlmStreamChunk> = first.stream(messages)
+    override fun streamWithTools(messages: List<LlmMessage>, tools: List<ToolDescriptor>): Flow<LlmStreamChunk> =
+        first.streamWithTools(messages, tools)
+    override suspend fun isAvailable(): Boolean = first.isAvailable() || fallback.isAvailable()
+}
+
+/**
+ * A voice chat is running: background model calls (after-turn learning, summaries) wait until it ends,
+ * so on a provider that takes one request at a time (the op8 relay) they never queue ahead of the
+ * user's next question. Set by Talk mode.
+ */
+object VoiceSession {
+    @Volatile var active: Boolean = false
+
+    /** Suspends while a voice chat runs, at most [maxWaitMs], then returns. */
+    suspend fun awaitIdle(maxWaitMs: Long = 10 * 60_000L) {
+        var waited = 0L
+        while (active && waited < maxWaitMs) {
+            delay(1_000)
+            waited += 1_000
+        }
+    }
+}

@@ -115,6 +115,8 @@ class OrchestratorImpl @Inject constructor(
     private val settingsRepository: com.hermes.agent.domain.settings.SettingsRepository,
     private val localBotStore: LocalBotStore,
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
+    /** Voice turns: a provider proven clearly faster than the routed one, tried first (see VoiceSpeed). */
+    private val voiceProviderChooser: VoiceProviderChooser? = null,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
@@ -473,7 +475,12 @@ class OrchestratorImpl @Inject constructor(
                     ((decision as? RoutingDecision.Ready)?.provider?.let { "${it.name} (${it.model})" } ?: decision.toString()),
             )
             val provider = when (decision) {
-                is RoutingDecision.Ready -> decision.provider
+                is RoutingDecision.Ready -> if (coroutineContext[VoiceTurn.Key] != null) {
+                    // A spoken turn waits in silence: take the provider that has proven fastest.
+                    voiceProviderChooser?.choose(decision.provider) ?: decision.provider
+                } else {
+                    decision.provider
+                }
                 is RoutingDecision.Unavailable -> {
                     executionPlanRepository.markStepFinished(
                         step.id,
@@ -604,6 +611,9 @@ class OrchestratorImpl @Inject constructor(
 
         // 5. Fire-and-forget learning tasks — do NOT block the UI.
         learningScope.launch {
+            // Not while a voice chat runs: on a one-request-at-a-time provider (the op8 relay) this
+            // call queued ahead of the user's next spoken question.
+            VoiceSession.awaitIdle()
             // Extract personal facts from this turn.
             val learnStartedAt = System.currentTimeMillis()
             conversationLearner.extractAndLearn(userMessage, finalText)
