@@ -224,6 +224,7 @@ class OrchestratorImpl @Inject constructor(
             is RoutingResult.Fallback -> AgentRole.DEFAULT
         }
         Timber.tag("Orchestrator").d("Routed to %s", primaryRole)
+        JeevesTiming.log("turn start: routed to $primaryRole after ${JeevesTiming.since(startedAt)} ms")
 
         // 2. Build plan.
         val plan = buildPlan(conversationId, userMessage, routing)
@@ -258,6 +259,7 @@ class OrchestratorImpl @Inject constructor(
         Timber.tag("Orchestrator").d(
             "context lookups took %d ms", System.currentTimeMillis() - contextStart,
         )
+        JeevesTiming.log("context lookups (memory, RAG, user model, skills): ${JeevesTiming.since(contextStart)} ms")
 
         val memoryBlock = buildString {
             if (userModel != null) {
@@ -453,6 +455,7 @@ class OrchestratorImpl @Inject constructor(
                 }
             }
 
+            val pickStartedAt = System.currentTimeMillis()
             val decision = llmRouter.route(
                 llmMessages,
                 RoutingContext(
@@ -464,6 +467,10 @@ class OrchestratorImpl @Inject constructor(
                     // former. This is the only path that advertises tools.
                     toolCount = tools.size,
                 ),
+            )
+            JeevesTiming.log(
+                "provider pick: ${JeevesTiming.since(pickStartedAt)} ms -> " +
+                    ((decision as? RoutingDecision.Ready)?.provider?.let { "${it.name} (${it.model})" } ?: decision.toString()),
             )
             val provider = when (decision) {
                 is RoutingDecision.Ready -> decision.provider
@@ -593,10 +600,14 @@ class OrchestratorImpl @Inject constructor(
             )
         )
 
+        JeevesTiming.log("turn done: ${JeevesTiming.since(startedAt)} ms total")
+
         // 5. Fire-and-forget learning tasks — do NOT block the UI.
         learningScope.launch {
             // Extract personal facts from this turn.
+            val learnStartedAt = System.currentTimeMillis()
             conversationLearner.extractAndLearn(userMessage, finalText)
+            JeevesTiming.log("after-turn learning: ${JeevesTiming.since(learnStartedAt)} ms (runs in the background)")
 
             // Auto-create a skill if this was a complex multi-tool task.
             if (allToolsUsed.toSet().size >= 2) {

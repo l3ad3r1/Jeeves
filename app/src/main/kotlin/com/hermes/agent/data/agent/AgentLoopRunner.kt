@@ -116,6 +116,11 @@ class AgentLoopRunner @Inject constructor(
             val startedAt = System.nanoTime()
             val response = provider.completeWithTools(messages, tools)
             trace.record(response.reasoning, (System.nanoTime() - startedAt) / 1_000_000)
+            JeevesTiming.log(
+                "model round ${round + 1}: ${(System.nanoTime() - startedAt) / 1_000_000} ms, " +
+                    "provider=${provider.name} model=${response.model.ifBlank { provider.model }}, " +
+                    "${messages.size} msgs, ${tools.size} tools, -> ${response.toolCalls.size} tool calls",
+            )
             if (response.toolCalls.isEmpty()) {
                 return AgentLoopOutcome.Completed(
                     response.content, toolsInvoked.toList(), trace.text(), trace.millis,
@@ -152,6 +157,7 @@ class AgentLoopRunner @Inject constructor(
                 val decision = executionPolicy.evaluate(origin, gateName, requiresConfirmation)
                 val mustConfirm = decision is ToolExecutionDecision.Confirm
                 onToolRequested(call, mustConfirm)
+                val toolStartedAt = System.currentTimeMillis()
 
                 val signature = call.name + "|" +
                     RepeatedExecutionGuard.canonicalArguments(call.arguments)
@@ -216,6 +222,10 @@ class AgentLoopRunner @Inject constructor(
                 }
 
                 onToolResult(call, result)
+                JeevesTiming.log(
+                    "tool ${call.name}: ${JeevesTiming.since(toolStartedAt)} ms" +
+                        (if (mustConfirm) " (needed confirmation)" else "") + (if (result.success) "" else " FAILED"),
+                )
                 observations += ToolExecutionObservation(call, result)
                 messages = messages + LlmMessage(
                     role = "tool",
