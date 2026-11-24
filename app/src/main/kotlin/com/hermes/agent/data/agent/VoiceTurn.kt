@@ -12,34 +12,33 @@ import kotlin.coroutines.CoroutineContext
  * A spoken question waits in silence while the model works, and every tool on offer is both
  * prompt to send and a reason to take another step first: with all 34 conversational tools a
  * simple question took three tool steps (~2 min on the op8 relay) before Jeeves said anything.
- * Voice turns therefore get only the tools a spoken request plausibly needs.
+ * Voice turns therefore drop the heavy and unrelated tools ([EXCLUDED]) and keep the rest.
+ *
+ * A block list, not an allow list: an allow list silently dropped any tool it did not name. It
+ * dropped `calendar`, so "what's on my calendar today?" went to the Productivity agent, whose prompt
+ * says to use calendar(...), without the calendar tool: the model answered with its plan ("The user
+ * wants to know what's on their schedule today. The calendar tool will help them with that.").
  */
 object VoiceTurn : AbstractCoroutineContextElement(VoiceTurn.Key) {
     /** Separate from the object: passing the object itself as its key reads it before it exists. */
     object Key : CoroutineContext.Key<VoiceTurn>
 
-    /** Capabilities a spoken request can need: live facts, quick actions, the user's own data. */
-    internal val ALLOWED = setOf(
-        "time", "web", "calculator", "user_memory", "home_assistant", "device_alarm", "notes",
-        "notes_and_reminders", "todo", "scheduler", "navigation", "phone", "contacts", "media",
-        "device_control", "clarify",
-    )
-
     /**
-     * Never in a voice turn, even if a tool also has an allowed capability. "voice" is the speak
-     * tool: Talk mode already speaks the reply, so calling it would say things twice.
+     * Never in a voice turn: heavy or unrelated to a spoken request. "voice" is the speak tool:
+     * Talk mode already speaks the reply, so calling it would say things twice. Reading
+     * notifications stays ("any new messages?"); posting them does not.
      */
     internal val EXCLUDED = setOf(
         "voice", "files", "mcp", "shell", "termux", "kanban", "delegate", "media_generation",
         "documents", "bookmarks", "skills", "skills_hub", "usage_insights", "camera",
-        "notifications_read", "notifications_post", "standing_orders", "presence", "desktop_bots",
-        "appearance", "conversation_search", "tool_search", "mood", "vision", "creative",
+        "notifications_post", "standing_orders", "presence", "desktop_bots",
+        "appearance", "conversation_search", "mood", "vision", "creative",
     )
 
     /** The subset of [tools] offered in a voice turn. */
     fun narrow(tools: List<ToolDescriptor>): List<ToolDescriptor> = tools.filter { d ->
         val tags = d.capabilities + d.category + d.name
-        tags.none { it in EXCLUDED } && tags.any { it in ALLOWED }
+        tags.none { it in EXCLUDED }
     }
 
     /**
@@ -53,5 +52,6 @@ object VoiceTurn : AbstractCoroutineContextElement(VoiceTurn.Key) {
             "The user is talking to you by voice and will hear your reply read aloud. Answer " +
             "directly in 1 to 3 short sentences, with no lists, tables, markdown or code. Use a " +
             "tool only when the request needs live information or an action; don't save memories " +
-            "or search past chats before answering."
+            "or search past chats before answering. Never describe what you are about to do: do it, or " +
+            "answer."
 }

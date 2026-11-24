@@ -32,9 +32,20 @@ class VoiceTurnTest {
             tool("generate_image", "creative", "media_generation"),
             tool("desktop_bots", "communication", "desktop_bots"),
             tool("mcp_call", "mcp"),
-            tool("note_without_capability", "productivity"),
         )
         assertTrue(VoiceTurn.narrow(tools).isEmpty())
+    }
+
+    @Test fun theCalendarStaysInAVoiceTurn() {
+        // The real case: an allow list without "calendar" left "what's on my calendar today?" with no
+        // calendar tool, and the model answered with its plan instead of the events.
+        val calendar = ToolDescriptor("calendar", "", emptyList(), category = "productivity", capabilities = setOf("calendar", "deferrable"))
+        assertEquals(listOf("calendar"), VoiceTurn.narrow(listOf(calendar)).map { it.name })
+    }
+
+    @Test fun aToolNobodyListedIsKept() {
+        // Block list: a new tool is offered by voice unless it is one of the excluded kinds.
+        assertEquals(listOf("weather"), VoiceTurn.narrow(listOf(tool("weather", "information", "weather"))).map { it.name })
     }
 
     @Test fun speakToolIsNeverOfferedInTalk() {
