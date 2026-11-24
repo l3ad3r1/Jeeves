@@ -20,10 +20,9 @@ import androidx.compose.ui.unit.dp
 import com.hermes.agent.ui.chat.components.ThinkingOrb
 
 /**
- * Jeeves listening: the same dotted sphere as when it thinks, held still, its dots rippling outward
- * in a wave that follows the user's voice: a gentle wave in silence, so it is clearly listening,
- * surging as they speak. One character throughout: waving while it listens, working its puzzle
- * (the spinning ThinkingOrb) while it thinks of the answer.
+ * Jeeves listening: the same dotted sphere as when it thinks, held still and flat in silence, with
+ * circular ripples radiating out through its dots while the user speaks, stronger the louder they
+ * are. When it starts thinking, the same sphere starts spinning and solving from that still pose.
  *
  * [level] is the mic level, 0 (silence) to 1 (loud), from [TalkSessionController.micLevel].
  */
@@ -56,12 +55,13 @@ fun ListeningOrb(
         color = color,
         still = true,
         wavePhase = if (reducedMotion) 0f else phase,
-        waveAmp = if (reducedMotion) 0f else IDLE_WAVE + (1f - IDLE_WAVE) * lvl,
+        // Flat in silence: below the noise gate there is no wave at all.
+        waveAmp = if (reducedMotion) 0f else ((lvl - NOISE_GATE) / (1f - NOISE_GATE)).coerceIn(0f, 1f),
     )
 }
 
 /** One crest's trip from the centre to the rim. */
 private const val WAVE_MS = 1400
 
-/** The wave's strength in silence: alive, but clearly quieter than when the user speaks. */
-private const val IDLE_WAVE = 0.25f
+/** Mic levels below this (room noise) make no wave: the sphere stays still until the user speaks. */
+private const val NOISE_GATE = 0.25f

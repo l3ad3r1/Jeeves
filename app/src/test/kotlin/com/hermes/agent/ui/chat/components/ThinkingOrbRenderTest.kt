@@ -43,6 +43,8 @@ class ThinkingOrbRenderTest {
         twist: Float = 0f,
         style: OrbStyle = PUZZLE,
         breath: Float = 0f,
+        wavePhase: Float = 0f,
+        waveAmp: Float = 0f,
     ): Bitmap {
         val image = ImageBitmap(px, px)
         CanvasDrawScope().draw(
@@ -54,7 +56,7 @@ class ThinkingOrbRenderTest {
             // Stand in for the chat bubble's surfaceVariant, so the orb is
             // judged against the surface it actually sits on.
             drawRect(background)
-            drawOrb(rotation = rotation, color = color, style = style, twist = twist, breath = breath)
+            drawOrb(rotation = rotation, color = color, style = style, twist = twist, breath = breath, wavePhase = wavePhase, waveAmp = waveAmp)
         }
         return image.asAndroidBitmap()
     }
@@ -352,5 +354,39 @@ class ThinkingOrbRenderTest {
             }
         }
         assertTrue("frames identical across rotation", differing > 100)
+    }
+
+    /** Horizontal extent of the drawn dots (pixels brighter than the background), in px. */
+    private fun width(b: Bitmap): Int {
+        var min = b.width; var max = -1
+        for (y in 0 until b.height) for (x in 0 until b.width) {
+            val p = b.getPixel(x, y)
+            if (android.graphics.Color.red(p) > 40) { if (x < min) min = x; if (x > max) max = x }
+        }
+        return max - min
+    }
+
+    @org.junit.Test
+    fun `listening ripple moves the dots but keeps the outline`() {
+        val still = render(rotation = 0.15f, background = Color.Black, color = Color.White, px = 440, style = PUZZLE)
+        val frames = (0 until 4).map { i ->
+            render(rotation = 0.15f, background = Color.Black, color = Color.White, px = 440, style = PUZZLE,
+                wavePhase = i / 4f, waveAmp = 1f).also { b ->
+                File(outputDir, "listening-ripple-$i.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        // The dots do move: every frame differs from the still sphere.
+        frames.forEach { f -> org.junit.Assert.assertFalse("a ripple frame looks like the still sphere", f.sameAs(still)) }
+        // The outline holds: the sphere's width varies by under 8% across the cycle (it used to breathe).
+        val widths = frames.map(::width)
+        val spread = (widths.max() - widths.min()).toFloat() / widths.max()
+        org.junit.Assert.assertTrue("outline breathes: widths $widths", spread < 0.08f)
+    }
+
+    @org.junit.Test
+    fun `silence draws exactly the still sphere`() {
+        val still = render(rotation = 0.15f, background = Color.Black, color = Color.White, px = 220)
+        val silent = render(rotation = 0.15f, background = Color.Black, color = Color.White, px = 220, wavePhase = 0.4f, waveAmp = 0f)
+        org.junit.Assert.assertTrue(still.sameAs(silent))
     }
 }

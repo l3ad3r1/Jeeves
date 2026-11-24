@@ -251,7 +251,9 @@ fun ThinkingOrb(
     )
 
     // An off-axis angle still reads as a sphere; 0 would line the bands up.
-    val rotation = if (reducedMotion) 0.15f else spin
+    // Spinning starts from the still pose (0.15), so a sphere that was held still while listening
+    // starts turning from where it stood when it begins to think, instead of jumping.
+    val rotation = if (reducedMotion) 0.15f else (0.15f + spin) % 1f
     // Mid-turn, so a still frame shows the puzzle caught in the act.
     val twist = if (reducedMotion) 0.06f else twistCycle
     // Half-inflated when animations are off, so the still orb is not the
@@ -399,18 +401,21 @@ internal fun DrawScope.drawOrb(
             } else {
                 1f
             }
-            // The listening wave: an audio waveform rolling left to right across the sphere.
-            // Each dot rides it up and down, a little more in the middle than at the sides, and
-            // dots on a crest swell and brighten, so the cloud sways like sound as the user speaks.
-            val px = x
+            // The listening wave: circular ripples radiating out from the centre. Each dot is
+            // pushed out and drawn back along its line from the centre as a ring passes, and dots
+            // on a crest swell and brighten. Faded towards the rim, so the rings travel through the
+            // sphere while its outline holds (full strength at the rim made the whole ball breathe).
+            var px = x
             var py = y
             var crest = 0f
             if (waveAmp > 0f) {
-                val w = sin(TWO_PI * (WAVE_CYCLES * (x + 1f) / 2f - wavePhase))
-                // Taper towards the left and right edges, where the sphere is thin.
-                val taper = 0.55f + 0.45f * sqrt((1f - x * x).coerceAtLeast(0f))
-                py += WAVE_HEIGHT * waveAmp * taper * w
-                crest = max(0f, w) * waveAmp
+                val d = sqrt(x * x + y * y)
+                val w = sin(TWO_PI * (WAVE_RINGS * d - wavePhase))
+                val taper = (1f - d * d).coerceAtLeast(0f)   // nothing at the rim: the outline holds
+                val push = 1f + WAVE_PUSH * waveAmp * taper * w
+                px *= push
+                py *= push
+                crest = max(0f, w) * waveAmp * taper
             }
             val alpha = (depthAlpha * tone * (1f + 0.30f * crest)).coerceAtMost(1f)
 
@@ -432,8 +437,8 @@ private fun ThinkingOrbPreview() {
     ThinkingOrb()
 }
 
-/** Wave cycles across the sphere's width in the listening waveform. */
-private const val WAVE_CYCLES = 1.5f
+/** Ripple rings between the centre and the rim in the listening wave. */
+private const val WAVE_RINGS = 2f
 
-/** How far a crest lifts a dot, as a fraction of the radius, at full strength. */
-private const val WAVE_HEIGHT = 0.16f
+/** How far a ring pushes a dot outward, as a fraction of its distance from the centre, at full strength. */
+private const val WAVE_PUSH = 0.22f
