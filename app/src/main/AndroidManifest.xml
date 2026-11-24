@@ -164,6 +164,17 @@
             android:foregroundServiceType="remoteMessaging" />
 
         <!-- Home Assistant device: movement wake-ups, boot and update re-arm. Not exported. -->
+        <!-- Voice-turn latency benchmark (ui/voice/VoiceBenchReceiver): exported only so adb can reach
+             it; only a sender holding DUMP (the shell, the system) may deliver to it. -->
+        <receiver
+            android:name=".ui.voice.VoiceBenchReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.jeeves.app.VOICE_BENCH" />
+            </intent-filter>
+        </receiver>
+
         <receiver android:name=".receiver.HaMobileReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
