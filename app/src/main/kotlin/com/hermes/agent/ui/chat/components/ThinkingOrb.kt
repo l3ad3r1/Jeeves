@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.atan2
 import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.cos
@@ -400,20 +399,17 @@ internal fun DrawScope.drawOrb(
             } else {
                 1f
             }
-            // The listening wave: concentric ripples in the picture plane, travelling outward.
-            // Each dot is pushed out and pulled in along its line from the centre, and dots on
-            // a crest swell and brighten, so the whole cloud visibly pulses with the voice.
-            var px = x
+            // The listening wave: an audio waveform rolling left to right across the sphere.
+            // Each dot rides it up and down, a little more in the middle than at the sides, and
+            // dots on a crest swell and brighten, so the cloud sways like sound as the user speaks.
+            val px = x
             var py = y
             var crest = 0f
             if (waveAmp > 0f) {
-                val d = sqrt(x * x + y * y)
-                // Lobes around the centre as well as rings outward: without them every rim dot
-                // (they all sit at d ~ 1) moved in step and the whole ball looked to breathe.
-                val w = sin(TWO_PI * (WAVE_RINGS * d - wavePhase) + WAVE_LOBES * atan2(y, x))
-                val push = 1f + WAVE_PUSH * waveAmp * w
-                px *= push
-                py *= push
+                val w = sin(TWO_PI * (WAVE_CYCLES * (x + 1f) / 2f - wavePhase))
+                // Taper towards the left and right edges, where the sphere is thin.
+                val taper = 0.55f + 0.45f * sqrt((1f - x * x).coerceAtLeast(0f))
+                py += WAVE_HEIGHT * waveAmp * taper * w
                 crest = max(0f, w) * waveAmp
             }
             val alpha = (depthAlpha * tone * (1f + 0.30f * crest)).coerceAtMost(1f)
@@ -436,11 +432,8 @@ private fun ThinkingOrbPreview() {
     ThinkingOrb()
 }
 
-/** Crests across the disc, centre to rim, in the listening wave. */
-private const val WAVE_RINGS = 2.2f
+/** Wave cycles across the sphere's width in the listening waveform. */
+private const val WAVE_CYCLES = 1.5f
 
-/** Lobes around the disc: the ripple spirals out in this many arms, so the rim undulates. */
-private const val WAVE_LOBES = 3f
-
-/** How far a crest pushes a dot outward, as a fraction of the radius, at full strength. */
-private const val WAVE_PUSH = 0.08f
+/** How far a crest lifts a dot, as a fraction of the radius, at full strength. */
+private const val WAVE_HEIGHT = 0.16f
