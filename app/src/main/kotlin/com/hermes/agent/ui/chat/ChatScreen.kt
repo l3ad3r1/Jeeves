@@ -1239,6 +1239,7 @@ private fun VoiceChatOverlay(
     val reply by controller.assistantReply.collectAsStateWithLifecycle()
     val isBt by controller.isBluetoothConnected.collectAsStateWithLifecycle()
     val error by controller.error.collectAsStateWithLifecycle()
+    val micLevel by controller.micLevel.collectAsStateWithLifecycle()
     val scheme = MaterialTheme.colorScheme
     val (label, orbColor) = when (state) {
         com.hermes.agent.ui.voice.TalkState.IDLE -> "Starting…" to scheme.outline
@@ -1268,13 +1269,13 @@ private fun VoiceChatOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(modifier = Modifier.weight(1f))
-            com.hermes.agent.ui.chat.components.ThinkingOrb(
-                diameter = 220.dp,
-                color = orbColor,
-                listening = state == com.hermes.agent.ui.voice.TalkState.LISTENING ||
-                    state == com.hermes.agent.ui.voice.TalkState.IDLE,
-                modifier = Modifier.semantics { contentDescription = "Voice chat: $label" },
-            )
+            val orbDescription = Modifier.semantics { contentDescription = "Voice chat: $label" }
+            if (state == com.hermes.agent.ui.voice.TalkState.LISTENING || state == com.hermes.agent.ui.voice.TalkState.IDLE) {
+                // Listening has its own orb, alive with the user's voice; the spinning one means "working".
+                com.hermes.agent.ui.voice.ListeningOrb(level = micLevel, color = orbColor, diameter = 220.dp, modifier = orbDescription)
+            } else {
+                com.hermes.agent.ui.chat.components.ThinkingOrb(diameter = 220.dp, color = orbColor, modifier = orbDescription)
+            }
             Spacer(modifier = Modifier.height(28.dp))
             Text(label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, color = orbColor)
             Spacer(modifier = Modifier.height(12.dp))

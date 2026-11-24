@@ -77,6 +77,10 @@ class TalkSessionController @Inject constructor(
     private val _state = MutableStateFlow(TalkState.IDLE)
     val state = _state.asStateFlow()
 
+    /** The user's voice level while listening, 0 (silence) to 1 (loud); 0 at other times. Drives the listening orb. */
+    private val _micLevel = MutableStateFlow(0f)
+    val micLevel = _micLevel.asStateFlow()
+
     private val _transcript = MutableStateFlow("")
     val transcript = _transcript.asStateFlow()
 
@@ -174,6 +178,8 @@ class TalkSessionController @Inject constructor(
         recognizer.start(
             onSpeechStarted = { Timber.tag("TalkMode").d("User started speaking") },
             onPartial = { _transcript.value = it },
+            // RMS dB from the recogniser, about -2 (silence) to 10 (loud speech), mapped to 0..1.
+            onLevel = { db -> _micLevel.value = ((db + 2f) / 12f).coerceIn(0f, 1f) },
             onFinalTranscript = { text ->
                 if (text.isNullOrBlank()) {
                     // Silence or an unintelligible turn: keep the session alive and
@@ -196,6 +202,7 @@ class TalkSessionController @Inject constructor(
 
     private fun submitUserTurn(userText: String) {
         turnJob?.cancel()
+        _micLevel.value = 0f
         turnJob = scope.launch {
             _state.value = TalkState.THINKING
             abandonAudioFocus()

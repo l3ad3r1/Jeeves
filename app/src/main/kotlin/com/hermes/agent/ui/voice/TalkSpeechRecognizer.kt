@@ -58,6 +58,8 @@ class TalkSpeechRecognizer(private val context: Context) {
     fun start(
         onSpeechStarted: () -> Unit,
         onPartial: (String) -> Unit = {},
+        /** The mic's loudness as the recogniser reports it (RMS dB, roughly -2 silent to 10 loud). */
+        onLevel: (Float) -> Unit = {},
         onFinalTranscript: (String?) -> Unit,
         onError: (Int) -> Unit = {},
     ) {
@@ -75,7 +77,7 @@ class TalkSpeechRecognizer(private val context: Context) {
             rec.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() { provedWorking = true; onSpeechStarted() }
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) = onLevel(rmsdB)
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -114,7 +116,7 @@ class TalkSpeechRecognizer(private val context: Context) {
                         forceStandard = true
                         runCatching { recognizer?.destroy() }
                         recognizer = null
-                        start(onSpeechStarted, onPartial, onFinalTranscript, onError)
+                        start(onSpeechStarted, onPartial, onLevel, onFinalTranscript, onError)
                     } else {
                         Log.w(TAG, "recognizer error $error (onDevice=$onDevice)")
                         onError(error)
