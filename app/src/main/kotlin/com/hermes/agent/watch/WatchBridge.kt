@@ -37,6 +37,11 @@ object WatchPaths {
 /** Questions from the watch, even while the phone app is closed. */
 class WatchListenerService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
+        when (event.path) {
+            WatchSwitchPaths.REFRESH -> return WatchHaWorker.enqueue(applicationContext, WatchHaWorker.ACTION_REFRESH, event.sourceNodeId, "")
+            WatchSwitchPaths.TOGGLE -> return WatchHaWorker.enqueue(applicationContext, WatchHaWorker.ACTION_TOGGLE, event.sourceNodeId, String(event.data))
+            WatchDevicePaths.LOCATION -> return WatchHaWorker.enqueue(applicationContext, WatchHaWorker.ACTION_LOCATION, event.sourceNodeId, String(event.data))
+        }
         if (event.path != WatchPaths.ASK) return
         val payload = String(event.data)
         val question = runCatching { JSONObject(payload).optString("q") }.getOrNull()?.takeIf { it.isNotBlank() } ?: payload

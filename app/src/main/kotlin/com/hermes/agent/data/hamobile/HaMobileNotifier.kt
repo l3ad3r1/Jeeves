@@ -31,7 +31,7 @@ class HaMobileNotifier @Inject constructor(
         ensureChannel(push)
         val tag = push.tag?.let { TAG_PREFIX + it } ?: (TAG_PREFIX + "n" + counter.incrementAndGet())
         val notification = NotificationCompat.Builder(context, push.channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_jeeves)
             .setContentTitle(push.title)
             .setContentText(push.message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(push.message))

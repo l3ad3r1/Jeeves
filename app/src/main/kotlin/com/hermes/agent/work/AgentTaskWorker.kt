@@ -113,7 +113,7 @@ class AgentTaskWorker @AssistedInject constructor(
         nm.notify(
             label.hashCode() + 1000,
             NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
                 .setContentTitle(title)
                 .setContentText(summary)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(summary))

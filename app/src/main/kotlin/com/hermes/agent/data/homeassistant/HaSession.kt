@@ -41,6 +41,7 @@ class HaSession private constructor() {
     private lateinit var socket: WebSocket
 
     private val nextId = AtomicInteger(1)
+    private val sendLock = Any()
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
     private val subscriptions = ConcurrentHashMap<Int, Channel<JsonObject>>()
     private val authResult = CompletableDeferred<Unit>()
@@ -88,20 +89,33 @@ class HaSession private constructor() {
 
     /** Sends a command and returns the `result` payload. Throws [HaCommandException] on `success: false`. */
     suspend fun request(type: String, fields: JsonObject = JsonObject(emptyMap()), timeoutMs: Long = REQUEST_TIMEOUT_MS): JsonElement? {
-        val reply = send(nextId.getAndIncrement(), type, fields, timeoutMs)
+        val reply = send(type, fields, timeoutMs)
         return reply["result"]
     }
 
-    private suspend fun send(id: Int, type: String, fields: JsonObject, timeoutMs: Long): JsonObject {
+    /**
+     * Numbers and sends one command. HA requires every id to be higher than the last one it saw on
+     * the socket ("id_reuse" otherwise), so taking the number and queueing the frame happen together
+     * under [sendLock]: parallel requests (the registry lists) used to take 1..4 and go out 2,1,3,4.
+     * [beforeSend] sees the id first, for a subscription whose events may follow the reply at once.
+     */
+    private suspend fun send(type: String, fields: JsonObject, timeoutMs: Long, beforeSend: (Int) -> Unit = {}): JsonObject {
         if (!isOpen) throw HaConnectionException("not connected")
         val waiter = CompletableDeferred<JsonObject>()
-        pending[id] = waiter
-        val frame = buildJsonObject {
-            put("id", id)
-            put("type", type)
-            fields.forEach { (k, v) -> put(k, v) }
+        val id: Int
+        val sent: Boolean
+        synchronized(sendLock) {
+            id = nextId.getAndIncrement()
+            beforeSend(id)
+            pending[id] = waiter
+            val frame = buildJsonObject {
+                put("id", id)
+                put("type", type)
+                fields.forEach { (k, v) -> put(k, v) }
+            }
+            sent = socket.send(frame.toString())
         }
-        if (!socket.send(frame.toString())) {
+        if (!sent) {
             pending.remove(id)
             throw HaConnectionException("not connected")
         }
@@ -127,13 +141,12 @@ class HaSession private constructor() {
      */
     suspend fun subscribe(type: String, fields: JsonObject = JsonObject(emptyMap())): Channel<JsonObject> {
         val channel = Channel<JsonObject>(Channel.UNLIMITED)
-        // The id is needed before the reply, because HA may send the first event right behind it.
-        val id = nextId.getAndIncrement()
-        subscriptions[id] = channel
+        // Registered before the frame leaves, because HA may send the first event right behind the reply.
+        var id = -1
         try {
-            send(id, type, fields, REQUEST_TIMEOUT_MS)
+            send(type, fields, REQUEST_TIMEOUT_MS) { id = it; subscriptions[it] = channel }
         } catch (e: Exception) {
-            subscriptions.remove(id)
+            if (id >= 0) subscriptions.remove(id)
             channel.close()
             throw e
         }

@@ -108,6 +108,20 @@ data class HaDashboardModel(
 
 /** Builds [HaDashboardModel] from the live states and the registries. Pure: no Android, no clock. */
 object HaDashboard {
+    /**
+     * The person the dashboard is about. Not simply the first by id: a service account made for an
+     * integration (person.ha_mcp, no trackers, state unknown) sorted before the real owner and left
+     * the dashboard and the watch with no place. Prefer a person whose location is known, then one
+     * with trackers, then by id.
+     */
+    fun mainPerson(states: Map<String, HaState>): HaState? = states.values.filter { it.domain == "person" }
+        .sortedWith(
+            compareBy<HaState> { it.state == HaState.UNKNOWN || it.state == HaState.UNAVAILABLE }
+                .thenBy { (it.attributes["device_trackers"] as? kotlinx.serialization.json.JsonArray).isNullOrEmpty() }
+                .thenBy { it.entityId },
+        )
+        .firstOrNull()
+
     private val CONTROL_DOMAINS = setOf("switch", "light", "input_boolean", "script", "scene", "fan", "button", "input_button")
     private val DETAIL_DOMAINS = setOf(
         "climate", "media_player", "cover", "lock", "alarm_control_panel", "camera",
@@ -228,7 +242,7 @@ object HaDashboard {
                 .sortedWith(compareBy<HaItem> { rank(it.domain) }.thenBy { !it.on }.thenBy { it.name.lowercase() })
                 .take(AUTO_FAVOURITES)
         }
-        val person = states.values.filter { it.domain == "person" }.minByOrNull { it.entityId }
+        val person = mainPerson(states)
         val zoneName = when (person?.state) {
             null -> null
             "home" -> states["zone.home"]?.friendlyName
@@ -443,7 +457,7 @@ object HaDashboard {
         places: HaPlaces,
         here: String?,
     ): HaHeader {
-        val person = states.values.filter { it.domain == "person" }.minByOrNull { it.entityId }
+        val person = mainPerson(states)
         val weathers = states.values.filter { it.domain == "weather" && !it.unavailable }.sortedBy { it.entityId }
         // The weather where the person is: labelled for this place, else named after it, else the home forecast.
         val local = here?.let { h ->

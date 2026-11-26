@@ -15,4 +15,23 @@
     <string name="preview_event">Dentist · 15:00</string>
     <string name="name_working">%1$s working</string>
     <string name="no_answer">No answer yet. Is Jeeves open on the phone?</string>
+    <string name="switches_here">Switches here</string>
+    <string name="switches">Switches</string>
+    <string name="switches_tile">Jeeves switches</string>
+    <string name="all_switches">All switches</string>
+    <string name="away_favourites">Away · favourites</string>
+    <string name="no_switches">No switches for this place yet. Pin some in Jeeves on the phone.</string>
+    <string name="no_switches_tile">Open to load the switches here</string>
+    <string name="unavailable">Unavailable</string>
+    <string name="asks_first">Asks before off</string>
+    <string name="switch_off_q">Switch off %1$s?</string>
+    <string name="switch_off_why">This may cut power to something the house depends on.</string>
+    <string name="switch_off">Switch off</string>
+    <string name="cancel">Cancel</string>
+    <string name="allow_location">Allow location so the GPS in this watch can tell Home Assistant where you are</string>
+    <string name="allow_background_location">Allow location \"all the time\" to report every 15 minutes</string>
+    <string name="location_off">Location is off for Jeeves</string>
+    <string name="gps_looking">Looking for a GPS fix…</string>
+    <string name="no_gps_fix">No GPS fix (indoors?). Home Assistant keeps the last one.</string>
+    <string name="gps_sent">Watch GPS sent to Home Assistant (±%1$d m)</string>
 </resources>

@@ -72,18 +72,21 @@ class WatchAskWorker @AssistedInject constructor(
     }
 
     /** Expedited work needs this before Android 12; later versions run it as an expedited job. */
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Watch questions", NotificationManager.IMPORTANCE_LOW))
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Answering your watch")
-            .setOngoing(true)
-            .build()
-        return ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-    }
+    override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(applicationContext)
 
     companion object {
+        /** Expedited work needs a notification before Android 12; shared with [WatchHaWorker]. */
+        fun foregroundInfo(context: Context): ForegroundInfo {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Watch questions", NotificationManager.IMPORTANCE_LOW))
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
+                .setContentTitle("Answering your watch")
+                .setOngoing(true)
+                .build()
+            return ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        }
+
         const val KEY_NODE = "watch_node"
         const val KEY_QUESTION = "watch_question"
         const val UNIQUE_NAME = "jeeves.watch.ask"

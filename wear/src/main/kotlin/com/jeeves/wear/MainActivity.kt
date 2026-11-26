@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.speech.RecognizerIntent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,6 +43,8 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.Button
 import androidx.wear.compose.material.ButtonDefaults
+import androidx.wear.compose.material.Chip
+import androidx.wear.compose.material.ChipDefaults
 import androidx.wear.compose.material.CircularProgressIndicator
 import androidx.wear.compose.material.Icon
 import androidx.wear.compose.material.MaterialTheme
@@ -96,12 +99,56 @@ class MainActivity : ComponentActivity() {
                         else -> listen.launch(typed())
                     }
                 }
+                // Switches for the place you are in (the phone picks the place and the list).
+                var showSwitches by remember { mutableStateOf(false) }
+                var confirming by remember { mutableStateOf<HomeSwitch?>(null) }
+                var gpsNote by remember { mutableStateOf<String?>(null) }
+                var permTick by remember { mutableIntStateOf(0) }
+                fun reportGps() {
+                    scope.launch {
+                        gpsNote = getString(R.string.gps_looking)
+                        gpsNote = WatchGps.report(this@MainActivity)
+                        WatchGps.schedule(this@MainActivity)
+                    }
+                }
+                val fineLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+                    permTick++
+                    if (WatchGps.allowed(this@MainActivity)) reportGps()
+                }
+                val backgroundLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+                    permTick++
+                    WatchGps.schedule(this@MainActivity)
+                }
+                fun tap(s: HomeSwitch, on: Boolean) {
+                    if (!on && s.ask) confirming = s else scope.launch { PhoneSwitches.set(this@MainActivity, s, on, confirmed = false) }
+                }
+                fun openSwitches() {
+                    showSwitches = true
+                    Switches.loadCached(this@MainActivity)
+                    scope.launch { PhoneSwitches.refresh(this@MainActivity) }
+                    if (WatchGps.allowed(this@MainActivity)) reportGps()
+                }
+                BackHandler(enabled = showSwitches) { if (confirming != null) confirming = null else showSwitches = false }
+                // The phone never sent a list: say so instead of spinning.
+                LaunchedEffect(Switches.loading) {
+                    if (!Switches.loading) return@LaunchedEffect
+                    delay(SWITCHES_WAIT_MS)
+                    if (Switches.loading) { Switches.loading = false; Switches.error = getString(R.string.no_answer) }
+                }
                 LaunchedEffect(Unit) { Phone.loadStatus(this@MainActivity) }
                 // Each launch intent once, also when the app was already open (the tile's mic, a typed question).
                 LaunchedEffect(launches) {
                     if (intent.getBooleanExtra(EXTRA_LISTEN, false)) { intent.removeExtra(EXTRA_LISTEN); ask() }
                     // `adb shell am start -n com.jeeves.app.debug/com.jeeves.wear.MainActivity --es ask "…"` tests without speaking.
                     intent.getStringExtra(EXTRA_ASK)?.takeIf { it.isNotBlank() }?.let { intent.removeExtra(EXTRA_ASK); send(it) }
+                    if (intent.getBooleanExtra(EXTRA_SWITCHES, false)) { intent.removeExtra(EXTRA_SWITCHES); openSwitches() }
+                    // A tile chip: flip that switch (an ask-first switch going off opens the question instead).
+                    intent.getStringExtra(EXTRA_TOGGLE)?.takeIf { it.isNotBlank() }?.let { id ->
+                        val to = intent.getBooleanExtra(EXTRA_TO, true)
+                        intent.removeExtra(EXTRA_TOGGLE); intent.removeExtra(EXTRA_TO)
+                        openSwitches()
+                        Switches.items.firstOrNull { it.id == id }?.let { tap(it, to) }
+                    }
                 }
                 // The phone never answered (Jeeves killed, or the link dropped mid-turn): say so instead of spinning forever.
                 // Before the phone confirms it has the question that's a short wait; after, a turn may run minutes.
@@ -117,7 +164,37 @@ class MainActivity : ComponentActivity() {
                         checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
                     ) notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 }
+                if (showSwitches) {
+                    val note: String?
+                    val action: (() -> Unit)?
+                    // Read so a permission answer redraws this.
+                    check(permTick >= 0)
+                    when {
+                        !WatchGps.allowed(this@MainActivity) -> {
+                            note = getString(R.string.allow_location)
+                            action = { fineLocation.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)) }
+                        }
+                        !WatchGps.allowedInBackground(this@MainActivity) -> {
+                            note = getString(R.string.allow_background_location)
+                            action = { backgroundLocation.launch(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) }
+                        }
+                        else -> { note = gpsNote; action = null }
+                    }
+                    SwitchesScreen(
+                        confirming = confirming,
+                        onTap = ::tap,
+                        onConfirm = { yes ->
+                            val s = confirming
+                            confirming = null
+                            if (yes && s != null) scope.launch { PhoneSwitches.set(this@MainActivity, s, on = false, confirmed = true) }
+                        },
+                        locationNote = note,
+                        onLocation = action,
+                    )
+                    return@MaterialTheme
+                }
                 Screen(
+                    onSwitches = ::openSwitches,
                     speak = speak,
                     onSpeak = { speak = it; Prefs.setSpeak(this@MainActivity, it); if (!it) Speaker.reset() },
                     onAsk = { Speaker.reset(); ask() },
@@ -138,6 +215,10 @@ class MainActivity : ComponentActivity() {
         @Volatile var visible = false
         const val EXTRA_LISTEN = "listen"
         const val EXTRA_ASK = "ask"
+        const val EXTRA_SWITCHES = "switches"
+        const val EXTRA_TOGGLE = "toggle"
+        const val EXTRA_TO = "to"
+        private const val SWITCHES_WAIT_MS = 40_000L
         /** No word from the phone at all: the message never got there. */
         private const val UNHEARD_MS = 30_000L
         /** The phone has it but went silent: past the compute relay's 190 s attempt plus a retry. */
@@ -146,7 +227,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Screen(speak: Boolean, onSpeak: (Boolean) -> Unit, onAsk: () -> Unit, onType: () -> Unit) {
+private fun Screen(onSwitches: () -> Unit, speak: Boolean, onSpeak: (Boolean) -> Unit, onAsk: () -> Unit, onType: () -> Unit) {
     val list = rememberScalingLazyListState()
     Scaffold(timeText = { TimeText() }) {
         ScalingLazyColumn(Modifier.fillMaxWidth(), state = list, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -167,6 +248,10 @@ private fun Screen(speak: Boolean, onSpeak: (Boolean) -> Unit, onAsk: () -> Unit
             WatchState.error?.let { e -> item { Text(e, fontSize = 12.sp, color = ErrorRed, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp)) } }
             if (WatchState.question == null) WatchState.nextTitle?.let { t ->
                 item { Text(stringResource(R.string.next, nextLine(t, WatchState.nextAt)), fontSize = 12.sp, color = Muted, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 16.dp)) }
+            }
+            item {
+                Chip(onClick = onSwitches, label = { Text(stringResource(R.string.switches_here), fontSize = 13.sp) },
+                    colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
             }
             item {
                 ToggleChip(checked = speak, onCheckedChange = onSpeak, label = { Text(stringResource(R.string.read_aloud), fontSize = 12.sp) },

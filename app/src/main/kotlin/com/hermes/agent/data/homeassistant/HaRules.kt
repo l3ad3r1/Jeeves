@@ -11,7 +11,9 @@ object HaSafety {
      * one of these as a whole word (or word sequence) asks before turning off. Whole words, so "pi"
      * means a Raspberry Pi, not "Spider" or "Pipe".
      */
-    val PROTECTED_WORDS: List<String> = listOf("home assistant", "brains", "router", "interloper", "pi")
+    // "ups": the strip's "Channel 3 UPS" socket is the router hub's UPS outlet under its cloud name
+    // (the local integration calls the same outlet "...APC UPS (Legion, router hub)").
+    val PROTECTED_WORDS: List<String> = listOf("home assistant", "brains", "router", "interloper", "pi", "ups")
 
     /** Domains whose turn-off is guarded by [PROTECTED_WORDS]. */
     private val GUARDED_DOMAINS = setOf("switch")

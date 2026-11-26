@@ -13,6 +13,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.Text
 import com.hermes.agent.data.hamobile.haLinkText
 import com.hermes.agent.data.hamobile.haLocationHint
@@ -48,6 +51,10 @@ internal object HaMobileText {
     const val REMOVE = "Remove registration"
     const val SEND_NOW = "Send location now"
     const val RECONNECT = "Reconnect"
+    const val LIVE_LINK = "Live link (instant notifications)"
+    const val LIVE_LINK_HINT = "Keeps a connection open so Home Assistant notifications reach Jeeves instantly. " +
+        "Android then shows a permanent notification. Off: location and Wi-Fi still report every 15 minutes, " +
+        "but Home Assistant cannot send notifications to Jeeves."
     const val GRANT = "Allow location and notifications"
     const val BG_TITLE = "Allow location all the time"
     const val BG_BODY = "To keep your arrive and leave automations working while Jeeves is closed, Android needs " +
@@ -158,14 +165,23 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                         modifier = Modifier.fillMaxWidth(),
                     ) { ButtonLabel(HaMobileText.GRANT) }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(HaMobileText.LIVE_LINK, style = MaterialTheme.typography.bodyLarge)
+                        Text(HaMobileText.LIVE_LINK_HINT, style = MaterialTheme.typography.bodySmall, color = muted)
+                    }
+                    Switch(checked = state.liveLink, onCheckedChange = viewModel::setLiveLink)
+                }
                 OutlinedButton(
                     onClick = viewModel::sendLocationNow,
                     modifier = Modifier.fillMaxWidth(),
                 ) { ButtonLabel(HaMobileText.SEND_NOW) }
-                OutlinedButton(
-                    onClick = viewModel::reconnect,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { ButtonLabel(HaMobileText.RECONNECT) }
+                if (state.liveLink) {
+                    OutlinedButton(
+                        onClick = viewModel::reconnect,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { ButtonLabel(HaMobileText.RECONNECT) }
+                }
                 OutlinedButton(
                     onClick = viewModel::unregister,
                     modifier = Modifier.fillMaxWidth(),
@@ -195,12 +211,14 @@ fun HaMobileSection(viewModel: HaMobileViewModel = hiltViewModel()) {
                     color = muted,
                 )
                 Text(
-                    text = "Notification channel: " + haLinkText(state.link, System.currentTimeMillis()) +
+                    text = if (!state.liveLink) "Notification channel: off (live link is off)" else
+                        "Notification channel: " + haLinkText(state.link, System.currentTimeMillis()) +
                         (if (state.lastLinkAt > 0) ", last confirmed ${clock(state.lastLinkAt)}" else "") +
                         if (state.lastNotificationAt > 0) ", last notification ${clock(state.lastNotificationAt)}" else ", none received yet",
                     style = MaterialTheme.typography.bodySmall,
                     color = muted,
                 )
+                viewModel.watchStatus()?.let { Text(text = it, style = MaterialTheme.typography.bodySmall, color = muted) }
                 haLocationHint(permissions.fineLocation, permissions.backgroundLocation)?.let { hint ->
                     Text(text = hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }

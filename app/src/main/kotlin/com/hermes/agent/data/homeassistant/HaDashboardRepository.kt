@@ -199,7 +199,11 @@ class HaDashboardRepository @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HaCommandException) {
-                return Outcome.Fatal("Home Assistant refused to share its devices (${e.code}). The saved token needs administrator rights.")
+                // Only "unauthorized" is about the token; anything else (id_reuse was one) is our bug or HA's, not the user's.
+                return Outcome.Fatal(
+                    if (e.code == "unauthorized") "Home Assistant refused to share its devices (unauthorized). The saved token needs administrator rights."
+                    else "Home Assistant refused to share its devices (${e.code}).",
+                )
             } catch (e: Exception) {
                 return Outcome.Dropped("The connection to Home Assistant dropped while loading.", null)
             }

@@ -49,6 +49,8 @@ object HaMobileJson {
         manufacturer: String,
         model: String,
         osVersion: String,
+        /** False for a device that never opens the push WebSocket (the watch reports through the phone). */
+        pushChannel: Boolean = true,
     ): JsonObject = buildJsonObject {
         put("app_id", APP_ID)
         put("app_name", APP_NAME)
@@ -61,7 +63,7 @@ object HaMobileJson {
         put("os_version", osVersion)
         put("supports_encryption", false)
         // Local push over the WebSocket: no Firebase, no push_url.
-        put("app_data", buildJsonObject { put("push_websocket_channel", true) })
+        if (pushChannel) put("app_data", buildJsonObject { put("push_websocket_channel", true) })
     }
 
     /**

@@ -54,7 +54,7 @@ class EvolutionNotifier @Inject constructor(
         val nm = manager()
         val intent = contentIntent()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
@@ -107,7 +107,7 @@ class EvolutionNotifier @Inject constructor(
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle(title)
             .setContentText("Refined from how you actually used them. Tap to review; Refine skills → History restores any earlier version.")
             .setStyle(

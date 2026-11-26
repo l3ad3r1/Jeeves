@@ -69,7 +69,7 @@ class HaMobileLocationWorker @AssistedInject constructor(
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Home Assistant location", NotificationManager.IMPORTANCE_LOW))
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle("Updating your location in Home Assistant")
             .setOngoing(true)
             .build()
@@ -109,11 +109,15 @@ class HaMobileScheduler(
 
     /** Re-applies the registration (cold start, boot, app update, a permission just granted). */
     fun apply() {
+        // A channel left by a test build that tried to hide the link notification (2026-11-26).
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.deleteNotificationChannel("jeeves_ha_link_hidden")
+        }
         if (store.registered) {
             val periodic = PeriodicWorkRequestBuilder<HaMobileLocationWorker>(HaMobileLocationWorker.PERIODIC_MINUTES, TimeUnit.MINUTES).build()
             workManager.enqueueUniquePeriodicWork(HaMobileLocationWorker.UNIQUE_PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, periodic)
             locations.startUpdates()
-            HaMobileService.start(context)
+            if (store.liveLink) HaMobileService.start(context) else HaMobileService.stop(context)
         } else {
             workManager.cancelUniqueWork(HaMobileLocationWorker.UNIQUE_PERIODIC)
             workManager.cancelUniqueWork(HaMobileLocationWorker.UNIQUE_EVENT)
@@ -129,7 +133,7 @@ class HaMobileScheduler(
      * which case the user is told to open Jeeves.
      */
     fun ensureService() {
-        if (store.registered) HaMobileService.ensureRunning(context)
+        if (store.registered && store.liveLink) HaMobileService.ensureRunning(context)
     }
 
     /** An expedited report now. KEEP: a run already queued or running reads the freshest fix anyway. */

@@ -68,7 +68,7 @@ class ApprovalNotifier @Inject constructor(
             ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE) }
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle("Jeeves needs your OK")
             .setContentText(text)
             .setStyle(
