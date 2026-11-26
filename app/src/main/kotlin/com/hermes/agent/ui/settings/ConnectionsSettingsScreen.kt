@@ -133,6 +133,9 @@ fun ConnectionsSettingsScreen(
                 onTestConnection = viewModel::testRemoteGatewayConnection,
             )
 
+            SectionHeader(text = "Post Office mail")
+            PostOfficeFeedSection()
+
             SectionHeader(text = "MCP servers")
             McpServersSection()
         }
