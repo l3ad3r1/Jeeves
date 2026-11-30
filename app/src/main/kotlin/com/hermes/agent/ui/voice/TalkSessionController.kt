@@ -452,6 +452,10 @@ class TalkSessionController @Inject constructor(
                 if (detected) {
                     android.util.Log.i("TalkMode", "barge-in: rms ${detector.loudest.toInt()} over threshold ${detector.threshold.toInt()} (echo ${detector.echo.toInt()})")
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Speech ended or moved on and the monitor was stopped: normal, not a failure. Logged as
+                // one once barge-in stopped misfiring and the monitor ran to the end of each reply.
+                throw e
             } catch (t: Throwable) {
                 Timber.tag("TalkMode").w(t, "Barge-in monitor failed; continuing without voice interruption")
             } finally {
