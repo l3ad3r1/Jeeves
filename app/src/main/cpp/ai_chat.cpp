@@ -431,11 +431,18 @@ static void reset_long_term_states(Slot &slot, Lane &lane, const bool clear_kv_c
  * - take half of the last (system_prompt_position - system_prompt_position) tokens
  * - recompute the logits in batches
  */
-static void shift_context(Slot &slot, Lane &lane) {
+static bool shift_context(Slot &slot, Lane &lane) {
     const int n_discard = (lane.current_position - lane.system_prompt_position) / 2;
     LOGi("%s: lane %d discarding %d tokens", __func__, lane.id, n_discard);
-    llama_memory_seq_rm(llama_get_memory(slot.context), lane.id,
-                        lane.system_prompt_position, lane.system_prompt_position + n_discard);
+    // A recurrent or hybrid model (WePocketModel / Qwen3.5: Gated DeltaNet layers) keeps a running state
+    // that cannot drop a middle span, and llama_memory_seq_rm says so by returning false. Shifting anyway
+    // left the state describing tokens that were gone, so the rest of the reply was garbage. Report it and
+    // let the caller end the reply instead.
+    if (!llama_memory_seq_rm(llama_get_memory(slot.context), lane.id,
+                             lane.system_prompt_position, lane.system_prompt_position + n_discard)) {
+        LOGw("%s: lane %d cannot drop part of its history (recurrent model); not shifting", __func__, lane.id);
+        return false;
+    }
     llama_memory_seq_add(llama_get_memory(slot.context), lane.id,
                          lane.system_prompt_position + n_discard, lane.current_position, -n_discard);
     lane.current_position -= n_discard;
@@ -453,6 +460,7 @@ static void shift_context(Slot &slot, Lane &lane) {
         lane.cached_tokens.clear();
     }
     LOGi("%s: Context shifting done! Current position: %d", __func__, lane.current_position);
+    return true;
 }
 
 static std::string chat_add_and_format(Slot &slot, Lane &lane, const std::string &role, const std::string &content) {
@@ -523,7 +531,7 @@ static int decode_tokens_in_batches(
         // Shift context if current batch cannot fit into the context
         if (lane.current_position + cur_batch_size >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
             LOGw("%s: Current batch won't fit into lane %d! Shifting...", __func__, lane.id);
-            shift_context(slot, lane);
+            if (!shift_context(slot, lane)) return 1;
         }
 
         // Add tokens to the batch with proper positions
@@ -637,8 +645,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // everything up to the splice is already computed, and only the tail plus
     // the close have to be decoded. A different conversation shares no prefix and
     // falls back to a full prefill on its own.
-    const int n_reused = (int) common_prefix_length(lane.cached_tokens, system_tokens);
-    llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, n_reused, -1);
+    int n_reused = (int) common_prefix_length(lane.cached_tokens, system_tokens);
+    // A recurrent or hybrid model cannot rewind its running state to a mid-sequence point, and
+    // llama_memory_seq_rm returns false. Decoding only the tail on top of the old state then mixed the
+    // previous turn into this one. Start the lane from empty instead: a full prefill, but a correct one.
+    if (!llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, n_reused, -1)) {
+        LOGw("%s: lane %d cannot reuse a %d-token prefix (recurrent model); full prefill", __func__, lane.id, n_reused);
+        llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, -1, -1);
+        n_reused = 0;
+    }
     lane.cached_tokens.resize(n_reused);
     lane.current_position = n_reused;
 
@@ -805,7 +820,8 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
     // Infinite text generation via context shifting
     if (lane.current_position >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
         LOGw("%s: Lane %d full! Shifting...", __func__, lane.id);
-        shift_context(slot, lane);
+        // A model whose history cannot be shifted ends the reply here rather than continue on a bad state.
+        if (!shift_context(slot, lane)) return nullptr;
     }
 
     // Stop if reaching the marked position
