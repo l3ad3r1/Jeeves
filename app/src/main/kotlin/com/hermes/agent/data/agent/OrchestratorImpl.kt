@@ -2,6 +2,7 @@ package com.hermes.agent.data.agent
 
 import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
+import com.hermes.agent.domain.llm.LlmProvider
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.data.llm.RoutingContext
@@ -117,10 +118,28 @@ class OrchestratorImpl @Inject constructor(
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
     /** Voice turns: a provider proven clearly faster than the routed one, tried first (see VoiceSpeed). */
     private val voiceProviderChooser: VoiceProviderChooser? = null,
+    /** Voice turns with tools: the on-device tool caller is tried ahead of the voice pick (see ToolCallerFirst). */
+    private val voiceToolCaller: com.hermes.agent.data.llm.ToolCallerLlmProvider? = null,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
     private val learningScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    /**
+     * A spoken turn that offers tools: [voicePick] with the on-device tool caller tried first, when the
+     * tool caller is switched on and its model is present. The voice choice replaces the router's chain,
+     * which was the only place the tool caller led, so without this a spoken "wake me up at 6:30" never
+     * reached it (seen on the S24U, 2026-11-30). When the router's own chain survived (it already leads
+     * with the tool caller), it is left as it is.
+     */
+    private suspend fun toolCallerFirstForVoice(voicePick: LlmProvider): LlmProvider {
+        val toolCaller = voiceToolCaller ?: return voicePick
+        if (voicePick.name == toolCaller.name) return voicePick
+        val enabled = runCatching { settingsRepository.current().onDeviceToolCallerEnabled }.getOrDefault(false)
+        if (!enabled || !runCatching { toolCaller.isAvailable() }.getOrDefault(false)) return voicePick
+        JeevesTiming.log("voice turn: on-device tool caller first, then ${voicePick.name}")
+        return ToolCallerFirst(toolCaller, voicePick)
+    }
 
     override fun run(
         conversationId: String,
@@ -485,7 +504,7 @@ class OrchestratorImpl @Inject constructor(
                 }
             } else null
             val decision = if (quick != null) RoutingDecision.Ready(quick, "voice turn: proven fast provider") else pick()
-            val provider = when (decision) {
+            val voicePick = when (decision) {
                 is RoutingDecision.Ready -> if (voiceTurn && quick == null) {
                     // A spoken turn waits in silence: take the provider that has proven fastest.
                     voiceProviderChooser?.choose(decision.provider) ?: decision.provider
@@ -503,6 +522,7 @@ class OrchestratorImpl @Inject constructor(
                     return@channelFlow
                 }
             }
+            val provider = if (voiceTurn && tools.isNotEmpty()) toolCallerFirstForVoice(voicePick) else voicePick
             AgentActivity.setPhase(AgentPhase.THINKING)
             lastModel = provider.model
             // Messages plus the tool schemas sent with them: with 30-odd tools the schemas are most
