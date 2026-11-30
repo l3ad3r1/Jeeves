@@ -448,7 +448,10 @@ class OrchestratorImpl @Inject constructor(
             }
             val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction
             val voiceBlock = if (coroutineContext[VoiceTurn.Key] != null) VoiceTurn.CONTEXT_BLOCK else ""
-            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock
+            // The date and a weather-tool hint ride in the per-turn block, never the cached stable one.
+            val timeBlock = currentTimeBlock()
+            val weatherBlock = weatherToolHint(userMessage, tools.mapTo(HashSet()) { it.name })
+            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock + timeBlock + weatherBlock
             // A persona chat is replayed to a small model as history, so what it once said badly
             // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
             // ran; it was stored as if it were an answer) made the Chief answer the next request
@@ -747,3 +750,29 @@ internal fun withCompletedWork(reason: String, completedWork: List<String>): Str
     val names = completedWork.distinct().joinToString(", ")
     return "$reason\n\nThis ran first and did take effect: $names."
 }
+
+/**
+ * The local date and time for the turn. Without it the cloud model called get_current_datetime first
+ * on every morning briefing ("todos due today") just to learn what today was: a whole extra round.
+ * Minute precision, in the per-turn block so the cached stable prefix is untouched.
+ */
+internal fun currentTimeBlock(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String {
+    val text = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH))
+    return "\n\n## Right now\nLocal date and time: $text (${now.zone.id}). Use this for today, tomorrow and the " +
+        "time; do not call a tool only to learn the date or time."
+}
+
+/**
+ * Asked about the weather, the cloud model searched the web and then fetched a page (two slow rounds)
+ * although weather_get answers current conditions in one. Added only when the message is about the
+ * weather and weather_get is offered. Forecasts and advisories, which weather_get does not give, may
+ * still use web search.
+ */
+internal fun weatherToolHint(userMessage: String, toolNames: Set<String>): String =
+    if ("weather_get" in toolNames && WEATHER_WORDS.containsMatchIn(userMessage)) {
+        "\n\n## Weather\nFor current weather, temperature, conditions or humidity, call weather_get with the city: " +
+            "one step. Use web_search only if weather_get fails or the question needs something it does not " +
+            "give, such as a multi-day forecast or an official advisory."
+    } else ""
+
+private val WEATHER_WORDS = Regex("""\b(weather|temperature|temp|hot|cold|humid(ity)?|rain(ing|y)?|sunny|cloudy|mausam)\b""", RegexOption.IGNORE_CASE)
