@@ -114,22 +114,6 @@ class TalkSessionController @Inject constructor(
         private const val VAD_SAMPLE_RATE = 16_000
         private const val VAD_FRAME_SAMPLES = 512
 
-        /**
-         * Consecutive frames above the echo threshold before playback is cut. A frame is a ~32 ms
-         * read plus a 30 ms pause, so this is ~350 ms of sustained speech: a cough or a click, or
-         * a burst of the assistant's own voice through the speaker, does not interrupt it.
-         */
-        private const val SPEECH_FRAMES_TO_TRIGGER = 6
-
-        /** Frames (~60 ms each with the read pause) measured at the start of playback as its echo. */
-        private const val CALIBRATION_FRAMES = 8
-
-        /** The user must be this many times louder than Jeeves's echo to interrupt. */
-        private const val ECHO_MARGIN = 2.5
-
-        /** Never interrupt below this RMS, whatever the echo measured. */
-        private const val MIN_BARGE_IN_RMS = 800.0
-
         /** Spoken thoughts per answer at most: enough to feel present, not a running commentary. */
         private const val MAX_THOUGHTS = 2
 
@@ -405,7 +389,7 @@ class TalkSessionController @Inject constructor(
      * stops and the interruption timestamp is noted for the next prompt").
      *
      * A short RMS window is enough and far cheaper than a second recogniser.
-     * [SPEECH_FRAMES_TO_TRIGGER] consecutive speech frames guard against the
+     * [BargeInDetector]'s run of consecutive speech frames guards against the
      * assistant's own voice leaking back through the speaker.
      */
     private fun startBargeInMonitoring() {
@@ -448,26 +432,15 @@ class TalkSessionController @Inject constructor(
                 // Calibrate first: how loud Jeeves's own voice comes back into the mic while it plays.
                 // Only sound well above that echo, held for a while, counts as the user talking over it.
                 val frame = ShortArray(VAD_FRAME_SAMPLES)
-                var speechFrames = 0
-                var calibrated = 0
-                var echo = 0.0
-                var threshold = Double.MAX_VALUE
-                var loudest = 0.0
+                val detector = BargeInDetector()
                 try {
                     while (isActive && _state.value == TalkState.SPEAKING && !detected) {
                         val read = record.read(frame, 0, frame.size)
                         if (read > 0) {
-                            val rms = vad.computeRms(frame, read)
-                            if (calibrated < CALIBRATION_FRAMES) {
-                                echo = maxOf(echo, rms)
-                                if (++calibrated == CALIBRATION_FRAMES) {
-                                    threshold = maxOf(MIN_BARGE_IN_RMS, echo * ECHO_MARGIN)
-                                }
-                            } else if (rms >= threshold) {
-                                loudest = maxOf(loudest, rms)
-                                if (++speechFrames >= SPEECH_FRAMES_TO_TRIGGER) detected = true
-                            } else {
-                                speechFrames = 0
+                            val wasCalibrated = detector.isCalibrated
+                            detected = detector.onFrame(vad.computeRms(frame, read))
+                            if (!wasCalibrated && detector.isCalibrated) {
+                                android.util.Log.i("TalkMode", "barge-in calibrated: echo ${detector.echo.toInt()}, threshold ${detector.threshold.toInt()} after ${detector.waited} frames")
                             }
                         }
                         delay(30)
@@ -477,7 +450,7 @@ class TalkSessionController @Inject constructor(
                     runCatching { ns?.release() }
                 }
                 if (detected) {
-                    android.util.Log.i("TalkMode", "barge-in: rms ${loudest.toInt()} over threshold ${threshold.toInt()} (echo ${echo.toInt()})")
+                    android.util.Log.i("TalkMode", "barge-in: rms ${detector.loudest.toInt()} over threshold ${detector.threshold.toInt()} (echo ${detector.echo.toInt()})")
                 }
             } catch (t: Throwable) {
                 Timber.tag("TalkMode").w(t, "Barge-in monitor failed; continuing without voice interruption")
