@@ -12,6 +12,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import com.hermes.agent.domain.repository.MemoryRepository
 import com.hermes.agent.util.DispatcherProvider
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.awaitCancellation
@@ -46,8 +47,21 @@ class ChatRepositoryInterruptTest {
         assertTrue(saved.single().content.contains("interrupted"))
     }
 
+    @Test
+    fun `a greeting is not preceded by a summary of the older chat`() = runTest {
+        val compressor = mockk<ConversationCompressor> { coEvery { brief(any(), any()) } returns null }
+
+        runInterruptedTurn(emptyList(), "Hi", compressor)
+        coVerify(exactly = 0) { compressor.brief(any(), any()) }
+
+        runInterruptedTurn(emptyList(), "what did we decide about the trip", compressor)
+        coVerify(exactly = 1) { compressor.brief(any(), any()) }
+    }
+
     private suspend fun kotlinx.coroutines.test.TestScope.runInterruptedTurn(
         tokensBeforeCancel: List<String>,
+        text: String = "what is on my list",
+        compressor: ConversationCompressor = mockk { coEvery { brief(any(), any()) } returns null },
     ): List<Message> {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val dispatchers = mockk<DispatcherProvider> {
@@ -70,9 +84,6 @@ class ChatRepositoryInterruptTest {
                 awaitCancellation()
             }
         }
-        val compressor = mockk<ConversationCompressor> {
-            coEvery { brief(any(), any()) } returns null
-        }
         val repo = ChatRepositoryImpl(
             conversationRepository = conversations,
             memoryRepository = mockk<MemoryRepository>(relaxed = true),
@@ -84,7 +95,7 @@ class ChatRepositoryInterruptTest {
         )
 
         val job = launch {
-            repo.sendMessageOrchestrated("c1", "hello", ExecutionOrigin.INTERACTIVE).collect {}
+            repo.sendMessageOrchestrated("c1", text, ExecutionOrigin.INTERACTIVE).collect {}
         }
         advanceUntilIdle()
         job.cancel()

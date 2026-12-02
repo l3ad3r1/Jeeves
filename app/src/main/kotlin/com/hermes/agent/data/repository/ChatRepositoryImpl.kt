@@ -49,6 +49,7 @@ class ChatRepositoryImpl @Inject constructor(
     private val imageAttachments: com.hermes.agent.data.tools.ImageAttachments? = null,
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
     private val messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore? = null,
+    private val localBotStore: com.hermes.agent.data.local.LocalBotStore? = null,
 ) : ChatRepository {
 
     /**
@@ -243,7 +244,12 @@ class ChatRepositoryImpl @Inject constructor(
             budgetTokens = historyBudget ?: ContextWindowPlanner.DEFAULT_BUDGET_TOKENS,
             maxMessages = historyMessageLimit(historyBudget),
         )
-        val brief = compressor.brief(
+        // A greeting or thank-you is answered from the last few turns only (the orchestrator drops
+        // the brief), and writing it was a whole model call, 16 s on the phone, ahead of "Hi".
+        val skipBrief = com.hermes.agent.data.agent.isSmallTalk(content) &&
+            localBotStore?.isLocalBot(conversationId) != true &&
+            localBotStore?.isChiefOfBots(conversationId) != true
+        val brief = if (skipBrief) null else compressor.brief(
             conversationId,
             older.map { LlmMessage(role = it.role.wireName, content = it.content) },
         )
