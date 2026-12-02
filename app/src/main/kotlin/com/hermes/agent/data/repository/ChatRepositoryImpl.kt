@@ -1,5 +1,7 @@
 package com.hermes.agent.data.repository
 
+import com.hermes.agent.util.runCatchingCancellable
+import com.hermes.agent.data.llm.RoutingContext
 import com.hermes.agent.data.llm.ContextWindowPlanner
 import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
@@ -249,10 +251,18 @@ class ChatRepositoryImpl @Inject constructor(
         val skipBrief = com.hermes.agent.data.agent.isSmallTalk(content) &&
             localBotStore?.isLocalBot(conversationId) != true &&
             localBotStore?.isChiefOfBots(conversationId) != true
-        val brief = if (skipBrief) null else compressor.brief(
-            conversationId,
-            older.map { LlmMessage(role = it.role.wireName, content = it.content) },
-        )
+        val olderMessages = older.map { LlmMessage(role = it.role.wireName, content = it.content) }
+        // On the phone's own model a summary is a second slow inference: answer from what is
+        // already summarised and bring the summary up to date after the reply.
+        val briefAfterReply = !skipBrief && runCatchingCancellable {
+            val decision = router.route(listOf(LlmMessage("user", content)), RoutingContext())
+            (decision as? RoutingDecision.Ready)?.provider?.isOnDevice == true
+        }.getOrDefault(false)
+        val brief = when {
+            skipBrief -> null
+            briefAfterReply -> compressor.briefWithoutInference(conversationId, olderMessages)
+            else -> compressor.brief(conversationId, olderMessages)
+        }
         val llmMessages = buildList {
             // Orchestrator supplies its own system prompt per agent, so we
             // only include conversation turns (plus the earlier-context brief).
@@ -337,6 +347,10 @@ class ChatRepositoryImpl @Inject constructor(
                     }
                 }
             }
+        }
+
+        if (briefAfterReply && replyCompleted) {
+            backgroundScope.launch { runCatchingCancellable { compressor.brief(conversationId, olderMessages) } }
         }
     }
         .catch { t ->

@@ -3,6 +3,7 @@ package com.hermes.agent.data.repository
 import com.hermes.agent.data.chat.ReasoningStore
 import com.hermes.agent.data.llm.ConversationCompressor
 import com.hermes.agent.data.llm.LlmRouter
+import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.domain.agent.Orchestrator
 import com.hermes.agent.domain.agent.OrchestratorEvent
 import com.hermes.agent.domain.agent.ExecutionOrigin
@@ -58,10 +59,25 @@ class ChatRepositoryInterruptTest {
         coVerify(exactly = 1) { compressor.brief(any(), any()) }
     }
 
+    @Test
+    fun `on the phone's own model the reply does not wait for a summary`() = runTest {
+        val compressor = mockk<ConversationCompressor>(relaxed = true)
+        val onDevice = mockk<LlmRouter> {
+            coEvery { route(any(), any()) } returns
+                RoutingDecision.Ready(mockk(relaxed = true) { every { isOnDevice } returns true }, "test")
+        }
+
+        runInterruptedTurn(emptyList(), "what did we decide about the trip", compressor, onDevice)
+
+        io.mockk.verify(exactly = 1) { compressor.briefWithoutInference(any(), any()) }
+        coVerify(exactly = 0) { compressor.brief(any(), any()) }
+    }
+
     private suspend fun kotlinx.coroutines.test.TestScope.runInterruptedTurn(
         tokensBeforeCancel: List<String>,
         text: String = "what is on my list",
         compressor: ConversationCompressor = mockk { coEvery { brief(any(), any()) } returns null },
+        llmRouter: LlmRouter = mockk(relaxed = true),
     ): List<Message> {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val dispatchers = mockk<DispatcherProvider> {
@@ -87,7 +103,7 @@ class ChatRepositoryInterruptTest {
         val repo = ChatRepositoryImpl(
             conversationRepository = conversations,
             memoryRepository = mockk<MemoryRepository>(relaxed = true),
-            router = mockk<LlmRouter>(relaxed = true),
+            router = llmRouter,
             orchestrator = orchestrator,
             compressor = compressor,
             dispatchers = dispatchers,
