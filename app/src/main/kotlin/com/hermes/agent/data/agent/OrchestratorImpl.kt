@@ -411,7 +411,7 @@ class OrchestratorImpl @Inject constructor(
             // ran web_search and scraped deepwiki.com instead of calling
             // mcp__deepwiki__ask_question. Names and one line each cost a few
             // hundred tokens against the several thousand deferring saves.
-            val deferredBlock = if (disclosure.isProgressiveDisclosureActive) {
+            val deferredBlock = if (disclosure.isProgressiveDisclosureActive && !generalOnDevice) {
                 buildString {
                     append("\n\n## Tools available through tool_search\n")
                     append(
