@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
+import com.hermes.agent.util.runCatchingCancellable
 import javax.inject.Singleton
 
 /**
@@ -261,14 +262,23 @@ class OrchestratorImpl @Inject constructor(
         // model reading them was most of a 21 s reply to "Hi". Bot threads keep their own rules.
         val smallTalk = isSmallTalk(userMessage) &&
             !localBotStore.isLocalBot(conversationId) && !localBotStore.isChiefOfBots(conversationId)
+        // A general question ("why is the sky blue") gets the same trim when the phone's own model
+        // will answer: memories, profile and old chat were most of what it had to read first.
+        val generalOnDevice = !smallTalk && com.hermes.agent.data.llm.isGeneralQuestion(userMessage) &&
+            !localBotStore.isLocalBot(conversationId) && !localBotStore.isChiefOfBots(conversationId) &&
+            runCatchingCancellable {
+                val probe = llmRouter.route(listOf(LlmMessage("user", userMessage)), RoutingContext())
+                (probe as? RoutingDecision.Ready)?.provider?.isOnDevice == true
+            }.getOrDefault(false)
+        val lean = smallTalk || generalOnDevice
         val (memories, ragContext, userModel, skillBlockDeferred) = coroutineScope {
             val memoriesJob = async {
-                if (smallTalk) return@async emptyList()
+                if (lean) return@async emptyList()
                 runCatching { memoryRepository.searchMemories(userMessage, limit = 15) }
                     .getOrDefault(emptyList())
             }
             val ragJob = async {
-                if (smallTalk) return@async ""
+                if (lean) return@async ""
                 runCatching { ragPipeline.buildContext(userMessage, maxChars = 3000) }
                     .getOrDefault("")
             }
@@ -290,7 +300,7 @@ class OrchestratorImpl @Inject constructor(
         JeevesTiming.log("context lookups (memory, RAG, user model, skills): ${JeevesTiming.since(contextStart)} ms")
 
         val memoryBlock = buildString {
-            if (userModel != null && !smallTalk) {
+            if (userModel != null && !lean) {
                 append("\n\n## User profile\n$userModel")
             }
             val regularMemories = memories.filter {
@@ -475,7 +485,7 @@ class OrchestratorImpl @Inject constructor(
                 BotThreads.baseOf(conversationId) == ChiefOfBots.THREAD && ChiefOfBots.looksLikeBotManagement(userMessage) ->
                     emptyList()
                 localBotStore.isLocalBot(conversationId) -> recentMessages.filterNot(::isRawToolCallReply)
-                smallTalk -> smallTalkHistory(recentMessages)
+                lean -> smallTalkHistory(recentMessages)
                 else -> recentMessages
             }
             val llmMessages = buildList {
