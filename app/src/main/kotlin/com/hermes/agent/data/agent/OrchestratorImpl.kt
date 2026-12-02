@@ -257,12 +257,18 @@ class OrchestratorImpl @Inject constructor(
         // the pre-first-token wait is the slowest one, not the sum of all four.
         AgentActivity.setPhase(AgentPhase.SEARCHING)
         val contextStart = System.currentTimeMillis()
+        // A greeting or a thank-you needs no tools, recall or long history, and on the phone's own
+        // model reading them was most of a 21 s reply to "Hi". Bot threads keep their own rules.
+        val smallTalk = isSmallTalk(userMessage) &&
+            !localBotStore.isLocalBot(conversationId) && !localBotStore.isChiefOfBots(conversationId)
         val (memories, ragContext, userModel, skillBlockDeferred) = coroutineScope {
             val memoriesJob = async {
+                if (smallTalk) return@async emptyList()
                 runCatching { memoryRepository.searchMemories(userMessage, limit = 15) }
                     .getOrDefault(emptyList())
             }
             val ragJob = async {
+                if (smallTalk) return@async ""
                 runCatching { ragPipeline.buildContext(userMessage, maxChars = 3000) }
                     .getOrDefault("")
             }
@@ -270,6 +276,7 @@ class OrchestratorImpl @Inject constructor(
                 runCatching { userModelService.currentModel() }.getOrNull()
             }
             val skillJob = async {
+                if (smallTalk) return@async ""
                 runCatching { skillMatcher.findRelevantSkill(userMessage) }
                     .getOrNull()
                     ?.let { skillMatcher.renderSkillBlock(it) }
@@ -352,6 +359,7 @@ class OrchestratorImpl @Inject constructor(
             // flagged as Chief of Bots (or the Chief's own thread), rather than to every
             // conversation of this role.
             val availableTools = when {
+                smallTalk -> emptyList()
                 // A persona chat is just a chat: offering the full catalogue to a small
                 // on-device model made it improvise calls to unrelated tools (desktop_bots,
                 // kanban) instead of answering. The Chief of Bots gets exactly one tool.
@@ -464,6 +472,7 @@ class OrchestratorImpl @Inject constructor(
                 BotThreads.baseOf(conversationId) == ChiefOfBots.THREAD && ChiefOfBots.looksLikeBotManagement(userMessage) ->
                     emptyList()
                 localBotStore.isLocalBot(conversationId) -> recentMessages.filterNot(::isRawToolCallReply)
+                smallTalk -> smallTalkHistory(recentMessages)
                 else -> recentMessages
             }
             val llmMessages = buildList {
@@ -732,6 +741,32 @@ private data class ContextLookups(
  * sent. When the step that follows fails, the user has to be told what already
  * happened, or they repeat an action that has already taken effect.
  */
+private val SMALL_TALK_CORE = setOf(
+    "hi", "hii", "hiii", "hello", "hey", "heya", "yo", "thanks", "thx", "thank", "morning", "afternoon",
+    "evening", "goodnight", "night", "bye", "goodbye",
+)
+private val SMALL_TALK_FILLER = setOf(
+    "good", "you", "so", "much", "very", "a", "lot", "there", "jeeves", "again", "for", "that", "the", "help",
+)
+
+/**
+ * True when the whole message is a greeting or a thank-you. "ok", "yes" and "sure" are left out on
+ * purpose: they often confirm an action, which then needs its tools.
+ */
+internal fun isSmallTalk(message: String): Boolean {
+    val words = message.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+    if (words.isEmpty() || words.size > 6) return false
+    val phrase = words.filterNot { it == "jeeves" }.joinToString(" ")
+    if (phrase.removePrefix("hi ").removePrefix("hey ").removePrefix("hello ") in
+        setOf("how are you", "how's it going", "what's up", "how are you doing")
+    ) return true
+    return words.any { it in SMALL_TALK_CORE } && words.all { it in SMALL_TALK_CORE || it in SMALL_TALK_FILLER }
+}
+
+/** The last couple of exchanges, enough to answer a greeting in context, without tool traffic. */
+internal fun smallTalkHistory(messages: List<LlmMessage>): List<LlmMessage> =
+    messages.filter { (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() }.takeLast(4)
+
 /** Rough size of [tools] as an OpenAI `tools` array (names, descriptions, parameters, JSON). */
 internal fun toolSchemaChars(tools: List<com.hermes.agent.domain.tool.ToolDescriptor>): Int =
     tools.sumOf { tool ->
