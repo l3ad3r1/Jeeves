@@ -290,7 +290,7 @@ class OrchestratorImpl @Inject constructor(
         JeevesTiming.log("context lookups (memory, RAG, user model, skills): ${JeevesTiming.since(contextStart)} ms")
 
         val memoryBlock = buildString {
-            if (userModel != null) {
+            if (userModel != null && !smallTalk) {
                 append("\n\n## User profile\n$userModel")
             }
             val regularMemories = memories.filter {
@@ -434,7 +434,7 @@ class OrchestratorImpl @Inject constructor(
             // declares the agent's tools and wiring and stays immutable, while
             // this block is the part refinement is allowed to change.
             val supplementalBlock = supplementalPrompts[step.agentRole]
-                ?.takeIf { !it.isEmpty }
+                ?.takeIf { !it.isEmpty && !smallTalk }
                 ?.let { "\n\n## Learned operating notes\n${it.content.trim()}" }
                 ?: ""
 
@@ -449,7 +449,10 @@ class OrchestratorImpl @Inject constructor(
             // made a small model (Llama 3.2 1B) noticeably more prone to hallucinating tool
             // calls. Every other conversation is unaffected.
             val localPersona = localBotStore.systemPromptFor(conversationId)
-            val persona = if (localPersona != null) {
+            val persona = if (smallTalk) {
+                // Tool and memory rules are no use to a greeting, and the phone reads every word of them.
+                SMALL_TALK_PERSONA
+            } else if (localPersona != null) {
                 agent.systemPrompt + "\n\n## Custom persona for this conversation\n" + localPersona
             } else {
                 agent.systemPrompt
@@ -741,6 +744,9 @@ private data class ContextLookups(
  * sent. When the step that follows fails, the user has to be told what already
  * happened, or they repeat an action that has already taken effect.
  */
+internal const val SMALL_TALK_PERSONA =
+    "You are Jeeves, the user's personal assistant. Reply warmly in one short sentence."
+
 private val SMALL_TALK_CORE = setOf(
     "hi", "hii", "hiii", "hello", "hey", "heya", "yo", "thanks", "thx", "thank", "morning", "afternoon",
     "evening", "goodnight", "night", "bye", "goodbye",
@@ -763,9 +769,9 @@ internal fun isSmallTalk(message: String): Boolean {
     return words.any { it in SMALL_TALK_CORE } && words.all { it in SMALL_TALK_CORE || it in SMALL_TALK_FILLER }
 }
 
-/** The last couple of exchanges, enough to answer a greeting in context, without tool traffic. */
+/** The last exchange, enough to answer a greeting in context, without tool traffic. */
 internal fun smallTalkHistory(messages: List<LlmMessage>): List<LlmMessage> =
-    messages.filter { (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() }.takeLast(4)
+    messages.filter { (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() }.takeLast(2)
 
 /** Rough size of [tools] as an OpenAI `tools` array (names, descriptions, parameters, JSON). */
 internal fun toolSchemaChars(tools: List<com.hermes.agent.domain.tool.ToolDescriptor>): Int =

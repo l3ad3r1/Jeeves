@@ -20,8 +20,8 @@ class SmallTalkTest {
         }
     }
 
-    @Test fun `history is the last few spoken turns without tool traffic`() {
+    @Test fun `history is the last spoken turns without tool traffic`() {
         val history = listOf("user", "assistant", "tool", "user", "assistant", "user").mapIndexed { i, role -> LlmMessage(role, "m$i") }
-        assertEquals(listOf("m1", "m3", "m4", "m5"), smallTalkHistory(history).map { it.content })
+        assertEquals(listOf("m4", "m5"), smallTalkHistory(history).map { it.content })
     }
 }
