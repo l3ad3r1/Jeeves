@@ -1,5 +1,12 @@
 # Jeeves — Progress
 
+## 2026-12-03 — Returning to a chat keeps your place (`review/antigravity-2026-12-03`)
+
+- The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat
+  and coming back reset it and scrolled to the latest message (from `3d59487e`; lesson L-034).
+- **VERIFIED:** `tools/preflight.sh` passed (compile, debug APK, 1,132 `:app` unit tests, 0 failures).
+- [ ] UNVERIFIED on a device: scroll up in a long chat, leave, come back; the place is kept. No unit test covers this.
+
 ## 2026-12-03 — Antigravity codebase review & 5 audit fixes (`review/antigravity-2026-12-03`)
 
 - **Dead manifest receiver removed (`acft` `00c09d5`):** Removed exported `PluginPackageInstallReceiver` from `core/plugin/src/main/AndroidManifest.xml` (the class was deleted in `63fef9e`). Shared with Hermes.

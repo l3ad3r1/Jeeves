@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -162,7 +163,8 @@ fun ChatScreen(
     // Auto-scroll on initial load so a chat opens at the latest message, and afterwards
     // only when the user is already near the bottom of the list (to avoid pulling them
     // away from earlier messages they're reading).
-    var hasScrolledInitial by remember(conversationId) { mutableStateOf(false) }
+    // Saved like the list position, so coming back to the chat keeps the reader's place.
+    var hasScrolledInitial by rememberSaveable(conversationId) { mutableStateOf(false) }
     val isNearBottom = remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
