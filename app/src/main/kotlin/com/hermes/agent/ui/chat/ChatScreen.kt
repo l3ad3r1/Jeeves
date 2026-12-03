@@ -159,19 +159,35 @@ fun ChatScreen(
         PendingChatIntent.consume()
     }
 
-    // Auto-scroll only when the user is already near the bottom of the list.
-    // This prevents pulling users away from earlier content they're reading.
+    // Auto-scroll on initial load so a chat opens at the latest message, and afterwards
+    // only when the user is already near the bottom of the list (to avoid pulling them
+    // away from earlier messages they're reading).
+    var hasScrolledInitial by remember(conversationId) { mutableStateOf(false) }
     val isNearBottom = remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             lastVisible >= (uiState.visibleItems.lastIndex - 1).coerceAtLeast(0)
         }
     }
-    LaunchedEffect(uiState.visibleItems.size, uiState.streamingText) {
-        // Settings → Chat → Stick to bottom; never while searching, which moves the list itself.
-        if (stickToBottom && !searchOpen && uiState.visibleItems.isNotEmpty() && isNearBottom.value) {
-            if (reduceMotion) listState.scrollToItem(uiState.visibleItems.lastIndex)
-            else listState.animateScrollToItem(uiState.visibleItems.lastIndex)
+    LaunchedEffect(conversationId, uiState.visibleItems.size, uiState.streamingText) {
+        when (
+            nextAutoScrollAction(
+                hasScrolledInitial = hasScrolledInitial,
+                stickToBottom = stickToBottom,
+                searchOpen = searchOpen,
+                itemCount = uiState.visibleItems.size,
+                isNearBottom = isNearBottom.value,
+                reduceMotion = reduceMotion,
+            )
+        ) {
+            AutoScrollAction.JUMP -> {
+                listState.scrollToItem(uiState.visibleItems.lastIndex)
+                hasScrolledInitial = true
+            }
+            AutoScrollAction.ANIMATE -> {
+                listState.animateScrollToItem(uiState.visibleItems.lastIndex)
+            }
+            AutoScrollAction.NONE -> Unit
         }
     }
 
@@ -1322,4 +1338,20 @@ private fun VoiceChatOverlay(
             }
         }
     }
+}
+
+internal enum class AutoScrollAction { NONE, JUMP, ANIMATE }
+
+internal fun nextAutoScrollAction(
+    hasScrolledInitial: Boolean,
+    stickToBottom: Boolean,
+    searchOpen: Boolean,
+    itemCount: Int,
+    isNearBottom: Boolean,
+    reduceMotion: Boolean,
+): AutoScrollAction {
+    if (itemCount <= 0 || searchOpen) return AutoScrollAction.NONE
+    if (!hasScrolledInitial) return AutoScrollAction.JUMP
+    if (!stickToBottom || !isNearBottom) return AutoScrollAction.NONE
+    return if (reduceMotion) AutoScrollAction.JUMP else AutoScrollAction.ANIMATE
 }
