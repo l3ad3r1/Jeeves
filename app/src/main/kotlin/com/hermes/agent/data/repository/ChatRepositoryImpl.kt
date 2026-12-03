@@ -246,18 +246,16 @@ class ChatRepositoryImpl @Inject constructor(
             budgetTokens = historyBudget ?: ContextWindowPlanner.DEFAULT_BUDGET_TOKENS,
             maxMessages = historyMessageLimit(historyBudget),
         )
-        // A greeting or thank-you is answered from the last few turns only (the orchestrator drops
-        // the brief), and writing it was a whole model call, 16 s on the phone, ahead of "Hi".
-        val skipBrief = com.hermes.agent.data.agent.isSmallTalk(content) &&
-            localBotStore?.isLocalBot(conversationId) != true &&
-            localBotStore?.isChiefOfBots(conversationId) != true
+        val isBotThread = localBotStore?.isLocalBot(conversationId) == true ||
+            localBotStore?.isChiefOfBots(conversationId) == true
+        val onDevice = runCatchingCancellable { router.isOnDevicePrimary() }.getOrDefault(false)
+        // On the phone's own model, a greeting or thank-you is answered from the last few turns
+        // only (the orchestrator drops the brief), and writing it was a whole model call ahead of "Hi".
+        // On the phone's own model, a summary for other turns is a second slow inference: answer from
+        // what is already summarised and bring the summary up to date after the reply.
+        val skipBrief = onDevice && !isBotThread && com.hermes.agent.data.agent.isSmallTalk(content)
         val olderMessages = older.map { LlmMessage(role = it.role.wireName, content = it.content) }
-        // On the phone's own model a summary is a second slow inference: answer from what is
-        // already summarised and bring the summary up to date after the reply.
-        val briefAfterReply = !skipBrief && runCatchingCancellable {
-            val decision = router.route(listOf(LlmMessage("user", content)), RoutingContext())
-            (decision as? RoutingDecision.Ready)?.provider?.isOnDevice == true
-        }.getOrDefault(false)
+        val briefAfterReply = onDevice && !skipBrief
         val brief = when {
             skipBrief -> null
             briefAfterReply -> compressor.briefWithoutInference(conversationId, olderMessages)
@@ -283,7 +281,9 @@ class ChatRepositoryImpl @Inject constructor(
         var failureMessage: String? = null
 
         try {
-            orchestrator.run(conversationId, content, llmMessages, origin).collect { event ->
+            orchestrator.run(conversationId, content, llmMessages, origin)
+                .flowOn(com.hermes.agent.data.agent.OnDeviceHint(onDevice))
+                .collect { event ->
                 when (event) {
                     is OrchestratorEvent.ReplyToken -> accumulator.append(event.text)
                     is OrchestratorEvent.ReplyComplete -> {

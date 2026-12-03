@@ -258,18 +258,21 @@ class OrchestratorImpl @Inject constructor(
         // the pre-first-token wait is the slowest one, not the sum of all four.
         AgentActivity.setPhase(AgentPhase.SEARCHING)
         val contextStart = System.currentTimeMillis()
-        // A greeting or a thank-you needs no tools, recall or long history, and on the phone's own
-        // model reading them was most of a 21 s reply to "Hi". Bot threads keep their own rules.
-        val smallTalk = isSmallTalk(userMessage) &&
-            !localBotStore.isLocalBot(conversationId) && !localBotStore.isChiefOfBots(conversationId)
-        // A general question ("why is the sky blue") gets the same trim when the phone's own model
-        // will answer: memories, profile and old chat were most of what it had to read first.
-        val generalOnDevice = !smallTalk && com.hermes.agent.data.llm.isGeneralQuestion(userMessage) &&
-            !localBotStore.isLocalBot(conversationId) && !localBotStore.isChiefOfBots(conversationId) &&
-            runCatchingCancellable {
-                val probe = llmRouter.route(listOf(LlmMessage("user", userMessage)), RoutingContext())
-                (probe as? RoutingDecision.Ready)?.provider?.isOnDevice == true
-            }.getOrDefault(false)
+        // On the phone's own model, greetings/thanks and general questions drop tools/recall/long
+        // history so the 2B model doesn't spend 20+ s prefilling context. Cloud models keep full
+        // memories and user profile; bot threads keep their own rules.
+        val isBotThread = localBotStore.isLocalBot(conversationId) || localBotStore.isChiefOfBots(conversationId)
+        val candidateSmallTalk = !isBotThread && isSmallTalk(userMessage)
+        val candidateGeneral = !candidateSmallTalk && !isBotThread &&
+            com.hermes.agent.data.llm.isGeneralQuestion(userMessage)
+        val onDeviceForTrim = if (candidateSmallTalk || candidateGeneral) {
+            coroutineContext[OnDeviceHint.Key]?.isOnDevice
+                ?: runCatchingCancellable { llmRouter.isOnDevicePrimary() }.getOrDefault(false)
+        } else {
+            false
+        }
+        val smallTalk = candidateSmallTalk && onDeviceForTrim
+        val generalOnDevice = candidateGeneral && onDeviceForTrim
         val lean = smallTalk || generalOnDevice
         val (memories, ragContext, userModel, skillBlockDeferred) = coroutineScope {
             val memoriesJob = async {
@@ -827,3 +830,11 @@ internal fun weatherToolHint(userMessage: String, toolNames: Set<String>): Strin
     } else ""
 
 private val WEATHER_WORDS = Regex("""\b(weather|temperature|temp|hot|cold|humid(ity)?|rain(ing|y)?|sunny|cloudy|mausam)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Carries the precomputed `isOnDevicePrimary()` result from [ChatRepositoryImpl] into
+ * [OrchestratorImpl] so the orchestrator does not re-probe the router on every turn.
+ */
+internal class OnDeviceHint(val isOnDevice: Boolean) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<OnDeviceHint>
+}

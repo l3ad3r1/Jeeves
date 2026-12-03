@@ -2,9 +2,6 @@ package com.hermes.agent.data.chat
 
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.LocalLlmManager
-import com.hermes.agent.data.llm.RoutingContext
-import com.hermes.agent.data.llm.RoutingDecision
-import com.hermes.agent.domain.llm.LlmMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,8 +30,7 @@ class ChatModelPreloader @Inject constructor(
         if (running?.isActive == true) return
         running = scope.launch {
             runCatching {
-                val decision = router.route(listOf(LlmMessage("user", "hi")), RoutingContext())
-                if ((decision as? RoutingDecision.Ready)?.provider?.isOnDevice != true) return@runCatching
+                if (!router.isOnDevicePrimary()) return@runCatching
                 val started = System.currentTimeMillis()
                 if (localLlm.preloadChatModel()) {
                     Timber.tag("Preload").i("chat model ready after %d ms", System.currentTimeMillis() - started)

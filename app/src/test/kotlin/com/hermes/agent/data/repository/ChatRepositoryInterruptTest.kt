@@ -49,13 +49,16 @@ class ChatRepositoryInterruptTest {
     }
 
     @Test
-    fun `a greeting is not preceded by a summary of the older chat`() = runTest {
-        val compressor = mockk<ConversationCompressor> { coEvery { brief(any(), any()) } returns null }
+    fun `on-device greeting skips summary while cloud greeting keeps it`() = runTest {
+        val compressor = mockk<ConversationCompressor>(relaxed = true) { coEvery { brief(any(), any()) } returns null }
+        val onDevice = mockk<LlmRouter> { coEvery { isOnDevicePrimary(any()) } returns true }
+        val onCloud = mockk<LlmRouter> { coEvery { isOnDevicePrimary(any()) } returns false }
 
-        runInterruptedTurn(emptyList(), "Hi", compressor)
+        runInterruptedTurn(emptyList(), "Hi", compressor, onDevice)
         coVerify(exactly = 0) { compressor.brief(any(), any()) }
+        io.mockk.verify(exactly = 0) { compressor.briefWithoutInference(any(), any()) }
 
-        runInterruptedTurn(emptyList(), "what did we decide about the trip", compressor)
+        runInterruptedTurn(emptyList(), "Hi", compressor, onCloud)
         coVerify(exactly = 1) { compressor.brief(any(), any()) }
     }
 
@@ -63,14 +66,14 @@ class ChatRepositoryInterruptTest {
     fun `on the phone's own model the reply does not wait for a summary`() = runTest {
         val compressor = mockk<ConversationCompressor>(relaxed = true)
         val onDevice = mockk<LlmRouter> {
-            coEvery { route(any(), any()) } returns
-                RoutingDecision.Ready(mockk(relaxed = true) { every { isOnDevice } returns true }, "test")
+            coEvery { isOnDevicePrimary(any()) } returns true
         }
 
         runInterruptedTurn(emptyList(), "what did we decide about the trip", compressor, onDevice)
 
         io.mockk.verify(exactly = 1) { compressor.briefWithoutInference(any(), any()) }
         coVerify(exactly = 0) { compressor.brief(any(), any()) }
+        coVerify(exactly = 0) { onDevice.route(any(), any()) }
     }
 
     private suspend fun kotlinx.coroutines.test.TestScope.runInterruptedTurn(

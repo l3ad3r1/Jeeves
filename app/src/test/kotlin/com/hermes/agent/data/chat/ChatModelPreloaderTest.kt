@@ -2,11 +2,9 @@ package com.hermes.agent.data.chat
 
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.LocalLlmManager
-import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.data.llm.hasRoomToPreload
 import io.mockk.coEvery
 import io.mockk.coVerify
-import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -18,7 +16,7 @@ import org.junit.Test
 class ChatModelPreloaderTest {
 
     private fun routerPicking(onDevice: Boolean) = mockk<LlmRouter> {
-        coEvery { route(any(), any()) } returns RoutingDecision.Ready(mockk(relaxed = true) { every { isOnDevice } returns onDevice }, "test")
+        coEvery { isOnDevicePrimary(any()) } returns onDevice
     }
 
     @Test fun `loads only when the phone would answer`() = runTest {
