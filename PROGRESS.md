@@ -5,7 +5,8 @@
 - The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat
   and coming back reset it and scrolled to the latest message (from `3d59487e`; lesson L-034).
 - **VERIFIED:** `tools/preflight.sh` passed (compile, debug APK, 1,132 `:app` unit tests, 0 failures).
-- [ ] UNVERIFIED on a device: scroll up in a long chat, leave, come back; the place is kept. No unit test covers this.
+- **VERIFIED on a Galaxy S24 Ultra:** a 65-message chat opens at the latest message; scrolled up, the place is kept after
+  switching tabs and after opening the chat list and going back. No unit test covers this.
 
 ## 2026-12-03 — Antigravity codebase review & 5 audit fixes (`review/antigravity-2026-12-03`)
 
