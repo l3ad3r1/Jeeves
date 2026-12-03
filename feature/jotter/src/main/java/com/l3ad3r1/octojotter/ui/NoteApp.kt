@@ -2691,7 +2691,7 @@ fun DrawingDialog(
                 TextButton(onClick = { strokes.clear() }, modifier = Modifier.testTag("drawing_clear_button")) {
                     Text("Clear")
                 }
-                TextButton(onClick = { if (strokes.isNotEmpty()) strokes.removeLast() }, modifier = Modifier.testTag("drawing_undo_button")) {
+                TextButton(onClick = { if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }, modifier = Modifier.testTag("drawing_undo_button")) {
                     Text("Undo")
                 }
                 TextButton(onClick = onDismiss, modifier = Modifier.testTag("drawing_cancel_button")) {
