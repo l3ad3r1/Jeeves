@@ -3,7 +3,8 @@
 ## 2026-12-06 — ccache in CI (branch ci/ccache)
 
 Runs took 40-50 minutes, about 30 of them compiling llama.cpp across three native builds. CI now installs ccache
-(ggml uses it automatically) and keeps its directory between runs. No app code changed.
+(ggml uses it automatically) and keeps its directory between runs. A new push to a pull request now cancels the outdated run. No app code
+changed.
 
 - [ ] UNVERIFIED: the speed-up. Compare the PR's first (cold) and second (warm) runs, and the ccache hit rate.
 
