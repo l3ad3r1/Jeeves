@@ -1,5 +1,28 @@
 # Jeeves — Progress
 
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
+
+From a safety review of master. Engine changes are on agent-core's branch of the same name.
+
+- **Lasting changes ask:** memory add/delete, skill create, schedule delete. Prompts that tell the model to save
+  a fact at once now raise a dialog, and refusing it ends the turn.
+- **HA auto-approve:** restart, stop, scripts, scenes, automations and groups ask again.
+- **Executor:** no gate means refused (was approved). Hermes still passes `null` and needs `ALREADY_APPROVED`
+  when it re-pins.
+- **Redactor:** knows connector and MCP header secrets.
+- **Web after private reads:** once a turn has read private data (files, contacts, notifications, memory, notes,
+  calendar and the like), web_fetch, web_search, browser open and URL media ask first; subagents are refused.
+  Not covered: data already in the prompt or from earlier turns, HA reads, MCP and script-plugin tools. Over-asks
+  after a mere write such as "add a todo".
+- **Stored secrets:** an outbound call carrying one is blocked, with no override. Encoded forms other than
+  percent-encoding pass.
+- **VERIFIED:** unit tests for app and the seven agent-core modules, 0 failures; `tools/preflight.sh` on the
+  final code.
+- [ ] UNVERIFIED on a device: every dialog and block above
+- [ ] UNVERIFIED: background runs (scheduled tasks, watches, watch ask, Tasker, API server) that read private data
+  and then search will now ask by notification or be refused
+- [ ] Merge note: `feature/ha-websocket` defines `isHighRiskHomeAssistantCall` in the same place
+
 ## 2026-11-22 — codebase review fixes (branch chore/review-quick-wins)
 
 From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 into master.

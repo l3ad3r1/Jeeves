@@ -363,6 +363,30 @@ class AgentLoopRunnerTest {
         assertEquals(listOf(Triple("Let me check your calendar.", "I need to check the user's calendar.", listOf("calendar"))), steps)
     }
 
+    /** Runs the named tools one per round and returns those that needed a yes. */
+    private suspend fun askedFor(vararg names: String): List<String> {
+        val fixture = fixture { round ->
+            val name = names.getOrNull(round)
+            if (name == null) {
+                LlmToolResponse("done", emptyList(), 1, "fake", "stop")
+            } else {
+                LlmToolResponse("", listOf(ToolCall("c$round", name, emptyMap())), 1, "fake", "tool_calls")
+            }
+        }
+        names.distinct().forEach { fixture.registry.register(stubTool(it)) }
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("ok")
+        val asked = mutableListOf<String>()
+        fixture.runWithTools(confirmationGate = { call, _ -> asked += call.name; true })
+        return asked
+    }
+
+    @Test
+    fun `web access asks only after the turn has read private data`() = runTest {
+        assertEquals(emptyList<String>(), askedFor("web_fetch"))
+        assertEquals(listOf("web_fetch"), askedFor("read_file", "web_fetch"))
+        assertEquals(emptyList<String>(), askedFor("web_fetch", "read_file"))
+    }
+
     private fun bridged(name: String, action: String) = ToolCall(
         "c-$name",
         "tool_call",
