@@ -68,6 +68,8 @@ class MemoryConsolidationWorker @AssistedInject constructor(
                 totalPersisted += consolidator.consolidate(conv.id, messages)
             }
             consolidator.prune(maxCount = 500)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Timber.tag("MemoryWorker").w(t, "consolidation pass failed")
         }

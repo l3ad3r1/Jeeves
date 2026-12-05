@@ -16,7 +16,7 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       # llama.cpp is a real submodule (L-020): without `submodules`, the
       # native build sees an empty directory and CMake fails at
@@ -109,7 +109,19 @@ jobs:
           retention-days: 14
 
       - name: Unit tests (Robolectric)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: >
+          ./gradlew --no-daemon
+          :app:testDebugUnitTest
+          :feature:jotter:testDebugUnitTest
+          :feature:butler:testDebugUnitTest
+
+      # Fails only on lint errors that are not in each module's lint-baseline.xml.
+      - name: Android lint (baselined)
+        run: >
+          ./gradlew --no-daemon
+          :app:lintDebug
+          :feature:jotter:lintDebug
+          :feature:butler:lintDebug
 
       # Hot-fix smoke check (docs/TINKER-HOTFIX.md). Archives this debug build as a Tinker base,
       # builds a second debug APK against it (-Pjeeves.tinker.base: same version, aapt2 stable ids)

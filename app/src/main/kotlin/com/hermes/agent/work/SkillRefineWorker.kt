@@ -9,6 +9,7 @@ import com.hermes.agent.data.evolution.ReflectiveSkillRefiner
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * One-off, event-driven skill refinement — enqueued by
@@ -32,7 +33,7 @@ class SkillRefineWorker @AssistedInject constructor(
         val skillName = inputData.getString(KEY_SKILL_NAME) ?: return Result.success()
         Timber.tag("SkillRefine").d("event-driven refine: $skillName")
 
-        runCatching {
+        runCatchingCancellable {
             when (val outcome = refiner.refine(skillName)) {
                 is ReflectiveSkillRefiner.Outcome.Ready -> {
                     if (outcome.proposal.constraintsPass) {

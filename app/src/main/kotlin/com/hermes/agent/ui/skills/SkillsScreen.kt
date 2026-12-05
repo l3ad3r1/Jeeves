@@ -165,6 +165,7 @@ fun SkillsScreen(
     if (state.showViewDialog && state.selectedSkill != null) {
         SkillViewDialog(
             skill = state.selectedSkill!!,
+            onLockedChange = { locked -> viewModel.setLocked(state.selectedSkill!!, locked) },
             onDismiss = viewModel::hideViewDialog,
         )
     }
@@ -231,6 +232,11 @@ private fun SkillCard(skill: Skill, onClick: () -> Unit, onDelete: () -> Unit) {
                         SquareBadge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
                             Text("built-in", color = MaterialTheme.colorScheme.onSecondaryContainer)
                         }
+                    } else if (skill.pinned) {
+                        Spacer(Modifier.width(4.dp))
+                        SquareBadge(containerColor = MaterialTheme.colorScheme.tertiaryContainer) {
+                            Text("locked", color = MaterialTheme.colorScheme.onTertiaryContainer)
+                        }
                     }
                 }
                 if (skill.description.isNotBlank()) {
@@ -256,20 +262,40 @@ private fun SkillCard(skill: Skill, onClick: () -> Unit, onDelete: () -> Unit) {
 }
 
 @Composable
-private fun SkillViewDialog(skill: Skill, onDismiss: () -> Unit) {
+private fun SkillViewDialog(skill: Skill, onLockedChange: (Boolean) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(skill.name) },
         text = {
-            Column(
-                modifier = Modifier
-                    .height(400.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    text = skill.content,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
+            Column {
+                // Built-ins are never edited automatically, so only the user's own skills get the switch.
+                if (!skill.isBuiltIn) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Locked", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Jeeves won't rewrite or archive this skill on its own. You can still edit it.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        androidx.compose.material3.Switch(checked = skill.pinned, onCheckedChange = onLockedChange)
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .height(400.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = skill.content,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    )
+                }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },

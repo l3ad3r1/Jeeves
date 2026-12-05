@@ -18,6 +18,7 @@ import com.hermes.agent.domain.skill.SkillGuard
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Weekly curator pass over user-created skills (ported from hermes-agent's
@@ -64,7 +65,7 @@ class SkillImprovementWorker @AssistedInject constructor(
 
         // Phase 1: lifecycle transitions — deterministic and free, so they
         // run even when the cloud provider is unavailable.
-        runCatching { skillRepository.applyLifecycleTransitions() }
+        runCatchingCancellable { skillRepository.applyLifecycleTransitions() }
             .onSuccess { (staled, archived) ->
                 if (staled + archived > 0) {
                     Timber.tag("SkillImprove").i("lifecycle: $staled staled, $archived archived")
@@ -146,10 +147,14 @@ class SkillImprovementWorker @AssistedInject constructor(
                         improvedNames += skill.name
                         Timber.tag("SkillImprove").i("improved skill: ${skill.name}")
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag("SkillImprove").w(e, "failed to improve skill ${skill.name}")
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             Timber.tag("SkillImprove").w(t, "improvement pass failed")
         }

@@ -51,6 +51,8 @@ class PluginRepository(private val pluginDao: PluginDao) {
                 val index = registryAdapter.fromJson(body)
                     ?: return@withContext Result.failure(IOException("Malformed plugin registry."))
                 Result.success(index.plugins)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Result.failure(e)
             }
@@ -82,6 +84,8 @@ class PluginRepository(private val pluginDao: PluginDao) {
                 )
             )
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }

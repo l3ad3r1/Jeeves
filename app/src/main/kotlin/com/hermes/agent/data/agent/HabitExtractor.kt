@@ -4,6 +4,7 @@ import android.content.Context
 import com.hermes.agent.domain.agent.AgentFeature
 import com.hermes.agent.domain.repository.MemoryRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
 import javax.inject.Inject
@@ -32,9 +33,14 @@ class HabitExtractor @Inject constructor(
             val previous = memoryRepository.observeMemories().first()
                 .filter { it.content.startsWith(HABIT_PREFIX) }
             val fresh = features.mapNotNull { feature ->
-                val insight = runCatching { feature.habitInsight(context) }
-                    .onFailure { Timber.tag("HabitExtractor").w(it, "habitInsight failed for %s", feature.id) }
-                    .getOrNull()
+                val insight = try {
+                    feature.habitInsight(context)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag("HabitExtractor").w(e, "habitInsight failed for %s", feature.id)
+                    null
+                }
                 insight?.let { feature.id to "$HABIT_PREFIX $it" }
             }
             if (fresh.isEmpty()) return
@@ -44,6 +50,8 @@ class HabitExtractor @Inject constructor(
                 Timber.tag("HabitExtractor").i("Extracted feature habit from %s: %s", featureId, habit)
             }
             previous.forEach { memoryRepository.deleteMemory(it.id) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.tag("HabitExtractor").w(e, "Failed to extract habits")
         }

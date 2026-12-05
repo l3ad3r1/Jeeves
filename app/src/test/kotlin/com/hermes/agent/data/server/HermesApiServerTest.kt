@@ -249,6 +249,45 @@ class HermesApiServerTest {
     }
 
     @Test
+    fun `wrong method on a known endpoint returns 405`() {
+        start()
+        val req = Request.Builder().url("http://127.0.0.1:$port/v1/models")
+            .addHeader("Authorization", "Bearer $TEST_API_KEY")
+            .post("{}".toRequestBody("application/json".toMediaType()))
+            .build()
+        client.newCall(req).execute().use { resp -> assertEquals(405, resp.code) }
+        get("/v1/chat/completions").use { resp -> assertEquals(405, resp.code) }
+    }
+
+    @Test
+    fun `oversized body is rejected before it is read`() {
+        start()
+        // Headers only, over a raw socket: the server must answer from Content-Length alone,
+        // without waiting for (or buffering) a body it will refuse.
+        java.net.Socket("127.0.0.1", port).use { socket ->
+            socket.soTimeout = 5000
+            socket.getOutputStream().apply {
+                write(
+                    ("POST /v1/chat/completions HTTP/1.1\r\n" +
+                        "Host: 127.0.0.1\r\n" +
+                        "Authorization: Bearer $TEST_API_KEY\r\n" +
+                        "Content-Type: application/json\r\n" +
+                        "Content-Length: ${4L * 1024 * 1024 + 1}\r\n\r\n").toByteArray(),
+                )
+                flush()
+            }
+            val statusLine = socket.getInputStream().bufferedReader().readLine()
+            assertTrue("got: $statusLine", statusLine.startsWith("HTTP/1.1 413"))
+        }
+    }
+
+    @Test
+    fun `responses carry no wildcard CORS header`() {
+        start()
+        get("/health").use { resp -> assertEquals(null, resp.header("Access-Control-Allow-Origin")) }
+    }
+
+    @Test
     fun `unknown endpoint returns 404`() {
         start()
         get("/nope").use { resp ->

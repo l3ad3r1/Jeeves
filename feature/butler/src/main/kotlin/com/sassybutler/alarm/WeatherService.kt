@@ -122,6 +122,8 @@ object WeatherService {
 
             Log.i(TAG, "Weather: ${weather.tempC}°C, ${weather.label}")
             weather
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w(TAG, "Weather fetch failed", e)
             null

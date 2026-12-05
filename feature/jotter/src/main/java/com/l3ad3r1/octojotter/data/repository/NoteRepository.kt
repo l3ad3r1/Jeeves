@@ -276,6 +276,8 @@ class NoteRepository(
                     }
                 )
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -313,6 +315,8 @@ class NoteRepository(
                 }
                 Result.success(file?.content.orEmpty())
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -435,6 +439,8 @@ class NoteRepository(
                 compareByDescending<String> { looksLikeVault(it) }.thenBy { it.lowercase() }
             )
             Result.success(sorted)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -520,6 +526,8 @@ class NoteRepository(
                 }
             }
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -591,6 +599,8 @@ class NoteRepository(
                 }
             }
             failure?.let { Result.failure(it) } ?: Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -619,6 +629,8 @@ class NoteRepository(
             } else {
                 Result.failure(IOException("Failed to delete file from repo (${response.code()})"))
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -636,6 +648,8 @@ class NoteRepository(
             } else {
                 Result.failure(IOException("Failed to delete Gist: ${response.code()} ${response.message()}"))
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -701,6 +715,8 @@ class NoteRepository(
                 }
             }
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -793,6 +809,8 @@ class NoteRepository(
                 }
             }
             Result.success(Unit)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }

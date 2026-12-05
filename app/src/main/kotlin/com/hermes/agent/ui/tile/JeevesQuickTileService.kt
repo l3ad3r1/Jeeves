@@ -22,15 +22,22 @@ class JeevesQuickTileService : TileService() {
         tile.state = Tile.STATE_ACTIVE
         tile.updateTile()
 
-        // Launch MainActivity with an intent to start voice listening
-        // For Android 14+, we need to use PendingIntent or startActivityAndCollapse
+        // Launch MainActivity with an intent to start voice listening.
         val intent = Intent(this, MainActivity::class.java).apply {
             action = "com.hermes.agent.action.START_VOICE_LISTEN"
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
-        
-        @Suppress("DEPRECATION")
-        startActivityAndCollapse(intent)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            // The Intent overload throws UnsupportedOperationException for apps targeting 34+.
+            val pending = android.app.PendingIntent.getActivity(
+                this, 0, intent,
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            startActivityAndCollapse(pending)
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(intent)
+        }
 
         // Revert tile state
         tile.state = Tile.STATE_INACTIVE

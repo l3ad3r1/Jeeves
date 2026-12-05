@@ -153,8 +153,10 @@ class TalkSpeechRecognizer(private val context: Context) {
         onDevice = !forceStandard && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         Log.i(TAG, "creating ${if (onDevice) "on-device" else "standard"} recognizer")
-        if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        else SpeechRecognizer.createSpeechRecognizer(context)
+        // onDevice already implies API 33+; repeated here so lint can see the guard.
+        if (onDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else SpeechRecognizer.createSpeechRecognizer(context)
     } catch (t: Throwable) {
         Timber.tag("TalkMode").w(t, "Could not create SpeechRecognizer")
         null

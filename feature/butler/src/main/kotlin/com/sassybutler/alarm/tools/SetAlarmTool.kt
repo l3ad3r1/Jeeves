@@ -81,6 +81,8 @@ class SetAlarmTool @Inject constructor(
             val caveat = if (exact) "" else
                 " (exact-alarm permission is not granted, so it may fire a few minutes late)"
             ToolResult.ok("alarm \"$label\" set for $time$caveat")
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("could not set alarm: ${e.message}")
         }

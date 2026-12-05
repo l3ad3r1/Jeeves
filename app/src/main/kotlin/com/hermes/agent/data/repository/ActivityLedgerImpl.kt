@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 @Singleton
 class ActivityLedgerImpl @Inject constructor(
@@ -19,7 +20,7 @@ class ActivityLedgerImpl @Inject constructor(
         // The ledger is an audit trail, not a gate: a failed write must never
         // fail the tool call or delegation it records (L-007 — but inverted:
         // the user action here is the tool call, not the bookkeeping).
-        runCatching {
+        runCatchingCancellable {
             dao.insert(ActivityLedgerEntity.fromDomain(entry))
             dao.pruneOlderThan(System.currentTimeMillis() - RETENTION_MS)
         }.onFailure { Timber.tag("ActivityLedger").w(it, "ledger write failed") }

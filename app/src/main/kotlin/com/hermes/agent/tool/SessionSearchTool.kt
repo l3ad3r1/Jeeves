@@ -121,6 +121,8 @@ class SessionSearchTool @Inject constructor(
             ToolResult.ok(output = JSON.encodeToString(SessionSearchResult.serializer(), result), executionMs = executionMs)
         } catch (e: IllegalArgumentException) {
             ToolResult.error("Invalid arguments: ${e.message}", 0L)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("Session search failed: ${e.message}", 0L)
         }

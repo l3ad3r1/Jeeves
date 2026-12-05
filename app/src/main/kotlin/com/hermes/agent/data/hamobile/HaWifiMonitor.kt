@@ -63,6 +63,7 @@ class HaWifiMonitor @Inject constructor(
         }
     }
 
+    @androidx.annotation.RequiresApi(31) // NetworkCallback(int flags) is API 31; the caller checks SDK_INT
     private fun callback31() = object : ConnectivityManager.NetworkCallback(FLAG_INCLUDE_LOCATION_INFO) {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = record(network, caps)
         override fun onLost(network: Network) = lost(network)

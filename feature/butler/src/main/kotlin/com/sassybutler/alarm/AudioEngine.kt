@@ -1,5 +1,6 @@
 package com.sassybutler.alarm
 
+import com.jeeves.core.util.runCatchingCancellable
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -101,6 +102,8 @@ class AudioEngine(private val context: Context) {
                 speakVoice(greeting).also {
                     Log.d(TAG, "TTS synthesis complete — ${it?.size ?: 0} samples")
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "TTS synthesis failed", e)
                 null
@@ -234,6 +237,8 @@ class AudioEngine(private val context: Context) {
     private suspend fun synthesizeAndPlay(text: String) {
         val pcm = try {
             speakVoice(text)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "TTS failed", e)
             null
@@ -249,7 +254,7 @@ class AudioEngine(private val context: Context) {
     /** Last-resort voice when ONNX synthesis fails: Android's built-in TTS engine. */
     private suspend fun speakViaPlatformFallback(text: String) {
         if (isStopped.get()) return
-        runCatching {
+        runCatchingCancellable {
             voiceOutputManager.speak(text).collect { event ->
                 when (event) {
                     is VoiceOutputEvent.Start -> stopFallbackRingtone()

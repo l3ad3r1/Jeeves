@@ -43,6 +43,8 @@ class CommitmentNudgeWorker @AssistedInject constructor(
             Timber.tag("Nudge").d("no recent commitments to nudge")
         }
         Result.success()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Timber.tag("Nudge").w(e, "nudge scan failed")
         Result.retry()

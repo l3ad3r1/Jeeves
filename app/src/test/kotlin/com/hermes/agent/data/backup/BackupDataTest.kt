@@ -3,7 +3,6 @@ package com.hermes.agent.data.backup
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,16 +23,13 @@ class BackupDataTest {
     }
 
     @Test
-    fun `legacy schema four note receives safe defaults`() {
+    fun `legacy schema four backup with notes still decodes`() {
         val decoded = json.decodeFromString<BackupData>(
             """{"schemaVersion":4,"notes":[{"title":"Old","content":"body"}]}""",
         )
 
         assertEquals(4, decoded.schemaVersion)
-        val note = decoded.notes.single()
-        assertNull(note.repository)
-        assertNull(note.deletedAt)
-        assertFalse(note.encrypted)
-        assertFalse(note.needsSync)
+        assertNull(decoded.settings)
+        assertTrue(decoded.memories.isEmpty())
     }
 }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Default [ChatRepository] implementation.
@@ -369,7 +370,7 @@ class ChatRepositoryImpl @Inject constructor(
 
         val decision = router.route(llmMessages)
         if (decision is RoutingDecision.Ready) {
-            val response = runCatching { decision.provider.complete(llmMessages) }.getOrNull()
+            val response = runCatchingCancellable { decision.provider.complete(llmMessages) }.getOrNull()
             if (response != null && response.content.isNotBlank()) {
                 val summary = "Conversation Summary: ${response.content.trim()}"
                 memoryRepository.addMemory(summary)

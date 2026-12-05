@@ -21,8 +21,8 @@ class HabitExtractorTest {
 
     private fun feature(insight: String?, boom: Boolean = false) = mockk<AgentFeature> {
         every { id } returns "f"
-        if (boom) every { habitInsight(any()) } throws IllegalStateException("permission revoked")
-        else every { habitInsight(any()) } returns insight
+        if (boom) coEvery { habitInsight(any()) } throws IllegalStateException("permission revoked")
+        else coEvery { habitInsight(any()) } returns insight
     }
 
     @Test
