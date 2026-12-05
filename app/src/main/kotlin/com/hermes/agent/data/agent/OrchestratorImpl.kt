@@ -29,6 +29,7 @@ import com.hermes.agent.domain.model.StepStatus
 import com.hermes.agent.domain.repository.ExecutionPlanRepository
 import com.hermes.agent.domain.repository.MemoryRepository
 import com.hermes.agent.domain.repository.SupplementalPromptRepository
+import com.hermes.agent.domain.tool.PrivateDataMark
 import com.hermes.agent.domain.tool.ToolRegistry
 import com.hermes.agent.domain.tool.ToolExecutionDecision
 import com.hermes.agent.domain.tool.ToolExecutionPolicy
@@ -171,7 +172,7 @@ class OrchestratorImpl @Inject constructor(
                     decision is ToolExecutionDecision.Deny -> ToolResult.error(decision.reason)
                     mustConfirm && !toolConfirmationService.awaitConfirmation(deterministic.call) ->
                         ToolResult.error("Action cancelled")
-                    else -> toolCallExecutor.execute(deterministic.call, confirmationGate = null)
+                    else -> toolCallExecutor.execute(deterministic.call, confirmationGate = ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED)
                 }
             }
 
@@ -322,6 +323,8 @@ class OrchestratorImpl @Inject constructor(
         // was meant to word the reply. Reporting only the failure left the user
         // with no answer at all for a task Jeeves had in fact carried out.
         val completedWork = mutableListOf<String>()
+        // One per turn: a later plan step is fed what an earlier one read.
+        val privateData = PrivateDataMark()
 
         for (step in plan.steps) {
             executionPlanRepository.markStepRunning(step.id)
@@ -509,7 +512,7 @@ class OrchestratorImpl @Inject constructor(
             // of the request, and leaving them out showed ~1.7K for a request of ~6.6K tokens.
             lastContextTokens = (llmMessages.sumOf { it.content.length } + toolSchemaChars(tools)) / 4
             val loopOutcome = try {
-                withContext(generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) {
+                withContext((generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) + privateData) {
                 deferredToolScope.withScope(deferredToolNames) {
                     agentLoopRunner.run(
                     provider = provider,

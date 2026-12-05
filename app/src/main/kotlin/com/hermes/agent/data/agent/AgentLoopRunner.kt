@@ -10,11 +10,14 @@ import com.hermes.agent.domain.agent.ExecutionGuard
 import com.hermes.agent.domain.agent.ExecutionOrigin
 import com.hermes.agent.domain.agent.ExecutionStopReason
 import com.hermes.agent.domain.agent.ToolExecutionObservation
+import com.hermes.agent.domain.tool.DataEgress
+import com.hermes.agent.domain.tool.PrivateDataMark
 import com.hermes.agent.domain.tool.ToolDescriptor
 import com.hermes.agent.domain.tool.ToolExecutionDecision
 import com.hermes.agent.domain.tool.ToolExecutionPolicy
 import com.hermes.agent.domain.tool.ToolRegistry
 import com.hermes.agent.domain.tool.ToolResult
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -105,6 +108,8 @@ class AgentLoopRunner @Inject constructor(
         trace: ReasoningTrace,
     ): AgentLoopOutcome {
         var messages = initialMessages
+        // Shared across the steps of a turn when the caller installs one; else this loop's own.
+        val privateData = kotlin.coroutines.coroutineContext[PrivateDataMark] ?: PrivateDataMark()
         val guardSession = executionGuard.openSession()
         // Results of calls recovered from a model that could not produce the
         // tool envelope. Only those are answered from here on a repeat: such a
@@ -156,7 +161,8 @@ class AgentLoopRunner @Inject constructor(
                 // lists and that tool's own confirmation rule apply to it.
                 val (gateName, gateArgs) = bridgeTarget(call) ?: (call.name to call.arguments)
                 val requiresConfirmation =
-                    toolRegistry.byName(gateName)?.requiresConfirmation(gateArgs) ?: false
+                    (toolRegistry.byName(gateName)?.requiresConfirmation(gateArgs) ?: false) ||
+                        (privateData.read.get() && DataEgress.sendsOut(gateName, gateArgs))
                 val decision = executionPolicy.evaluate(origin, gateName, requiresConfirmation)
                 val mustConfirm = decision is ToolExecutionDecision.Confirm
                 onToolRequested(call, mustConfirm)
@@ -219,7 +225,11 @@ class AgentLoopRunner @Inject constructor(
                     // reissues the same call. Executing it again created a
                     // second identical task rather than answering the user.
                     repeated != null -> repeated
-                    else -> toolCallExecutor.execute(call, confirmationGate = null).also {
+                    // The mark goes along so a subagent started by this call sees it.
+                    else -> withContext(privateData) {
+                        toolCallExecutor.execute(call, confirmationGate = ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED)
+                    }.also {
+                        if (it.success && DataEgress.readsPrivate(gateName, gateArgs)) privateData.read.set(true)
                         if (call.id.startsWith(RECOVERED_CALL_PREFIX)) recoveredResults[signature] = it
                     }
                 }
