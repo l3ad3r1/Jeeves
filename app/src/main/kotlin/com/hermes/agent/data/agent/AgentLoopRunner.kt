@@ -229,7 +229,7 @@ class AgentLoopRunner @Inject constructor(
                     else -> withContext(privateData) {
                         toolCallExecutor.execute(call, confirmationGate = ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED)
                     }.also {
-                        if (it.success && DataEgress.readsPrivate(gateName)) privateData.read.set(true)
+                        if (it.success && DataEgress.readsPrivate(gateName, gateArgs)) privateData.read.set(true)
                         if (call.id.startsWith(RECOVERED_CALL_PREFIX)) recoveredResults[signature] = it
                     }
                 }

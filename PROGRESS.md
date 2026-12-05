@@ -12,13 +12,16 @@ From a safety review of master. Engine changes are on agent-core's branch of the
 - **Redactor:** knows connector and MCP header secrets.
 - **Web after private reads:** once a turn has read private data (files, contacts, notifications, memory, notes,
   calendar and the like), web_fetch, web_search, browser open and URL media ask first; subagents are refused.
-  Not covered: data already in the prompt or from earlier turns, HA reads, MCP and script-plugin tools. Over-asks
-  after a mere write such as "add a todo".
+  Not covered: data already in the prompt or from earlier turns, HA reads, MCP and script-plugin tools. Calls that
+  only add, create or delete do not count as reads.
 - **Stored secrets:** an outbound call carrying one is blocked, with no override. Encoded forms other than
   percent-encoding pass.
 - **VERIFIED:** unit tests for app and the seven agent-core modules, 0 failures; `tools/preflight.sh` on the
   final code.
 - [ ] UNVERIFIED on a device: every dialog and block above
+- [ ] UNVERIFIED: hands-free voice turns. The approval dialog is wired to the chat, bots and activity screens,
+  not the voice screen, so "calendar, then weather" by voice may time out
+- [ ] Open: the dialog does not say why a normally silent web tool is asking
 - [ ] UNVERIFIED: background runs (scheduled tasks, watches, watch ask, Tasker, API server) that read private data
   and then search will now ask by notification or be refused
 - [ ] Merge note: `feature/ha-websocket` defines `isHighRiskHomeAssistantCall` in the same place
