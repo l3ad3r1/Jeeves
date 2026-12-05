@@ -171,7 +171,7 @@ class OrchestratorImpl @Inject constructor(
                     decision is ToolExecutionDecision.Deny -> ToolResult.error(decision.reason)
                     mustConfirm && !toolConfirmationService.awaitConfirmation(deterministic.call) ->
                         ToolResult.error("Action cancelled")
-                    else -> toolCallExecutor.execute(deterministic.call, confirmationGate = null)
+                    else -> toolCallExecutor.execute(deterministic.call, confirmationGate = ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED)
                 }
             }
 

@@ -219,7 +219,7 @@ class AgentLoopRunner @Inject constructor(
                     // reissues the same call. Executing it again created a
                     // second identical task rather than answering the user.
                     repeated != null -> repeated
-                    else -> toolCallExecutor.execute(call, confirmationGate = null).also {
+                    else -> toolCallExecutor.execute(call, confirmationGate = ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED).also {
                         if (call.id.startsWith(RECOVERED_CALL_PREFIX)) recoveredResults[signature] = it
                     }
                 }

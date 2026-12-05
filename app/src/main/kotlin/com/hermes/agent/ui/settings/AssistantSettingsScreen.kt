@@ -228,8 +228,8 @@ fun AssistantSettingsScreen(
                     ToggleRow(
                         title = "Auto-approve Home Assistant control",
                         subtitle = "Turn lights, switches, and climate on or off without asking each " +
-                            "time. Reading state never asks. Locks, alarm panels, covers, and vacuums " +
-                            "always ask, even with this on.",
+                            "time. Reading state never asks. Locks, alarm panels, covers, vacuums, " +
+                            "scripts, scenes, automations and restarts always ask, even with this on.",
                         checked = settings.autoApproveHomeAssistantControl,
                         onCheckedChange = viewModel::setAutoApproveHomeAssistantControl,
                     )
