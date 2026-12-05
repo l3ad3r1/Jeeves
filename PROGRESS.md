@@ -19,8 +19,8 @@ From a safety review of master. Engine changes are on agent-core's branch of the
 - **VERIFIED:** unit tests for app and the seven agent-core modules, 0 failures; `tools/preflight.sh` on the
   final code.
 - [ ] UNVERIFIED on a device: every dialog and block above
-- [ ] UNVERIFIED: hands-free voice turns. The approval dialog is wired to the chat, bots and activity screens,
-  not the voice screen, so "calendar, then weather" by voice may time out
+- [ ] UNVERIFIED: approving during a voice turn. By code the dialog shows on the Talk screen (app shell) and in
+  voice chat (chat screen); with the screen off nobody sees it and the turn is declined after 60 s
 - [ ] Open: the dialog does not say why a normally silent web tool is asking
 - [ ] UNVERIFIED: background runs (scheduled tasks, watches, watch ask, Tasker, API server) that read private data
   and then search will now ask by notification or be refused
