@@ -214,6 +214,17 @@ class HermesAppStartup private constructor(private val app: Application) {
                     .onFailure { Timber.tag("Tailnet").w(it, "tailnet auto-start failed") }
             }
 
+            // Nothing else restarts the local API server, so after an update or a reboot it stayed
+            // off although its switch said on. Android may refuse a foreground-service start from a
+            // background process; then it starts on the next launch from the foreground.
+            applicationScope.launch(Dispatchers.IO) {
+                runCatching {
+                    if (settingsRepositoryProvider.get().current().apiServerEnabled) {
+                        com.hermes.agent.service.ApiServerController.start(app)
+                    }
+                }.onFailure { Timber.tag("ApiServer").w(it, "API server auto-start failed") }
+            }
+
             scheduleAmbientWorkers()
 
             // The schedule lives in WorkManager's own database, not with the task rows, so a restored
