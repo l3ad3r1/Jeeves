@@ -61,6 +61,24 @@ From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 i
 - [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
   `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores
   under a running UI, which needs its own design
+## 2026-12-03 — Returning to a chat keeps your place (`review/antigravity-2026-12-03`)
+
+- The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat
+  and coming back reset it and scrolled to the latest message (from `3d59487e`; lesson L-034).
+- **VERIFIED:** `tools/preflight.sh` passed (compile, debug APK, 1,132 `:app` unit tests, 0 failures).
+- **VERIFIED on a Galaxy S24 Ultra:** a 65-message chat opens at the latest message; scrolled up, the place is kept after
+  switching tabs and after opening the chat list and going back. No unit test covers this.
+
+## 2026-12-03 — Antigravity codebase review & 5 audit fixes (`review/antigravity-2026-12-03`)
+
+- **Dead manifest receiver removed (`acft` `00c09d5`):** Removed exported `PluginPackageInstallReceiver` from `core/plugin/src/main/AndroidManifest.xml` (the class was deleted in `63fef9e`). Shared with Hermes.
+- **Cheap on-device routing check (`acft` `3b4d302`, `jb` `df06b338`):** Added `LlmRouter.isOnDevicePrimary()` (backwards-compatible default + short-circuiting override in `HybridLlmRouter`), switched `ChatModelPreloader` and `ChatRepositoryImpl` to use it, and passed `OnDeviceHint` to `OrchestratorImpl` so turns no longer re-probe `route()`.
+- **Cloud greetings keep full context (`jb` `df06b338`):** Gated `smallTalk` context trimming and `skipBrief` on `onDevice`, so cloud greetings retain memories, user profile, and conversation brief.
+- **Chat opens at bottom (`jb` `3d59487e`):** `ChatScreen` now jumps to the latest message once per `conversationId` on first non-empty load without yanking users reading older messages or searching.
+- **Drawing Undo API 35 fix (`jb` `25936bd9`):** Replaced `strokes.removeLast()` on Compose `SnapshotStateList` in `NoteApp.kt` with `strokes.removeAt(strokes.lastIndex)`.
+- **Full review report:** `E:\claude-projects\hermes\jeeves\_work\audit\ANTIGRAVITY_REPORT.md`.
+- **VERIFIED:** `testDebugUnitTest :wear:testDebugUnitTest :app:assembleDebug` — **2,357 unit tests, 0 failures, 0 errors, 13 skipped**; `:app:assembleDebug` succeeded.
+- [ ] UNVERIFIED on a device: drawing Undo on Android < 15, opening a long chat at bottom, cloud vs on-device greeting behavior, and `PluginPackageInstallReceiver` removal under external package broadcasts.
 
 ## 2026-11-17 — native Home Assistant dashboard, part 2: icons, fences, graphs, more controls
 

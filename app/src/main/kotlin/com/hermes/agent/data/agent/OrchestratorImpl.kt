@@ -2,6 +2,7 @@ package com.hermes.agent.data.agent
 
 import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
+import com.hermes.agent.domain.llm.LlmProvider
 import com.hermes.agent.data.llm.LlmRouter
 import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.data.llm.RoutingContext
@@ -53,6 +54,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
+import com.hermes.agent.util.runCatchingCancellable
 import javax.inject.Singleton
 
 /**
@@ -118,10 +120,28 @@ class OrchestratorImpl @Inject constructor(
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
     /** Voice turns: a provider proven clearly faster than the routed one, tried first (see VoiceSpeed). */
     private val voiceProviderChooser: VoiceProviderChooser? = null,
+    /** Voice turns with tools: the on-device tool caller is tried ahead of the voice pick (see ToolCallerFirst). */
+    private val voiceToolCaller: com.hermes.agent.data.llm.ToolCallerLlmProvider? = null,
 ) : Orchestrator {
 
     // Supervisor scope for fire-and-forget post-turn learning tasks.
     private val learningScope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    /**
+     * A spoken turn that offers tools: [voicePick] with the on-device tool caller tried first, when the
+     * tool caller is switched on and its model is present. The voice choice replaces the router's chain,
+     * which was the only place the tool caller led, so without this a spoken "wake me up at 6:30" never
+     * reached it (seen on the S24U, 2026-11-30). When the router's own chain survived (it already leads
+     * with the tool caller), it is left as it is.
+     */
+    private suspend fun toolCallerFirstForVoice(voicePick: LlmProvider): LlmProvider {
+        val toolCaller = voiceToolCaller ?: return voicePick
+        if (voicePick.name == toolCaller.name) return voicePick
+        val enabled = runCatching { settingsRepository.current().onDeviceToolCallerEnabled }.getOrDefault(false)
+        if (!enabled || !runCatching { toolCaller.isAvailable() }.getOrDefault(false)) return voicePick
+        JeevesTiming.log("voice turn: on-device tool caller first, then ${voicePick.name}")
+        return ToolCallerFirst(toolCaller, voicePick)
+    }
 
     override fun run(
         conversationId: String,
@@ -239,12 +259,30 @@ class OrchestratorImpl @Inject constructor(
         // the pre-first-token wait is the slowest one, not the sum of all four.
         AgentActivity.setPhase(AgentPhase.SEARCHING)
         val contextStart = System.currentTimeMillis()
+        // On the phone's own model, greetings/thanks and general questions drop tools/recall/long
+        // history so the 2B model doesn't spend 20+ s prefilling context. Cloud models keep full
+        // memories and user profile; bot threads keep their own rules.
+        val isBotThread = localBotStore.isLocalBot(conversationId) || localBotStore.isChiefOfBots(conversationId)
+        val candidateSmallTalk = !isBotThread && isSmallTalk(userMessage)
+        val candidateGeneral = !candidateSmallTalk && !isBotThread &&
+            com.hermes.agent.data.llm.isGeneralQuestion(userMessage)
+        val onDeviceForTrim = if (candidateSmallTalk || candidateGeneral) {
+            coroutineContext[OnDeviceHint.Key]?.isOnDevice
+                ?: runCatchingCancellable { llmRouter.isOnDevicePrimary() }.getOrDefault(false)
+        } else {
+            false
+        }
+        val smallTalk = candidateSmallTalk && onDeviceForTrim
+        val generalOnDevice = candidateGeneral && onDeviceForTrim
+        val lean = smallTalk || generalOnDevice
         val (memories, ragContext, userModel, skillBlockDeferred) = coroutineScope {
             val memoriesJob = async {
+                if (lean) return@async emptyList()
                 runCatching { memoryRepository.searchMemories(userMessage, limit = 15) }
                     .getOrDefault(emptyList())
             }
             val ragJob = async {
+                if (lean) return@async ""
                 runCatching { ragPipeline.buildContext(userMessage, maxChars = 3000) }
                     .getOrDefault("")
             }
@@ -252,6 +290,7 @@ class OrchestratorImpl @Inject constructor(
                 runCatching { userModelService.currentModel() }.getOrNull()
             }
             val skillJob = async {
+                if (smallTalk) return@async ""
                 runCatching { skillMatcher.findRelevantSkill(userMessage) }
                     .getOrNull()
                     ?.let { skillMatcher.renderSkillBlock(it) }
@@ -265,7 +304,7 @@ class OrchestratorImpl @Inject constructor(
         JeevesTiming.log("context lookups (memory, RAG, user model, skills): ${JeevesTiming.since(contextStart)} ms")
 
         val memoryBlock = buildString {
-            if (userModel != null) {
+            if (userModel != null && !lean) {
                 append("\n\n## User profile\n$userModel")
             }
             val regularMemories = memories.filter {
@@ -336,6 +375,7 @@ class OrchestratorImpl @Inject constructor(
             // flagged as Chief of Bots (or the Chief's own thread), rather than to every
             // conversation of this role.
             val availableTools = when {
+                smallTalk -> emptyList()
                 // A persona chat is just a chat: offering the full catalogue to a small
                 // on-device model made it improvise calls to unrelated tools (desktop_bots,
                 // kanban) instead of answering. The Chief of Bots gets exactly one tool.
@@ -377,7 +417,7 @@ class OrchestratorImpl @Inject constructor(
             // ran web_search and scraped deepwiki.com instead of calling
             // mcp__deepwiki__ask_question. Names and one line each cost a few
             // hundred tokens against the several thousand deferring saves.
-            val deferredBlock = if (disclosure.isProgressiveDisclosureActive) {
+            val deferredBlock = if (disclosure.isProgressiveDisclosureActive && !generalOnDevice) {
                 buildString {
                     append("\n\n## Tools available through tool_search\n")
                     append(
@@ -410,7 +450,7 @@ class OrchestratorImpl @Inject constructor(
             // declares the agent's tools and wiring and stays immutable, while
             // this block is the part refinement is allowed to change.
             val supplementalBlock = supplementalPrompts[step.agentRole]
-                ?.takeIf { !it.isEmpty }
+                ?.takeIf { !it.isEmpty && !smallTalk }
                 ?.let { "\n\n## Learned operating notes\n${it.content.trim()}" }
                 ?: ""
 
@@ -425,14 +465,20 @@ class OrchestratorImpl @Inject constructor(
             // made a small model (Llama 3.2 1B) noticeably more prone to hallucinating tool
             // calls. Every other conversation is unaffected.
             val localPersona = localBotStore.systemPromptFor(conversationId)
-            val persona = if (localPersona != null) {
+            val persona = if (smallTalk) {
+                // Tool and memory rules are no use to a greeting, and the phone reads every word of them.
+                SMALL_TALK_PERSONA
+            } else if (localPersona != null) {
                 agent.systemPrompt + "\n\n## Custom persona for this conversation\n" + localPersona
             } else {
                 agent.systemPrompt
             }
             val stableSystem = persona + standingBlock + chatBlock + supplementalBlock + toolInstruction
             val voiceBlock = if (coroutineContext[VoiceTurn.Key] != null) VoiceTurn.CONTEXT_BLOCK else ""
-            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock
+            // The date and a weather-tool hint ride in the per-turn block, never the cached stable one.
+            val timeBlock = currentTimeBlock()
+            val weatherBlock = weatherToolHint(userMessage, tools.mapTo(HashSet()) { it.name })
+            val turnContext = memoryBlock + skillBlock + previousContext + deferredBlock + voiceBlock + timeBlock + weatherBlock
             // A persona chat is replayed to a small model as history, so what it once said badly
             // is what it says next: a reply that was only a raw `tool_call {...}` (the call never
             // ran; it was stored as if it were an answer) made the Chief answer the next request
@@ -445,6 +491,7 @@ class OrchestratorImpl @Inject constructor(
                 BotThreads.baseOf(conversationId) == ChiefOfBots.THREAD && ChiefOfBots.looksLikeBotManagement(userMessage) ->
                     emptyList()
                 localBotStore.isLocalBot(conversationId) -> recentMessages.filterNot(::isRawToolCallReply)
+                lean -> smallTalkHistory(recentMessages)
                 else -> recentMessages
             }
             val llmMessages = buildList {
@@ -488,7 +535,7 @@ class OrchestratorImpl @Inject constructor(
                 }
             } else null
             val decision = if (quick != null) RoutingDecision.Ready(quick, "voice turn: proven fast provider") else pick()
-            val provider = when (decision) {
+            val voicePick = when (decision) {
                 is RoutingDecision.Ready -> if (voiceTurn && quick == null) {
                     // A spoken turn waits in silence: take the provider that has proven fastest.
                     voiceProviderChooser?.choose(decision.provider) ?: decision.provider
@@ -506,6 +553,7 @@ class OrchestratorImpl @Inject constructor(
                     return@channelFlow
                 }
             }
+            val provider = if (voiceTurn && tools.isNotEmpty()) toolCallerFirstForVoice(voicePick) else voicePick
             AgentActivity.setPhase(AgentPhase.THINKING)
             lastModel = provider.model
             // Messages plus the tool schemas sent with them: with 30-odd tools the schemas are most
@@ -712,6 +760,35 @@ private data class ContextLookups(
  * sent. When the step that follows fails, the user has to be told what already
  * happened, or they repeat an action that has already taken effect.
  */
+internal const val SMALL_TALK_PERSONA =
+    "You are Jeeves, the user's personal assistant. Reply warmly in one short sentence."
+
+private val SMALL_TALK_CORE = setOf(
+    "hi", "hii", "hiii", "hello", "hey", "heya", "yo", "thanks", "thx", "thank", "morning", "afternoon",
+    "evening", "goodnight", "night", "bye", "goodbye",
+)
+private val SMALL_TALK_FILLER = setOf(
+    "good", "you", "so", "much", "very", "a", "lot", "there", "jeeves", "again", "for", "that", "the", "help",
+)
+
+/**
+ * True when the whole message is a greeting or a thank-you. "ok", "yes" and "sure" are left out on
+ * purpose: they often confirm an action, which then needs its tools.
+ */
+internal fun isSmallTalk(message: String): Boolean {
+    val words = message.lowercase().split(Regex("[^\\p{L}\\p{N}']+")).filter { it.isNotEmpty() }
+    if (words.isEmpty() || words.size > 6) return false
+    val phrase = words.filterNot { it == "jeeves" }.joinToString(" ")
+    if (phrase.removePrefix("hi ").removePrefix("hey ").removePrefix("hello ") in
+        setOf("how are you", "how's it going", "what's up", "how are you doing")
+    ) return true
+    return words.any { it in SMALL_TALK_CORE } && words.all { it in SMALL_TALK_CORE || it in SMALL_TALK_FILLER }
+}
+
+/** The last exchange, enough to answer a greeting in context, without tool traffic. */
+internal fun smallTalkHistory(messages: List<LlmMessage>): List<LlmMessage> =
+    messages.filter { (it.role == "user" || it.role == "assistant") && it.content.isNotBlank() }.takeLast(2)
+
 /** Rough size of [tools] as an OpenAI `tools` array (names, descriptions, parameters, JSON). */
 internal fun toolSchemaChars(tools: List<com.hermes.agent.domain.tool.ToolDescriptor>): Int =
     tools.sumOf { tool ->
@@ -729,4 +806,38 @@ internal fun withCompletedWork(reason: String, completedWork: List<String>): Str
     if (completedWork.isEmpty()) return reason
     val names = completedWork.distinct().joinToString(", ")
     return "$reason\n\nThis ran first and did take effect: $names."
+}
+
+/**
+ * The local date and time for the turn. Without it the cloud model called get_current_datetime first
+ * on every morning briefing ("todos due today") just to learn what today was: a whole extra round.
+ * Minute precision, in the per-turn block so the cached stable prefix is untouched.
+ */
+internal fun currentTimeBlock(now: java.time.ZonedDateTime = java.time.ZonedDateTime.now()): String {
+    val text = now.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", java.util.Locale.ENGLISH))
+    return "\n\n## Right now\nLocal date and time: $text (${now.zone.id}). Use this for today, tomorrow and the " +
+        "time; do not call a tool only to learn the date or time."
+}
+
+/**
+ * Asked about the weather, the cloud model searched the web and then fetched a page (two slow rounds)
+ * although weather_get answers current conditions in one. Added only when the message is about the
+ * weather and weather_get is offered. Forecasts and advisories, which weather_get does not give, may
+ * still use web search.
+ */
+internal fun weatherToolHint(userMessage: String, toolNames: Set<String>): String =
+    if ("weather_get" in toolNames && WEATHER_WORDS.containsMatchIn(userMessage)) {
+        "\n\n## Weather\nFor current weather, temperature, conditions or humidity, call weather_get with the city: " +
+            "one step. Use web_search only if weather_get fails or the question needs something it does not " +
+            "give, such as a multi-day forecast or an official advisory."
+    } else ""
+
+private val WEATHER_WORDS = Regex("""\b(weather|temperature|temp|hot|cold|humid(ity)?|rain(ing|y)?|sunny|cloudy|mausam)\b""", RegexOption.IGNORE_CASE)
+
+/**
+ * Carries the precomputed `isOnDevicePrimary()` result from [ChatRepositoryImpl] into
+ * [OrchestratorImpl] so the orchestrator does not re-probe the router on every turn.
+ */
+internal class OnDeviceHint(val isOnDevice: Boolean) : kotlin.coroutines.AbstractCoroutineContextElement(Key) {
+    companion object Key : kotlin.coroutines.CoroutineContext.Key<OnDeviceHint>
 }

@@ -85,7 +85,7 @@ class OrchestratorPlanPersistenceTest {
     fun `a turn walks through the phases the orb renders`() = runTest {
         val fixture = fixture(AgentLoopOutcome.Completed("answer", emptyList()))
 
-        fixture.orchestrator.run("conversation", "hello", emptyList(), ExecutionOrigin.INTERACTIVE)
+        fixture.orchestrator.run("conversation", "what is on my list", emptyList(), ExecutionOrigin.INTERACTIVE)
             .toList()
 
         // Phases are captured inside the collaborators rather than sampled from

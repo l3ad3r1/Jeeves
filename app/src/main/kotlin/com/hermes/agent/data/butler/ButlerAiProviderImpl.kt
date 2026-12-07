@@ -1,5 +1,6 @@
 package com.hermes.agent.data.butler
 
+import com.hermes.agent.util.runCatchingCancellable
 import android.content.Context
 import com.hermes.agent.data.llm.CloudLlmProvider
 import com.hermes.agent.domain.agent.AgentFeature
@@ -48,7 +49,7 @@ class ButlerAiProviderImpl @Inject constructor(
         val messages = listOf(
             LlmMessage(role = "system", content = prompt)
         )
-        val response = cloudLlmProvider.complete(messages)
+        val response = runCatchingCancellable { cloudLlmProvider.complete(messages) }.getOrNull() ?: return null
         return response.content.replace(Regex("[^a-zA-Z0-9 '.,?!-]"), "").trim()
     }
 
@@ -85,7 +86,7 @@ class ButlerAiProviderImpl @Inject constructor(
         val messages = listOf(
             LlmMessage(role = "system", content = prompt)
         )
-        val response = cloudLlmProvider.complete(messages)
+        val response = runCatchingCancellable { cloudLlmProvider.complete(messages) }.getOrNull() ?: return null
         // Strip out most special characters to ensure TTS doesn't stumble
         return response.content.replace(Regex("[^a-zA-Z0-9 '.,?!-]"), "").trim()
     }
