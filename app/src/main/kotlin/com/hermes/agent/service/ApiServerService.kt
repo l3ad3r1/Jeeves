@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.hermes.agent.MainActivity
 import com.hermes.agent.R
+import com.hermes.agent.data.remote.TailnetNode
 import com.hermes.agent.data.server.HermesApiServer
 import com.hermes.agent.domain.settings.SettingsRepository
 import com.hermes.agent.domain.agent.Orchestrator
@@ -45,6 +46,7 @@ class ApiServerService : Service() {
     @Inject lateinit var settingsRepository: SettingsRepository
     @Inject lateinit var chatRepository: ChatRepository
     @Inject lateinit var conversationRepository: ConversationRepository
+    @Inject lateinit var tailnet: TailnetNode
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var server: HermesApiServer? = null
@@ -52,6 +54,10 @@ class ApiServerService : Service() {
     /** The start in flight. `server` is only set once settings are read, so it alone
      *  cannot stop a second start racing the first onto the same port. */
     private var startJob: Job? = null
+
+    /** Keeps the API port exposed on the tailnet while the server runs; see [TailnetNode.exposeLocalPort]. */
+    private var exposeJob: Job? = null
+    @Volatile private var exposedPort: Int? = null
 
     companion object {
         const val CHANNEL_ID = "hermes_api_server"
@@ -121,6 +127,7 @@ class ApiServerService : Service() {
                     return@launch
                 }
                 ApiServerController.setRunning(displayHost, port)
+                startTailnetExpose(srv, port)
                 Timber.tag("ApiServer").i("started on %s:%d (lan=%b)", host, port, settings.apiServerAllowLan)
             } catch (t: Throwable) {
                 Timber.tag("ApiServer").e(t, "failed to start on port %d", port)
@@ -133,9 +140,33 @@ class ApiServerService : Service() {
         }
     }
 
+    /**
+     * While this server is the live one, re-assert the tailnet listener every 15 s: the node may
+     * come up after the server, or restart (which drops its listeners). The server still demands
+     * its bearer token on every route but /health.
+     */
+    private fun startTailnetExpose(srv: HermesApiServer, port: Int) {
+        exposeJob?.cancel()
+        exposedPort = port
+        exposeJob = scope.launch(Dispatchers.IO) {
+            while (isActive && server === srv) {
+                runCatching { tailnet.exposeLocalPort(port) }
+                kotlinx.coroutines.delay(15_000)
+            }
+        }
+    }
+
+    private fun stopTailnetExpose() {
+        exposeJob?.cancel()
+        exposeJob = null
+        exposedPort?.let { runCatching { tailnet.unexposeLocalPort(it) } }
+        exposedPort = null
+    }
+
     private fun stopServer(stopService: Boolean = true) {
         startJob?.cancel()
         startJob = null
+        stopTailnetExpose()
         server?.let { runCatching { it.stop() } }
         server = null
         ApiServerController.setStopped()
@@ -194,6 +225,7 @@ class ApiServerService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        stopTailnetExpose()
         server?.let { runCatching { it.stop() } }
         server = null
         ApiServerController.setStopped()
