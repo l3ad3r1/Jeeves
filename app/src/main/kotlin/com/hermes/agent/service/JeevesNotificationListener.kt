@@ -2,6 +2,9 @@ package com.hermes.agent.service
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.app.Notification
+import com.hermes.agent.data.mail.MailNotificationParser
+import com.hermes.agent.data.mail.MailNotificationStore
 import com.hermes.agent.data.proactive.CapturedNotification
 import com.hermes.agent.data.proactive.NotificationCaptureStore
 import com.hermes.agent.data.proactive.ThirdPartySanitizer
@@ -20,8 +23,22 @@ import javax.inject.Inject
 class JeevesNotificationListener : NotificationListenerService() {
 
     @Inject lateinit var store: NotificationCaptureStore
+    @Inject lateinit var mailStore: MailNotificationStore
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        // New-mail notifications have their own opt-in switch, independent of the digest one.
+        if (mailStore.captureEnabled) {
+            val ex = sbn.notification.extras
+            MailNotificationParser.parse(
+                packageName = sbn.packageName,
+                title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+                text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
+                bigText = ex.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString(),
+                timestamp = sbn.postTime,
+                isGroupSummary = (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0,
+                isOngoing = sbn.isOngoing,
+            )?.let { mailStore.add(it) }
+        }
         if (!store.captureEnabled) return
         if (sbn.packageName == packageName) return // never digest our own pings
         if (sbn.isOngoing) return // media players, foreground services, etc.

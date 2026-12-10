@@ -2,6 +2,7 @@ package com.hermes.agent.ui.settings
 
 import androidx.lifecycle.ViewModel
 import com.hermes.agent.data.proactive.BudgetStateStore
+import com.hermes.agent.data.mail.MailNotificationStore
 import com.hermes.agent.data.proactive.NotificationCaptureStore
 import com.hermes.agent.data.proactive.ProactiveScheduler
 import com.hermes.agent.domain.proactive.AnnoyanceBudget
@@ -22,6 +23,8 @@ data class ProactiveSettingsState(
     val dailyCap: Int = AnnoyanceBudget.DEFAULT_DAILY_CAP,
     val quietLabel: String = "",
     val notificationCapture: Boolean = false,
+    val mailCapture: Boolean = false,
+    val mailCount: Int = 0,
 )
 
 @HiltViewModel
@@ -29,6 +32,7 @@ class ProactiveSettingsViewModel @Inject constructor(
     private val store: BudgetStateStore,
     private val scheduler: ProactiveScheduler,
     private val captureStore: NotificationCaptureStore,
+    private val mailStore: MailNotificationStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(load())
@@ -51,6 +55,17 @@ class ProactiveSettingsViewModel @Inject constructor(
         _state.value = load()
     }
 
+    fun setMailCapture(enabled: Boolean) {
+        mailStore.captureEnabled = enabled
+        if (!enabled) mailStore.clear() // consent revoked: captured mail summaries go too
+        _state.value = load()
+    }
+
+    fun clearMail() {
+        mailStore.clear()
+        _state.value = load()
+    }
+
     private fun load(): ProactiveSettingsState {
         val budget = AnnoyanceBudget(store)
         return ProactiveSettingsState(
@@ -64,6 +79,8 @@ class ProactiveSettingsViewModel @Inject constructor(
             dailyCap = store.dailyCap,
             quietLabel = "${store.quietStart}–${store.quietEnd}",
             notificationCapture = captureStore.captureEnabled,
+            mailCapture = mailStore.captureEnabled,
+            mailCount = mailStore.count(),
         )
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,6 +23,9 @@ class ContextWarmer @Inject constructor(
     private val ragPipeline: com.hermes.agent.domain.rag.RagPipeline,
     private val userModelService: UserModelService,
     private val skillMatcher: SkillMatcher,
+    private val toolRegistry: com.hermes.agent.domain.tool.ToolRegistry,
+    private val toolIndex: com.hermes.agent.data.llm.ToolEmbeddingIndex,
+    @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var warmed = false
@@ -43,6 +47,9 @@ class ContextWarmer @Inject constructor(
             ).awaitAll()
             warmed = true
             JeevesTiming.log("context warm-up: ${JeevesTiming.since(started)} ms (${parts.joinToString()})")
+            // After the lookups, so the search model is loaded once and they are not slowed by this.
+            // Otherwise the first turn indexed the tools while the tool caller was running.
+            runCatching { toolIndex.warmUp(toolRegistry.descriptors(), File(context.filesDir, "tool_index.tsv")) }
         }
     }
 

@@ -150,6 +150,7 @@ func Stop() error {
 		return nil
 	}
 	stopAllForwards()
+	stopAllExposed()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	proxy.Shutdown(ctx)

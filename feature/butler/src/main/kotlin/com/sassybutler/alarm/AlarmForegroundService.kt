@@ -133,7 +133,16 @@ class AlarmForegroundService : LifecycleService() {
                 val hon = ButlerPrefs.honorific(this@AlarmForegroundService)
                 val sassLevel = ButlerPrefs.sassLevel(this@AlarmForegroundService)
                 val weather = WeatherService.cached(this@AlarmForegroundService)?.sentence() ?: "Unknown weather"
-                aiProvider.generateMorningGreeting(weather, formatTime(hour, minute), hon, sassLevel)
+                // An optional extra must never take the ringing alarm down: with no API key this
+                // threw on the main thread and killed the app mid-alarm.
+                try {
+                    aiProvider.generateMorningGreeting(weather, formatTime(hour, minute), hon, sassLevel)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "No generated greeting, using the built-in one", e)
+                    null
+                }
             }?.takeIf { it.isNotBlank() } ?: fallbackGreeting
 
             if (!alarmRunning || currentAlarmId != alarmId || !isActive) return@launch

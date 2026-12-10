@@ -133,6 +133,27 @@ fun ProactiveSettingsScreen(
                     onCheckedChange = { viewModel.setNotificationCapture(it) },
                 )
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DescribedTitle(
+                    title = "New-mail summaries for the assistant",
+                    description = "Reads only new-mail notifications from Samsung Email, Gmail and Outlook (sender, subject, preview) so Jeeves knows who writes to you. " +
+                        "Needs notification access. Stays on this phone, read-only, and the text is treated as data, never as instructions. " +
+                        "Turning this off deletes what was captured (${state.mailCount} now).",
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = state.mailCapture,
+                    onCheckedChange = { viewModel.setMailCapture(it) },
+                )
+            }
+            if (state.mailCount > 0) {
+                TextButton(onClick = { viewModel.clearMail() }) { Text("Delete captured mail summaries") }
+            }
             val context = LocalContext.current
             TextButton(
                 onClick = {
