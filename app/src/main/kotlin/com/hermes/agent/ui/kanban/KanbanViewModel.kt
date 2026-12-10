@@ -43,7 +43,6 @@ class KanbanViewModel @Inject constructor(
     val uiState: StateFlow<KanbanUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch { repository.seedIfEmpty() }
         viewModelScope.launch {
             repository.observe().collect { tickets ->
                 _uiState.value = _uiState.value.copy(allTickets = tickets)
