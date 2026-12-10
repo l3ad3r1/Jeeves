@@ -384,7 +384,9 @@ class OrchestratorImpl @Inject constructor(
                 localBotStore.isLocalBot(conversationId) -> emptyList()
                 // A spoken turn (Talk mode) gets a short voice toolset: see VoiceTurn.
                 coroutineContext[VoiceTurn.Key] != null -> VoiceTurn.narrow(agent.availableTools(toolRegistry))
-                else -> agent.availableTools(toolRegistry)
+                // A typed turn never speaks on its own: the `speak` tool was being called
+                // unprompted. Only Talk mode (above) reads replies aloud, and it does so itself.
+                else -> agent.availableTools(toolRegistry).filterNot { "voice" in it.capabilities }
             }.filterNot { it.name in unconfiguredTools }
             // Progressive disclosure: MCP and plugin tools hide behind the three
             // bridge tools once their schemas would eat into the context. Without
