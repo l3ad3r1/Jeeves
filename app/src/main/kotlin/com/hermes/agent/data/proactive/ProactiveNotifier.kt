@@ -104,7 +104,7 @@ class ProactiveNotifier @Inject constructor(
         nm.notify(
             title.hashCode(),
             NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))

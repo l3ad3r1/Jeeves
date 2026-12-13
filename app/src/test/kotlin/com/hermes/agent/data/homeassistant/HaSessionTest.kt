@@ -94,6 +94,24 @@ class HaSessionTest {
     }
 
     @Test
+    fun `parallel requests reach Home Assistant with rising ids`() {
+        // HA closes the request with id_reuse when an id is not higher than the last one it saw;
+        // the dashboard and the watch fetch the four registries at once.
+        script { ws, f -> reply(ws, f, "[]") }
+        run {
+            val s = HaSession.open(client, url(), "tok")
+            kotlinx.coroutines.coroutineScope {
+                (1..40).map { i -> this.async(kotlinx.coroutines.Dispatchers.Default) { s.request("ping/$i") } }
+                    .forEach { it.await() }
+            }
+            val ids = received.drop(1).map { it["id"]!!.jsonPrimitive.content.toInt() }
+            assertEquals(40, ids.size)
+            assertEquals("ids must arrive in increasing order", ids.sorted(), ids)
+            s.close()
+        }
+    }
+
+    @Test
     fun `a refused token is an auth error, not a retryable one`() {
         script(token = "right")
         try {

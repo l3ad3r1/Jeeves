@@ -99,6 +99,9 @@ class ConversationRepositoryImplTest {
         val createdAt = System.currentTimeMillis()
         while (System.currentTimeMillis() <= createdAt) Thread.sleep(1)
         // Touch first by adding a message — its updated_at should now be newer.
+        // updated_at is in wall-clock milliseconds: without a pause all three writes can share one,
+        // leaving the order to chance (seen on CI). Thread.sleep, because runTest skips delay().
+        Thread.sleep(5)
         repo.addMessage(
             first,
             Message(

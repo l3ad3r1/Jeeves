@@ -36,6 +36,8 @@ data class HaMobileUiState(
     val link: HaLinkState,
     /** When the push socket last subscribed or delivered a message; 0 when never. */
     val lastLinkAt: Long,
+    /** Whether the always-on push link runs; see [HaMobileStore.liveLink]. */
+    val liveLink: Boolean = false,
 )
 
 /**
@@ -104,6 +106,16 @@ class HaMobileStore(
     internal fun webhookId(): String =
         prefs.getString(KEY_WEBHOOK, "")?.takeIf { it.isNotEmpty() }?.let(cipher::decrypt).orEmpty()
 
+    /**
+     * Keep the push WebSocket open all the time (instant Home Assistant notifications to Jeeves).
+     * Off by default, at the user's request: Android 17 always shows a foreground service's
+     * notification, so the link costs a permanent status-bar icon. Off, location and the Wi-Fi
+     * sensors still report every 15 minutes; HA's notifications to this device are not delivered.
+     */
+    var liveLink: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_LINK, false)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_LINK, value).apply()
+
     var sensorsRegistered: Boolean
         get() = prefs.getBoolean(KEY_SENSORS, false)
         set(value) = prefs.edit().putBoolean(KEY_SENSORS, value).apply()
@@ -146,6 +158,7 @@ class HaMobileStore(
         channelConnected = link == HaLinkState.Connected,
         link = link,
         lastLinkAt = prefs.getLong(KEY_LINK_AT, 0L),
+        liveLink = liveLink,
     )
 
     fun stateFlow(): Flow<HaMobileUiState> {
@@ -175,6 +188,7 @@ class HaMobileStore(
         private const val KEY_CH_ERROR = "ha_mobile_ch_error"
         private const val KEY_CH_ERROR_AT = "ha_mobile_ch_error_at"
         private const val KEY_LINK_AT = "ha_mobile_link_at"
+        private const val KEY_LIVE_LINK = "ha_mobile_live_link"
 
         /** Trimmed, single-spaced, at most 40 characters; blank falls back to the default. */
         fun normalizeName(raw: String): String =

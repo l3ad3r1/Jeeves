@@ -80,6 +80,10 @@ object Phone {
 /** Replies and status from the phone, even while the app is closed. */
 class PhoneListener : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
+        if (event.path == TOGGLE_RESULT) {
+            Switches.onResult(String(event.data))
+            return
+        }
         if (event.path != REPLY) return
         val o = runCatching { JSONObject(String(event.data)) }.getOrNull() ?: return
         val done = o.optBoolean("done")
@@ -99,6 +103,13 @@ class PhoneListener : WearableListenerService() {
     }
 
     override fun onDataChanged(events: DataEventBuffer) {
+        events.filter { it.dataItem.uri.path == SWITCHES }.forEach { e ->
+            DataMapItem.fromDataItem(e.dataItem).dataMap.getString("json")?.let { json ->
+                Switches.apply(json)
+                Switches.save(this, json)
+            }
+            SwitchTile.refresh(this)
+        }
         events.filter { it.dataItem.uri.path == STATUS }.forEach { Phone.apply(DataMapItem.fromDataItem(it.dataItem).dataMap) }
         Complication.refresh(this)
         Tile.refresh(this)

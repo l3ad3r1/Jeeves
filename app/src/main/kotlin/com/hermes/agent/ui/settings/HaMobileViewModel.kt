@@ -32,6 +32,7 @@ class HaMobileViewModel @Inject constructor(
     private val client: HaMobileClient,
     private val scheduler: HaMobileScheduler,
     private val locations: HaMobileLocations,
+    private val watch: com.hermes.agent.watch.WatchHaDevice,
 ) : ViewModel() {
 
     val state: StateFlow<HaMobileUiState> = store.stateFlow()
@@ -111,6 +112,31 @@ class HaMobileViewModel @Inject constructor(
     fun sendLocationNow() {
         scheduler.enqueueLocation(force = true)
         _message.value = "Location report queued."
+    }
+
+    /** One line on the watch as its own Home Assistant device; null when it has never reported. */
+    fun watchStatus(): String? {
+        val w = watch.store.state()
+        val fmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault())
+        return when {
+            w.registered -> "Watch: registered as \"${w.deviceName}\"" +
+                (if (w.lastLocationAt > 0) ", last GPS fix ${fmt.format(java.util.Date(w.lastLocationAt))} (accuracy ${w.lastLocationAccuracyM} m)" else ", no GPS fix sent yet") +
+                (if (w.lastError.isNotBlank()) ". Last problem: ${w.lastError}" else "")
+            w.lastError.isNotBlank() -> "Watch: not registered yet (${w.lastError})"
+            else -> "Watch: registers itself on its first GPS fix (open Jeeves on the watch and allow location)"
+        }
+    }
+
+    /** Turns the always-on push link on or off; [HaMobileStore.liveLink] says what each costs. */
+    fun setLiveLink(on: Boolean) {
+        store.liveLink = on
+        if (!on) store.clearChannelError()
+        scheduler.apply()
+        _message.value = if (on) {
+            "Live link on: Home Assistant notifications arrive instantly; Android shows a notification while it runs."
+        } else {
+            "Live link off: location and Wi-Fi still report every 15 minutes; Home Assistant notifications to Jeeves are not delivered."
+        }
     }
 
     /** Restarts the push service, e.g. after fixing the token it was refused with. */

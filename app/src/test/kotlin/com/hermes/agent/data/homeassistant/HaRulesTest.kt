@@ -20,6 +20,14 @@ class HaRulesTest {
         assertTrue(HaSafety.needsConfirmOff("switch.s3", "Interloper power", emptySet()))
         assertTrue(HaSafety.needsConfirmOff("switch.s4", "Raspberry Pi", emptySet()))
         assertTrue(HaSafety.needsConfirmOff("switch.s5", "Home Assistant", emptySet()))
+        // The router hub's UPS outlet under its cloud name.
+        assertTrue(HaSafety.needsConfirmOff("switch.wipro_smart_extension_socket_3", "Channel 3 UPS", emptySet()))
+    }
+
+    @Test
+    fun `ups is a whole word, not part of one`() {
+        assertFalse(HaSafety.needsConfirmOff("switch.x", "Upstairs lamp", emptySet()))
+        assertFalse(HaSafety.needsConfirmOff("switch.x", "Cups warmer", emptySet()))
     }
 
     @Test

@@ -77,7 +77,7 @@ class EvolutionDispatchWorker @AssistedInject constructor(
         )
         val launch = applicationContext.packageManager.getLaunchIntentForPackage(applicationContext.packageName)
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle("Your bots are building an improvement")
             .setContentText("Builder and reviewer are working. Review it under Settings → Feature evolution.")
             .setOngoing(true)

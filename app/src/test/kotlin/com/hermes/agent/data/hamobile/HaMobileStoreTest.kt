@@ -131,4 +131,15 @@ class HaMobileStoreTest {
             }
         }
     }
+
+    @Test
+    fun `the live link is off by default and remembered when turned on`() {
+        assertFalse(store.liveLink)
+        assertFalse(store.state().liveLink)
+
+        store.liveLink = true
+
+        assertTrue(store.liveLink)
+        assertTrue(store.state().liveLink)
+    }
 }

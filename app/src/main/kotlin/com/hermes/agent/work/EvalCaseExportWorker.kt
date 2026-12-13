@@ -53,7 +53,7 @@ class EvalCaseExportWorker @AssistedInject constructor(
         val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Evolution lab sync", NotificationManager.IMPORTANCE_LOW))
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_upload)
+            .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
             .setContentTitle("Sending test cases to your PC")
             .setOngoing(true)
             .build()
