@@ -130,6 +130,7 @@ func Start(stateDir, hostname string, ifaces InterfaceProvider) (err error) {
 			transport: &http.Transport{
 				DialContext:           s.Dial,
 				ResponseHeaderTimeout: 60 * time.Second,
+				IdleConnTimeout:       30 * time.Second,
 			},
 		},
 		ReadHeaderTimeout: 10 * time.Second,
