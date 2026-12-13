@@ -333,7 +333,7 @@ class AudioEngine(private val context: Context) {
      * Stream a Float32 PCM buffer to [AudioTrack].
      * Uses [AudioFormat.ENCODING_PCM_FLOAT] which avoids int16 conversion loss.
      */
-    private fun playPcmBuffer(samples: FloatArray) {
+    private suspend fun playPcmBuffer(samples: FloatArray) {
         if (isStopped.get()) return
 
         val sampleRate   = KittenEngine.SAMPLE_RATE
