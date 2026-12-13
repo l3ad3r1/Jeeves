@@ -272,7 +272,7 @@ object Notify {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("answers", context.getString(R.string.answers_channel), NotificationManager.IMPORTANCE_HIGH))
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        nm.notify(1, NotificationCompat.Builder(context, "answers").setSmallIcon(R.drawable.ic_launcher_foreground).setContentTitle(WatchState.name)
+        nm.notify(1, NotificationCompat.Builder(context, "answers").setSmallIcon(R.drawable.ic_stat_jeeves).setContentTitle(WatchState.name)
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).build())
     }
 }
