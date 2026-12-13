@@ -1,5 +1,13 @@
 # Jeeves — Progress
 
+## 2026-12-06 — ccache in CI (branch ci/ccache)
+
+Runs took 40-50 minutes, about 30 of them compiling llama.cpp across three native builds. CI now installs ccache
+(ggml uses it automatically) and keeps its directory between runs. A new push to a pull request now cancels the outdated run. No app code
+changed.
+
+- [ ] UNVERIFIED: the speed-up. Compare the PR's first (cold) and second (warm) runs, and the ccache hit rate.
+
 ## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
 
 From a safety review of master. Engine changes are on agent-core's branch of the same name.
