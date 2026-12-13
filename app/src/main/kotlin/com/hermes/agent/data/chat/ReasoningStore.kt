@@ -9,6 +9,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /** What a reply's model thought before answering, and roughly how long it took. */
 @Serializable
@@ -39,9 +40,15 @@ class ReasoningStore @Inject constructor(@ApplicationContext private val context
     suspend fun save(messageId: String, text: String, millis: Long) {
         if (text.isBlank()) return
         withContext(Dispatchers.IO) {
-            runCatching {
+            runCatchingCancellable {
                 dir.mkdirs()
-                file(messageId).writeText(json.encodeToString(StoredReasoning.serializer(), StoredReasoning(text.trim(), millis)))
+                val target = file(messageId)
+                val tmp = File(dir, "${target.name}.tmp")
+                tmp.writeText(json.encodeToString(StoredReasoning.serializer(), StoredReasoning(text.trim(), millis)))
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
             }
         }
     }

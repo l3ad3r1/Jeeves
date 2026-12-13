@@ -89,6 +89,8 @@ class DesktopBotsTool @Inject constructor(
                 }
                 else -> ToolResult.error("Unknown action '$action'. Expected list, pause, resume or run.", elapsed())
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("PC gateway request failed: ${e.message ?: e.javaClass.simpleName}", elapsed())
         }

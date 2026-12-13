@@ -63,6 +63,7 @@ class ChatViewModel @Inject constructor(
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
     private val messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore? = null,
     private val chatTitler: com.hermes.agent.data.chat.ChatTitler? = null,
+    private val modelPreloader: com.hermes.agent.data.chat.ChatModelPreloader? = null,
     private val subagentMonitor: com.hermes.agent.data.tools.SubagentMonitor =
         com.hermes.agent.data.tools.SubagentMonitor(),
     private val readAloud: ChatReadAloud? = null,
@@ -169,6 +170,7 @@ class ChatViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { _branchPoints.value = branchStore.load(conversationId) }
+        modelPreloader?.preload()
     }
 
     private val followUps = FollowUpQueue()
@@ -956,10 +958,6 @@ class ChatViewModel @Inject constructor(
         replySpeechJob = null
         while (replySpeech.tryReceive().isSuccess) { /* drop queued chunks */ }
         voiceOutputManager.stop()
-    }
-
-    fun stopSpeech() {
-        stopReplySpeech()
     }
 
     private companion object {

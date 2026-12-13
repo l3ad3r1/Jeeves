@@ -1,5 +1,6 @@
 package com.sassybutler.alarm
 
+import com.jeeves.core.util.runCatchingCancellable
 import android.content.Context
 import android.media.*
 import android.os.Build
@@ -101,6 +102,8 @@ class AudioEngine(private val context: Context) {
                 speakVoice(greeting).also {
                     Log.d(TAG, "TTS synthesis complete — ${it?.size ?: 0} samples")
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "TTS synthesis failed", e)
                 null
@@ -166,10 +169,16 @@ class AudioEngine(private val context: Context) {
         mediaPlayer = player.apply {
             isLooping = loop
             if (!loop) {
-                setOnCompletionListener { onComplete() }
+                setOnCompletionListener { mp ->
+                    if (mediaPlayer === mp) mediaPlayer = null
+                    runCatching { mp.release() }
+                    onComplete()
+                }
             }
-            setOnErrorListener { _, what, extra ->
+            setOnErrorListener { mp, what, extra ->
                 Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
+                if (mediaPlayer === mp) mediaPlayer = null
+                runCatching { mp.release() }
                 onError()
                 true
             }
@@ -234,6 +243,8 @@ class AudioEngine(private val context: Context) {
     private suspend fun synthesizeAndPlay(text: String) {
         val pcm = try {
             speakVoice(text)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "TTS failed", e)
             null
@@ -249,7 +260,7 @@ class AudioEngine(private val context: Context) {
     /** Last-resort voice when ONNX synthesis fails: Android's built-in TTS engine. */
     private suspend fun speakViaPlatformFallback(text: String) {
         if (isStopped.get()) return
-        runCatching {
+        runCatchingCancellable {
             voiceOutputManager.speak(text).collect { event ->
                 when (event) {
                     is VoiceOutputEvent.Start -> stopFallbackRingtone()
@@ -322,7 +333,7 @@ class AudioEngine(private val context: Context) {
      * Stream a Float32 PCM buffer to [AudioTrack].
      * Uses [AudioFormat.ENCODING_PCM_FLOAT] which avoids int16 conversion loss.
      */
-    private fun playPcmBuffer(samples: FloatArray) {
+    private suspend fun playPcmBuffer(samples: FloatArray) {
         if (isStopped.get()) return
 
         val sampleRate   = KittenEngine.SAMPLE_RATE
@@ -390,8 +401,13 @@ class AudioEngine(private val context: Context) {
                     val head = track.playbackHeadPosition
                     stalledMs = if (head == lastHead) stalledMs + 20 else 0
                     lastHead = head
-                    Thread.sleep(20)
+                    delay(20)
                 }
+            } catch (ce: CancellationException) {
+                // The release below is skipped on cancel; do it here or the tail keeps playing.
+                runCatching { track.release() }
+                audioTrack = null
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Error draining AudioTrack", e)
             }

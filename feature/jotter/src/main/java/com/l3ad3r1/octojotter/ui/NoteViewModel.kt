@@ -432,28 +432,30 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
         viewModelScope.launch {
             _exportStatus.value = "Exporting..."
             try {
-                val notes = repository.getAllNotes()
-                val drafts = repository.getAllDrafts()
-                val backup = com.l3ad3r1.octojotter.data.local.DatabaseBackup(
-                    exportTime = System.currentTimeMillis(),
-                    notes = notes,
-                    drafts = drafts
-                )
-                
-                val moshi = com.squareup.moshi.Moshi.Builder()
-                    .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
-                    .build()
-                val adapter = moshi.adapter(com.l3ad3r1.octojotter.data.local.DatabaseBackup::class.java)
-                val jsonString = adapter.toJson(backup)
-                
-                // Write to a shareable subdirectory exposed via FileProvider.
-                val exportsDir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
-                val filename = "octojotter_backup_${System.currentTimeMillis()}.json"
-                val file = java.io.File(exportsDir, filename)
-                file.writeText(jsonString)
+                val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val notes = repository.getAllNotes()
+                    val drafts = repository.getAllDrafts()
+                    val backup = com.l3ad3r1.octojotter.data.local.DatabaseBackup(
+                        exportTime = System.currentTimeMillis(),
+                        notes = notes,
+                        drafts = drafts
+                    )
 
+                    val moshi = com.squareup.moshi.Moshi.Builder()
+                        .add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory())
+                        .build()
+                    val adapter = moshi.adapter(com.l3ad3r1.octojotter.data.local.DatabaseBackup::class.java)
+                    val jsonString = adapter.toJson(backup)
+
+                    // Write to a shareable subdirectory exposed via FileProvider.
+                    val exportsDir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
+                    val filename = "octojotter_backup_${System.currentTimeMillis()}.json"
+                    java.io.File(exportsDir, filename).apply { writeText(jsonString) }
+                }
                 _lastExportedPath.value = file.absolutePath
-                _exportStatus.value = "Backup ready: $filename. Tap Share to save it anywhere."
+                _exportStatus.value = "Backup ready: ${file.name}. Tap Share to save it anywhere."
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _lastExportedPath.value = null
                 _exportStatus.value = "Failed to export database: ${e.message}"
@@ -508,6 +510,8 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
                 } else {
                     _updateStatus.value = UpdateStatus.UpToDate
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 android.util.Log.e(logTag, "Update check failed", e)
                 _updateStatus.value = UpdateStatus.Error(e.message ?: "Update check failed.")
@@ -562,6 +566,8 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
                     }
                     android.util.Log.i(logTag, "Update downloaded: ${file.length()} bytes -> ${file.absolutePath}")
                     Result.success(file)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     android.util.Log.e(logTag, "Update download failed", e)
                     Result.failure(e)
@@ -597,11 +603,17 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
 
     /** Read the app's own recent logcat output (for the hidden debug screen). */
     suspend fun readDebugLogs(): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        var process: Process? = null
         try {
-            val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "800"))
+            process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-t", "800"))
             process.inputStream.bufferedReader().use { it.readText() }.ifBlank { "(no logs captured)" }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             "Failed to read logs: ${e.message}"
+        } finally {
+            runCatching { process?.errorStream?.close() }
+            process?.destroy()
         }
     }
 
@@ -744,33 +756,38 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
         viewModelScope.launch {
             _exportStatus.value = "Exporting Markdown..."
             try {
-                val notes = repository.getAllNotes()
-                    .filter { it.deletedAt == null }
-                val exportsDir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
-                val filename = "octojotter_markdown_${System.currentTimeMillis()}.zip"
-                val file = java.io.File(exportsDir, filename)
-                java.util.zip.ZipOutputStream(file.outputStream()).use { zip ->
-                    val usedNames = mutableSetOf<String>()
-                    notes.forEach { note ->
-                        val baseName = note.title.ifBlank { "Untitled" }
-                            .replace("__", "/")
-                            .split("/")
-                            .joinToString("/") { segment ->
-                                segment.replace(Regex("""[\\:*?"<>|]"""), "-").ifBlank { "Untitled" }
+                val file = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val notes = repository.getAllNotes()
+                        .filter { it.deletedAt == null }
+                    val exportsDir = java.io.File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
+                    val filename = "octojotter_markdown_${System.currentTimeMillis()}.zip"
+                    val out = java.io.File(exportsDir, filename)
+                    java.util.zip.ZipOutputStream(out.outputStream()).use { zip ->
+                        val usedNames = mutableSetOf<String>()
+                        notes.forEach { note ->
+                            val baseName = note.title.ifBlank { "Untitled" }
+                                .replace("__", "/")
+                                .split("/")
+                                .joinToString("/") { segment ->
+                                    segment.replace(Regex("""[\\:*?"<>|]"""), "-").ifBlank { "Untitled" }
+                                }
+                            var entryName = "$baseName.md"
+                            var suffix = 2
+                            while (!usedNames.add(entryName.lowercase())) {
+                                entryName = "${baseName} ($suffix).md"
+                                suffix++
                             }
-                        var entryName = "$baseName.md"
-                        var suffix = 2
-                        while (!usedNames.add(entryName.lowercase())) {
-                            entryName = "${baseName} ($suffix).md"
-                            suffix++
+                            zip.putNextEntry(java.util.zip.ZipEntry(entryName))
+                            zip.write(note.content.toByteArray(Charsets.UTF_8))
+                            zip.closeEntry()
                         }
-                        zip.putNextEntry(java.util.zip.ZipEntry(entryName))
-                        zip.write(note.content.toByteArray(Charsets.UTF_8))
-                        zip.closeEntry()
                     }
+                    out
                 }
                 _lastExportedPath.value = file.absolutePath
-                _exportStatus.value = "Markdown archive ready: $filename. Tap Share to save it anywhere."
+                _exportStatus.value = "Markdown archive ready: ${file.name}. Tap Share to save it anywhere."
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _lastExportedPath.value = null
                 _exportStatus.value = "Failed to export Markdown: ${e.message}"
@@ -781,23 +798,28 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
     fun importMarkdownFile(uri: Uri) {
         viewModelScope.launch {
             try {
-                val resolver = getApplication<Application>().contentResolver
-                val title = resolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
-                }?.removeSuffix(".md")?.removeSuffix(".markdown") ?: "Imported note"
-                val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: throw java.io.IOException("Couldn't read selected file.")
-                val note = NoteEntity(
-                    title = title.ifBlank { "Imported note" },
-                    content = content,
-                    folder = "Imported",
-                    lastModifiedLocally = System.currentTimeMillis(),
-                    needsSync = true
-                )
-                repository.insertNote(note)
+                val note = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    val title = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && nameIndex >= 0) cursor.getString(nameIndex) else null
+                    }?.removeSuffix(".md")?.removeSuffix(".markdown") ?: "Imported note"
+                    val content = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw java.io.IOException("Couldn't read selected file.")
+                    val imported = NoteEntity(
+                        title = title.ifBlank { "Imported note" },
+                        content = content,
+                        folder = "Imported",
+                        lastModifiedLocally = System.currentTimeMillis(),
+                        needsSync = true
+                    )
+                    repository.insertNote(imported)
+                    imported
+                }
                 _exportStatus.value = "Imported Markdown note: ${note.title}"
                 triggerBackgroundSync()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 _exportStatus.value = "Failed to import Markdown: ${e.message}"
             }
@@ -1417,6 +1439,8 @@ class NoteViewModel(application: Application) : AndroidViewModel(application), a
             _aiResult.value = ""
             try {
                 action(provider)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 android.util.Log.w(logTag, "NotebookLM action failed", e)
                 _aiResult.value = "AI request failed: ${e.message ?: "unknown error"}.\n\n" +

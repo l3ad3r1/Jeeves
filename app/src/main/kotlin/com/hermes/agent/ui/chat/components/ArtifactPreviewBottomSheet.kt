@@ -5,8 +5,11 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.webkit.WebSettings
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -224,22 +227,58 @@ fun HtmlPreviewView(htmlContent: String, modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = modifier.fillMaxSize(),
     ) {
+        var webView: WebView? by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(null) }
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            onDispose { webView?.destroy() }
+        }
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
+                    webView = this
+                    // The HTML is model-written, so it may carry whatever a page the model
+                    // read told it to. Scripts can run, but the preview is offline: no
+                    // network (nothing to send data to), no file or content:// access, and
+                    // links leave for the browser instead of navigating in here.
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.blockNetworkLoads = true
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
                     settings.loadWithOverviewMode = true
                     settings.useWideViewPort = true
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    webViewClient = OfflinePreviewClient
+                    tag = htmlContent
                     loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
                 }
             },
-            update = { webView ->
-                webView.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+            update = { view ->
+                if (view.tag != htmlContent) {
+                    view.tag = htmlContent
+                    view.loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
+                }
             },
             modifier = Modifier.fillMaxSize(),
         )
+    }
+}
+
+/**
+ * Keeps an artifact preview inside its own document: http(s) links open in the browser,
+ * every other navigation (intent:, file:, javascript: redirects) is dropped.
+ */
+internal object OfflinePreviewClient : WebViewClient() {
+    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+        if (!request.isForMainFrame) return true
+        val uri = request.url
+        if (request.hasGesture() && (uri.scheme == "https" || uri.scheme == "http")) {
+            runCatching {
+                view.context.startActivity(
+                    Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+        return true
     }
 }
 

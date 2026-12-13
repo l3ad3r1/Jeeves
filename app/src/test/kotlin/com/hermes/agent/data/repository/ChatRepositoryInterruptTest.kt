@@ -3,6 +3,7 @@ package com.hermes.agent.data.repository
 import com.hermes.agent.data.chat.ReasoningStore
 import com.hermes.agent.data.llm.ConversationCompressor
 import com.hermes.agent.data.llm.LlmRouter
+import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.domain.agent.Orchestrator
 import com.hermes.agent.domain.agent.OrchestratorEvent
 import com.hermes.agent.domain.agent.ExecutionOrigin
@@ -12,6 +13,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import com.hermes.agent.domain.repository.MemoryRepository
 import com.hermes.agent.util.DispatcherProvider
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.awaitCancellation
@@ -46,8 +48,39 @@ class ChatRepositoryInterruptTest {
         assertTrue(saved.single().content.contains("interrupted"))
     }
 
+    @Test
+    fun `on-device greeting skips summary while cloud greeting keeps it`() = runTest {
+        val compressor = mockk<ConversationCompressor>(relaxed = true) { coEvery { brief(any(), any()) } returns null }
+        val onDevice = mockk<LlmRouter> { coEvery { isOnDevicePrimary(any()) } returns true }
+        val onCloud = mockk<LlmRouter> { coEvery { isOnDevicePrimary(any()) } returns false }
+
+        runInterruptedTurn(emptyList(), "Hi", compressor, onDevice)
+        coVerify(exactly = 0) { compressor.brief(any(), any()) }
+        io.mockk.verify(exactly = 0) { compressor.briefWithoutInference(any(), any()) }
+
+        runInterruptedTurn(emptyList(), "Hi", compressor, onCloud)
+        coVerify(exactly = 1) { compressor.brief(any(), any()) }
+    }
+
+    @Test
+    fun `on the phone's own model the reply does not wait for a summary`() = runTest {
+        val compressor = mockk<ConversationCompressor>(relaxed = true)
+        val onDevice = mockk<LlmRouter> {
+            coEvery { isOnDevicePrimary(any()) } returns true
+        }
+
+        runInterruptedTurn(emptyList(), "what did we decide about the trip", compressor, onDevice)
+
+        io.mockk.verify(exactly = 1) { compressor.briefWithoutInference(any(), any()) }
+        coVerify(exactly = 0) { compressor.brief(any(), any()) }
+        coVerify(exactly = 0) { onDevice.route(any(), any()) }
+    }
+
     private suspend fun kotlinx.coroutines.test.TestScope.runInterruptedTurn(
         tokensBeforeCancel: List<String>,
+        text: String = "what is on my list",
+        compressor: ConversationCompressor = mockk { coEvery { brief(any(), any()) } returns null },
+        llmRouter: LlmRouter = mockk(relaxed = true),
     ): List<Message> {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val dispatchers = mockk<DispatcherProvider> {
@@ -70,13 +103,10 @@ class ChatRepositoryInterruptTest {
                 awaitCancellation()
             }
         }
-        val compressor = mockk<ConversationCompressor> {
-            coEvery { brief(any(), any()) } returns null
-        }
         val repo = ChatRepositoryImpl(
             conversationRepository = conversations,
             memoryRepository = mockk<MemoryRepository>(relaxed = true),
-            router = mockk<LlmRouter>(relaxed = true),
+            router = llmRouter,
             orchestrator = orchestrator,
             compressor = compressor,
             dispatchers = dispatchers,
@@ -84,7 +114,7 @@ class ChatRepositoryInterruptTest {
         )
 
         val job = launch {
-            repo.sendMessageOrchestrated("c1", "hello", ExecutionOrigin.INTERACTIVE).collect {}
+            repo.sendMessageOrchestrated("c1", text, ExecutionOrigin.INTERACTIVE).collect {}
         }
         advanceUntilIdle()
         job.cancel()

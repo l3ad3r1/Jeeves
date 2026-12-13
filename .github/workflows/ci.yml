@@ -13,10 +13,16 @@ on:
   # Manual runs of a branch before its PR exists (Actions tab or the API).
   workflow_dispatch:
 
+# A new push to a pull request cancels the run for the commit it replaced. Every other run gets
+# its own group, so master pushes are never cancelled or dropped while queued.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       # llama.cpp is a real submodule (L-020): without `submodules`, the
       # native build sees an empty directory and CMake fails at
@@ -89,6 +95,30 @@ jobs:
       - name: Test the tsnet bridge
         run: cd tsnet-bridge && go test ./...
 
+      # llama.cpp is most of a run's time, and the job builds it three times (assemble, then the
+      # Tinker base and patch). ggml's CMake picks ccache up by itself when it is installed
+      # (GGML_CCACHE is ON by default), so installing it and keeping its directory is all it takes.
+      - name: Install ccache
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+          {
+            echo "CCACHE_DIR=$HOME/.ccache"
+            echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE"
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_MAXSIZE=500M"
+          } >> "$GITHUB_ENV"
+
+      # A new key every run so the cache is saved again; the newest earlier one is restored.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-${{ runner.os }}-
+
+      # The restored directory carries old counters; zero them so the statistics are this run's.
+      - run: ccache --zero-stats
+
       # The ~89 MB TTS models under feature/butler/src/main/assets/tts are
       # gitignored (required only for packaging a runnable APK). Compilation
       # and the Robolectric suite do not read them, so CI works from a bare
@@ -109,7 +139,19 @@ jobs:
           retention-days: 14
 
       - name: Unit tests (Robolectric)
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+        run: >
+          ./gradlew --no-daemon
+          :app:testDebugUnitTest
+          :feature:jotter:testDebugUnitTest
+          :feature:butler:testDebugUnitTest
+
+      # Fails only on lint errors that are not in each module's lint-baseline.xml.
+      - name: Android lint (baselined)
+        run: >
+          ./gradlew --no-daemon
+          :app:lintDebug
+          :feature:jotter:lintDebug
+          :feature:butler:lintDebug
 
       # Hot-fix smoke check (docs/TINKER-HOTFIX.md). Archives this debug build as a Tinker base,
       # builds a second debug APK against it (-Pjeeves.tinker.base: same version, aapt2 stable ids)
@@ -131,6 +173,11 @@ jobs:
           unzip -p "$RUNNER_TEMP"/tinker-patch/*-unsigned.apk assets/package_meta.txt | tee "$RUNNER_TEMP/package_meta.txt"
           # PatchGate binds the manifest's patchVersion to this signed field; a patch without it is refused.
           grep -q '^HERMES_PATCH_VERSION=1' "$RUNNER_TEMP/package_meta.txt"
+
+      # Hits near zero on a warm cache mean the native build is not going through ccache.
+      - name: ccache statistics
+        if: always()
+        run: ccache --show-stats --verbose
 
       - name: Publish test report on failure
         if: failure()

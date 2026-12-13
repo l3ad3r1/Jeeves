@@ -52,6 +52,8 @@ class SearchNotesTool @Inject constructor(
                 }
                 ToolResult.ok(formatted)
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("could not search notes: ${e.message}")
         }

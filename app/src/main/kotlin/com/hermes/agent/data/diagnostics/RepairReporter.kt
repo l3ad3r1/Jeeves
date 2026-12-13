@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Files a problem report as an issue in the private self-repair repo.
@@ -77,7 +78,7 @@ class RepairReporter @Inject constructor(
      * changes with `enhancement` and `evolve`).
      */
     suspend fun file(title: String, body: String, extraLabels: List<String> = emptyList()): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val token = token().ifBlank { error("No GitHub token set for problem reports.") }
             val labels = buildList {
                 add("from-${APP.lowercase()}")

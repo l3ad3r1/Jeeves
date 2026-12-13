@@ -85,32 +85,36 @@ class DocumentsViewModel @Inject constructor(
     fun ingestFromUri(context: Context, uri: Uri) {
         viewModelScope.launch {
             try {
-                var fileName = "Imported Document"
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex != -1) {
-                            fileName = cursor.getString(nameIndex) ?: fileName
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    var fileName = "Imported Document"
+                    context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                            if (nameIndex != -1) {
+                                fileName = cursor.getString(nameIndex) ?: fileName
+                            }
                         }
                     }
-                }
 
-                val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
-                }.orEmpty().trim()
+                    val content = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+                    }.orEmpty().trim()
 
-                if (content.isNotBlank()) {
-                    val now = System.currentTimeMillis()
-                    val doc = Document(
-                        id = IdGenerator.newId(),
-                        title = fileName,
-                        sourceUri = uri.toString(),
-                        mimeType = context.contentResolver.getType(uri) ?: "text/plain",
-                        content = content,
-                        createdAt = now,
-                    )
-                    ragPipeline.ingest(doc)
+                    if (content.isNotBlank()) {
+                        val now = System.currentTimeMillis()
+                        val doc = Document(
+                            id = IdGenerator.newId(),
+                            title = fileName,
+                            sourceUri = uri.toString(),
+                            mimeType = context.contentResolver.getType(uri) ?: "text/plain",
+                            content = content,
+                            createdAt = now,
+                        )
+                        ragPipeline.ingest(doc)
+                    }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 timber.log.Timber.e(t, "Failed to ingest document from URI $uri")
             }

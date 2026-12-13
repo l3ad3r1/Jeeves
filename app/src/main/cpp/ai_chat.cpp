@@ -145,9 +145,11 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_init(JNIEnv *env, jobject /*unu
 
     // Loading all CPU backend variants
     const auto *path_to_backend = env->GetStringUTFChars(nativeLibDir, 0);
-    LOGi("Loading backends from %s", path_to_backend);
-    ggml_backend_load_all_from_path(path_to_backend);
-    env->ReleaseStringUTFChars(nativeLibDir, path_to_backend);
+    if (path_to_backend) {
+        LOGi("Loading backends from %s", path_to_backend);
+        ggml_backend_load_all_from_path(path_to_backend);
+        env->ReleaseStringUTFChars(nativeLibDir, path_to_backend);
+    }
 
     // Initialize backends
     llama_backend_init();
@@ -189,12 +191,34 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstr
     model_params.use_mmap = true;
 
     const auto *model_path = env->GetStringUTFChars(jmodel_path, 0);
+    if (!model_path) {
+        return 1;
+    }
     LOGd("%s: Loading model from: \n%s\n", __func__, model_path);
 
     auto *model = llama_model_load_from_file(model_path, model_params);
     env->ReleaseStringUTFChars(jmodel_path, model_path);
     if (!model) {
         return 1;
+    }
+    // Free any previously loaded context/model in this slot before replacing.
+    for (auto &lane : slot.lanes) {
+        if (lane.sampler) {
+            common_sampler_free(lane.sampler);
+            lane.sampler = nullptr;
+        }
+    }
+    slot.chat_templates.reset();
+    if (slot.batch_ready) {
+        llama_batch_free(slot.batch);
+        slot.batch_ready = false;
+    }
+    if (slot.context) {
+        llama_free(slot.context);
+        slot.context = nullptr;
+    }
+    if (slot.model) {
+        llama_model_free(slot.model);
     }
     slot.model = model;
     return 0;
@@ -257,6 +281,21 @@ JNIEXPORT jint JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_prepare(JNIEnv * /*env*/, jobject /*unused*/, jint jslot) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     Slot &slot = slot_at(jslot);
+    for (auto &lane : slot.lanes) {
+        if (lane.sampler) {
+            common_sampler_free(lane.sampler);
+            lane.sampler = nullptr;
+        }
+    }
+    slot.chat_templates.reset();
+    if (slot.batch_ready) {
+        llama_batch_free(slot.batch);
+        slot.batch_ready = false;
+    }
+    if (slot.context) {
+        llama_free(slot.context);
+        slot.context = nullptr;
+    }
     auto *context = init_context(slot.model);
     if (!context) { return 1; }
     slot.context = context;
@@ -297,6 +336,9 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_benchModel(JNIEnv *env, jobject
                                                       jint pl, jint nr, jint jslot) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     Slot &slot = slot_at(jslot);
+    if (!slot.batch_ready || pp <= 0 || pp > BATCH_SIZE || pl <= 0 || pl > 1 || nr <= 0) {
+        return env->NewStringUTF("Invalid bench parameters or slot not prepared.");
+    }
     // Single sequence: the benchmark wants the whole pp-token window to itself,
     // not the per-lane split the chat context uses.
     auto *context = init_context(slot.model, pp, /* n_seq_max */ 1);
@@ -358,8 +400,8 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_benchModel(JNIEnv *env, jobject
         const auto t_pp = double(t_pp_end - t_pp_start) / 1000000.0;
         const auto t_tg = double(t_tg_end - t_tg_start) / 1000000.0;
 
-        const auto speed_pp = double(pp) / t_pp;
-        const auto speed_tg = double(pl * tg) / t_tg;
+        const auto speed_pp = t_pp > 0.0 ? double(pp) / t_pp : 0.0;
+        const auto speed_tg = t_tg > 0.0 ? double(pl * tg) / t_tg : 0.0;
 
         pp_avg += speed_pp;
         tg_avg += speed_tg;
@@ -431,11 +473,18 @@ static void reset_long_term_states(Slot &slot, Lane &lane, const bool clear_kv_c
  * - take half of the last (system_prompt_position - system_prompt_position) tokens
  * - recompute the logits in batches
  */
-static void shift_context(Slot &slot, Lane &lane) {
+static bool shift_context(Slot &slot, Lane &lane) {
     const int n_discard = (lane.current_position - lane.system_prompt_position) / 2;
     LOGi("%s: lane %d discarding %d tokens", __func__, lane.id, n_discard);
-    llama_memory_seq_rm(llama_get_memory(slot.context), lane.id,
-                        lane.system_prompt_position, lane.system_prompt_position + n_discard);
+    // A recurrent or hybrid model (WePocketModel / Qwen3.5: Gated DeltaNet layers) keeps a running state
+    // that cannot drop a middle span, and llama_memory_seq_rm says so by returning false. Shifting anyway
+    // left the state describing tokens that were gone, so the rest of the reply was garbage. Report it and
+    // let the caller end the reply instead.
+    if (!llama_memory_seq_rm(llama_get_memory(slot.context), lane.id,
+                             lane.system_prompt_position, lane.system_prompt_position + n_discard)) {
+        LOGw("%s: lane %d cannot drop part of its history (recurrent model); not shifting", __func__, lane.id);
+        return false;
+    }
     llama_memory_seq_add(llama_get_memory(slot.context), lane.id,
                          lane.system_prompt_position + n_discard, lane.current_position, -n_discard);
     lane.current_position -= n_discard;
@@ -453,6 +502,7 @@ static void shift_context(Slot &slot, Lane &lane) {
         lane.cached_tokens.clear();
     }
     LOGi("%s: Context shifting done! Current position: %d", __func__, lane.current_position);
+    return true;
 }
 
 static std::string chat_add_and_format(Slot &slot, Lane &lane, const std::string &role, const std::string &content) {
@@ -523,7 +573,7 @@ static int decode_tokens_in_batches(
         // Shift context if current batch cannot fit into the context
         if (lane.current_position + cur_batch_size >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
             LOGw("%s: Current batch won't fit into lane %d! Shifting...", __func__, lane.id);
-            shift_context(slot, lane);
+            if (!shift_context(slot, lane)) return 1;
         }
 
         // Add tokens to the batch with proper positions
@@ -564,6 +614,10 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 ) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     Slot &slot = slot_at(jslot);
+    if (!slot.model || !slot.context || !slot.batch_ready) {
+        LOGe("%s: slot %d not ready", __func__, jslot);
+        return 1;
+    }
     Lane &lane = lane_at(slot, jlane);
     // Reset the chat-template bookkeeping and the per-turn state, but leave the
     // KV cache resident: the prefill below reuses whatever prefix still matches.
@@ -572,6 +626,9 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 
     // Obtain system prompt from JEnv
     const auto *system_prompt = env->GetStringUTFChars(jsystem_prompt, nullptr);
+    if (!system_prompt) {
+        return 1;
+    }
     LOGd("%s: System prompt received: \n%s", __func__, system_prompt);
     std::string formatted_system_prompt(system_prompt);
 
@@ -637,8 +694,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // everything up to the splice is already computed, and only the tail plus
     // the close have to be decoded. A different conversation shares no prefix and
     // falls back to a full prefill on its own.
-    const int n_reused = (int) common_prefix_length(lane.cached_tokens, system_tokens);
-    llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, n_reused, -1);
+    int n_reused = (int) common_prefix_length(lane.cached_tokens, system_tokens);
+    // A recurrent or hybrid model cannot rewind its running state to a mid-sequence point, and
+    // llama_memory_seq_rm returns false. Decoding only the tail on top of the old state then mixed the
+    // previous turn into this one. Start the lane from empty instead: a full prefill, but a correct one.
+    if (!llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, n_reused, -1)) {
+        LOGw("%s: lane %d cannot reuse a %d-token prefix (recurrent model); full prefill", __func__, lane.id, n_reused);
+        llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, -1, -1);
+        n_reused = 0;
+    }
     lane.cached_tokens.resize(n_reused);
     lane.current_position = n_reused;
 
@@ -670,12 +734,19 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processUserPrompt(
 ) {
     std::lock_guard<std::mutex> lock(g_state_mutex);
     Slot &slot = slot_at(jslot);
+    if (!slot.model || !slot.context || !slot.batch_ready) {
+        LOGe("%s: slot %d not ready", __func__, jslot);
+        return 1;
+    }
     Lane &lane = lane_at(slot, jlane);
     // Reset short-term states
     reset_short_term_states(lane);
 
     // Obtain and tokenize user prompt
     const auto *const user_prompt = env->GetStringUTFChars(juser_prompt, nullptr);
+    if (!user_prompt) {
+        return 1;
+    }
     LOGd("%s: User prompt received: \n%s", __func__, user_prompt);
     std::string formatted_user_prompt(user_prompt);
 
@@ -802,10 +873,15 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_generateNextToken(
     std::lock_guard<std::mutex> lock(g_state_mutex);
     Slot &slot = slot_at(jslot);
     Lane &lane = lane_at(slot, jlane);
+    if (!slot.context || !slot.batch_ready || !lane.sampler) {
+        LOGe("%s: slot %d lane %d not ready", __func__, jslot, jlane);
+        return nullptr;
+    }
     // Infinite text generation via context shifting
     if (lane.current_position >= LANE_CONTEXT_SIZE - OVERFLOW_HEADROOM) {
         LOGw("%s: Lane %d full! Shifting...", __func__, lane.id);
-        shift_context(slot, lane);
+        // A model whose history cannot be shifted ends the reply here rather than continue on a bad state.
+        if (!shift_context(slot, lane)) return nullptr;
     }
 
     // Stop if reaching the marked position
@@ -900,5 +976,6 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, job
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_shutdown(JNIEnv *, jobject /*unused*/) {
+    std::lock_guard<std::mutex> lock(g_state_mutex);
     llama_backend_free();
 }

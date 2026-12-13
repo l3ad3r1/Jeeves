@@ -353,3 +353,12 @@ feed each one the app's view, then test the path that bypasses the first check.
 **Check:** `git -C ../agent-core grep -n "ToolOverridePolicy.evaluate" <pin>` — every hit is
 reached with the guarded descriptor/registry; `JeevesOverrideGuardTest` installs through
 `installLocal` and asserts the controller refuses.
+
+## L-034 — Save a "done once" flag wherever the state it guards is saved
+**Origin:** 2026-12-03 review of the chat-opens-at-bottom fix (`3d59487e`).
+**Defect:** `hasScrolledInitial` was held in `remember` while the list position is saved, so
+coming back to a chat reset the flag and the first-load jump threw away the reader's place.
+**Rule:** In Compose, a one-time flag that guards saved state (`rememberLazyListState`,
+`rememberSaveable`, a ViewModel) must outlive the composition too.
+**Check:** For each new `remember { mutableStateOf(false) }` used as "already did this", ask
+what happens after navigating away and back.

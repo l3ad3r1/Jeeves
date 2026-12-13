@@ -19,6 +19,7 @@ import java.io.File
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /** What Settings → Updates shows about hot-fix patches. */
 data class HotfixStatus(
@@ -169,7 +170,7 @@ class HotfixManager @Inject constructor(
 
     /** Stop loading the current patch (and drop one that is waiting). Takes effect on restart. */
     suspend fun removePatch(): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val tinker = HotfixPlatform.tinker(context) ?: error("Hot-fix runtime is not running.")
             tinker.cleanPatch()
             HotfixPlatform.inboxDir(context).listFiles()?.forEach { it.delete() }

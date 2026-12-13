@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.jeeves.core.settings.JeevesSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import com.jeeves.core.util.runCatchingCancellable
 
 /** Legacy store — retained only so [ThemePreferences.migrateLegacyTheme] can read it once. */
 val Context.themeDataStore: DataStore<Preferences> by preferencesDataStore(name = "theme_settings")
@@ -46,7 +47,7 @@ class ThemePreferences(private val context: Context) {
      */
     suspend fun migrateLegacyTheme() {
         if (JeevesSettings.hasThemeMode(context)) return
-        val legacy = runCatching {
+        val legacy = runCatchingCancellable {
             context.themeDataStore.data.first()[THEME_MODE_KEY]
         }.getOrNull() ?: return
         JeevesSettings.setThemeMode(context, legacy)

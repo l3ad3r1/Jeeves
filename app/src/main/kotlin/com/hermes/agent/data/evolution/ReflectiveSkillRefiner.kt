@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * On-device, trace-reflective skill refiner — the GEPA insight adapted for a
@@ -98,7 +99,7 @@ class ReflectiveSkillRefiner @Inject constructor(
             return@withContext Outcome.Failed(decision.reason)
         }
 
-        val response = runCatching { decision.provider.complete(messages) }
+        val response = runCatchingCancellable { decision.provider.complete(messages) }
             .onFailure { Timber.tag("SkillRefiner").w(it, "LLM call failed") }
             .getOrNull()
             ?: return@withContext Outcome.Failed(

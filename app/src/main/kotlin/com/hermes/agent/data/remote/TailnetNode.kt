@@ -192,6 +192,25 @@ class TailnetNode @Inject constructor(
         }
     }
 
+    /**
+     * Makes this phone's loopback [port] reachable on the tailnet (the node listens on the same
+     * port and relays to 127.0.0.1). Used for the local API server, so tailnet peers such as the
+     * swarm's op8 can reach Jeeves without the LAN. Idempotent; false while the node is not Running
+     * (the caller retries) or on a device without the node. The service behind the port must
+     * authenticate callers itself: every tailnet connection arrives from 127.0.0.1.
+     */
+    fun exposeLocalPort(port: Int): Boolean {
+        if (!SUPPORTED || status().state != "Running") return false
+        return runCatching { Tsbridge.expose(port.toLong()) }
+            .onFailure { Timber.tag(TAG).w(it, "tailnet expose :%d failed", port) }
+            .isSuccess
+    }
+
+    /** Stop exposing [port] on the tailnet. Harmless when it was not exposed. */
+    fun unexposeLocalPort(port: Int) {
+        if (SUPPORTED) runCatching { Tsbridge.stopExpose(port.toLong()) }
+    }
+
     /** [owner] is done with the forward; it closes only if nobody else still uses it. */
     fun releaseForward(hostPort: String, owner: Any) {
         synchronized(forwardLock) {

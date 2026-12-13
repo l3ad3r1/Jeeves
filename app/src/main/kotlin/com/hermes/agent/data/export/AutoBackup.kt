@@ -155,6 +155,8 @@ class AutoBackupWorker @AssistedInject constructor(
                 ?: error("Could not write to the chosen folder.")
             prune(folder, root)
             finish("Backed up: database ${summary.databaseBytes / 1024} KB, ${summary.files} files.", Result.success())
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             // A backup that failed half way must not sit there looking like a good one.
             created?.let { runCatching { DocumentsContract.deleteDocument(resolver, it) } }

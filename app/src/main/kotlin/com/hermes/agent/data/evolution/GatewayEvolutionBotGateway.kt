@@ -14,6 +14,7 @@ import kotlinx.coroutines.withTimeout
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * The builder and reviewer bots are profiles on the desktop Hermes gateway —
@@ -31,7 +32,7 @@ class GatewayEvolutionBotGateway @Inject constructor(
 ) : EvolutionBotGateway {
 
     override suspend fun isConfigured(): Boolean =
-        runCatching { settings.current().remoteGatewayUrl.isNotBlank() }.getOrDefault(false)
+        runCatchingCancellable { settings.current().remoteGatewayUrl.isNotBlank() }.getOrDefault(false)
 
     override suspend fun run(profile: String, input: String, instructions: String): BotRunResult {
         if (!BotProfileStore.VALID.matches(profile)) return BotRunResult.Failed("invalid bot profile name")
@@ -41,7 +42,7 @@ class GatewayEvolutionBotGateway @Inject constructor(
                 val id = client.startRun(input = input, sessionId = null, profile = profile, instructions = instructions)
                 runId = id
                 foldRunEvents(client.streamRunEvents(id, profile)) { approval ->
-                    runCatching { client.submitApproval(id, approved = false, requestId = approval.requestId, profile = profile) }
+                    runCatchingCancellable { client.submitApproval(id, approved = false, requestId = approval.requestId, profile = profile) }
                 }
             }
         } catch (e: TimeoutCancellationException) {

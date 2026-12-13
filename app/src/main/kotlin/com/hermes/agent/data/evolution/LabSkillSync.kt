@@ -20,6 +20,7 @@ import timber.log.Timber
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /** One skill improvement the PC lab measured as a win. */
 data class LabSkillUpdate(val name: String, val baseSha256: String, val content: String, val note: String)
@@ -146,7 +147,7 @@ class LabSkillSync @Inject constructor(
     }
 
     private suspend fun ack(relay: com.hermes.agent.domain.settings.CloudProviderProfile, update: LabSkillUpdate, applied: Boolean, reason: String) {
-        runCatching {
+        runCatchingCancellable {
             lab.post(relay, "skill-updates/ack", buildJsonObject {
                 put("name", update.name)
                 put("base_sha256", update.baseSha256)

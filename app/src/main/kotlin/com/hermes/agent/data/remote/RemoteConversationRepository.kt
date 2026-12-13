@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.flowOn
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Thin-client [ConversationRepository] backed by the PC Hermes gateway's
@@ -75,7 +76,7 @@ class RemoteConversationRepository @Inject constructor(
         // etc.), fall back to a local UUID. The RemoteOrchestrator will
         // pass this ID as session_id to startRun, and the gateway creates
         // the session on demand when the first run is submitted.
-        return runCatching { gatewayClient.createSession(title).id }
+        return runCatchingCancellable { gatewayClient.createSession(title).id }
             .onFailure { Timber.tag("RemoteConvRepo").w(it, "createSession failed — using local UUID") }
             .getOrElse { java.util.UUID.randomUUID().toString() }
     }
@@ -84,10 +85,10 @@ class RemoteConversationRepository @Inject constructor(
         // The PC gateway creates sessions on demand when a run references
         // them, so ensureConversation is a best-effort no-op: try to fetch,
         // and create if it doesn't exist.
-        runCatching {
+        runCatchingCancellable {
             gatewayClient.getSession(id)
         }.onFailure {
-            runCatching { gatewayClient.createSession(title) }
+            runCatchingCancellable { gatewayClient.createSession(title) }
         }
     }
 
@@ -130,7 +131,7 @@ class RemoteConversationRepository @Inject constructor(
         gatewayClient.listSessions().map { it.toConversation() }
 
     private suspend fun fetchConversation(id: String): Conversation? =
-        runCatching { gatewayClient.getSession(id).toConversation() }.getOrNull()
+        runCatchingCancellable { gatewayClient.getSession(id).toConversation() }.getOrNull()
 
     private suspend fun fetchMessages(conversationId: String): List<Message> =
         gatewayClient.getSessionMessages(conversationId)

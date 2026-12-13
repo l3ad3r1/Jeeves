@@ -6,7 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 
 /** Shared, app-wide OLED-dark palette: pure black surfaces, white content, grayscale depth. */
-object JeevesPalette {
+private object JeevesPalette {
     val Background = Color.Black
     val Surface = Color.Black
     val SurfaceLow = Color(0xFF0B0B0B)

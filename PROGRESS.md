@@ -1,5 +1,93 @@
 # Jeeves — Progress
 
+## 2026-12-06 — ccache in CI (branch ci/ccache)
+
+Runs took 40-50 minutes, about 30 of them compiling llama.cpp across three native builds. CI now installs ccache
+(ggml uses it automatically) and keeps its directory between runs. A new push to a pull request now cancels the outdated run. No app code
+changed.
+
+- [ ] UNVERIFIED: the speed-up. Compare the PR's first (cold) and second (warm) runs, and the ccache hit rate.
+
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
+
+From a safety review of master. Engine changes are on agent-core's branch of the same name.
+
+- **Lasting changes ask:** memory add/delete, skill create, schedule delete. Prompts that tell the model to save
+  a fact at once now raise a dialog, and refusing it ends the turn.
+- **HA auto-approve:** restart, stop, scripts, scenes, automations and groups ask again.
+- **Executor:** no gate means refused (was approved). Hermes still passes `null` and needs `ALREADY_APPROVED`
+  when it re-pins.
+- **Redactor:** knows connector and MCP header secrets.
+- **Web after private reads:** once a turn has read private data (files, contacts, notifications, memory, notes,
+  calendar and the like), web_fetch, web_search, browser open and URL media ask first; subagents are refused.
+  Not covered: data already in the prompt or from earlier turns, HA reads, MCP and script-plugin tools. Calls that
+  only add, create or delete do not count as reads.
+- **Stored secrets:** an outbound call carrying one is blocked, with no override. Encoded forms other than
+  percent-encoding pass.
+- **VERIFIED:** unit tests for app and the seven agent-core modules, 0 failures; `tools/preflight.sh` on the
+  final code.
+- [ ] UNVERIFIED on a device: every dialog and block above
+- [ ] UNVERIFIED: approving during a voice turn. By code the dialog shows on the Talk screen (app shell) and in
+  voice chat (chat screen); with the screen off nobody sees it and the turn is declined after 60 s
+- [ ] Open: the dialog does not say why a normally silent web tool is asking
+- [ ] UNVERIFIED: background runs (scheduled tasks, watches, watch ask, Tasker, API server) that read private data
+  and then search will now ask by notification or be refused
+- [ ] Merge note: `feature/ha-websocket` defines `isHighRiskHomeAssistantCall` in the same place
+
+## 2026-11-22 — codebase review fixes (branch chore/review-quick-wins)
+
+From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 into master.
+
+- **CI/preflight:** the 57 `:feature:jotter`/`:feature:butler` unit tests now run (they never did); Android lint
+  runs with a per-module `lint-baseline.xml`, so only new errors fail. Fixed the order-dependent
+  `NoBakedCloudKeyTest` (it deleted the DataStore file while the process-wide instance kept the old key in memory).
+- **Voices:** superseded. This branch fixed the Kokoro voice-pack download, but master replaced Kokoro with
+  KittenTTS 2 Pico (1.2.0, no pack to download), so the merge took master's voice code and dropped that work.
+- **Coroutines:** `AgentFeature.habitInsight`/`composeBriefingContext` are suspend (Jotter's `runBlocking` gone,
+  Butler I/O on `Dispatchers.IO`); 45 broad catches in suspend functions now rethrow `CancellationException`.
+- **API server:** `/v1/models` GET-only, 405 for a wrong method, 413 over 4 MiB (from Content-Length), no wildcard
+  CORS; refusals that skip the body close the connection (the unread body was parsed as the next request).
+- **HA WebView:** links leaving the HA origin open in the browser instead of inside the token-holding WebView.
+- **Lint errors fixed:** drawing Undo crashed on Android 10–14 (`List.removeLast` is API 35); the quick tile's
+  `startActivityAndCollapse(Intent)` throws on Android 14+ with targetSdk 36 (now the PendingIntent overload);
+  `SEND_SMS`/`CAMERA` implied required telephony/camera, hiding the app from Wi-Fi tablets (now
+  `required="false"`); invisible BOM literal in the chat importer (now `﻿`, with a test). Still baselined:
+  55 `MissingTranslation` (de/ja/fr/es/zh fall back to English) and the approval notification (already guarded).
+- **Artifact preview:** model-written HTML ran scripts with network access (a prompt-injected artifact could post
+  data out); the inline preview is now offline (no network, file or content access) and links open in the browser.
+- **Tasker:** "speak response" never spoke (the `speak()` flow was never collected); the reply is now spoken after
+  the host has its result, and the agent run is capped at 45 s so the `goAsync` broadcast is not killed at ~60 s.
+- **Dead code:** `AgentFeature.exportNotes/importNotes`, Jotter's implementations, `NoteBackup`, `BackupData.notes`.
+- **Structure:** `NoteApp.kt` (4,669 lines) split into 9 screen files, `BotsScreen.kt` (2,166) into 4; pure moves,
+  verified line-for-line.
+- **VERIFIED:** unit tests — app 1,081, jotter 16, butler 41, 0 failures; `lintDebug` on all three passes. Builds from `E:\jq` with
+  `-PagentCoreDir=E:/jac` (agent-core `bd6c632` from master, which includes `d128227`).
+- [ ] UNVERIFIED on a device: HA dashboard and artifact-preview links opening in the browser; a Tasker
+  fire speaking its reply
+- [ ] Open, needs a decision: the Hermes/Jeeves `:app` fork; TTS lexicons (~360k lines) in git vs LFS; the stale main checkout at
+  `hermes/jeeves` (`feature/postoffice-pull`, uncommitted Post Office feed files that are already on master)
+- [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
+  `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores
+  under a running UI, which needs its own design
+## 2026-12-03 — Returning to a chat keeps your place (`review/antigravity-2026-12-03`)
+
+- The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat
+  and coming back reset it and scrolled to the latest message (from `3d59487e`; lesson L-034).
+- **VERIFIED:** `tools/preflight.sh` passed (compile, debug APK, 1,132 `:app` unit tests, 0 failures).
+- **VERIFIED on a Galaxy S24 Ultra:** a 65-message chat opens at the latest message; scrolled up, the place is kept after
+  switching tabs and after opening the chat list and going back. No unit test covers this.
+
+## 2026-12-03 — Antigravity codebase review & 5 audit fixes (`review/antigravity-2026-12-03`)
+
+- **Dead manifest receiver removed (`acft` `00c09d5`):** Removed exported `PluginPackageInstallReceiver` from `core/plugin/src/main/AndroidManifest.xml` (the class was deleted in `63fef9e`). Shared with Hermes.
+- **Cheap on-device routing check (`acft` `3b4d302`, `jb` `df06b338`):** Added `LlmRouter.isOnDevicePrimary()` (backwards-compatible default + short-circuiting override in `HybridLlmRouter`), switched `ChatModelPreloader` and `ChatRepositoryImpl` to use it, and passed `OnDeviceHint` to `OrchestratorImpl` so turns no longer re-probe `route()`.
+- **Cloud greetings keep full context (`jb` `df06b338`):** Gated `smallTalk` context trimming and `skipBrief` on `onDevice`, so cloud greetings retain memories, user profile, and conversation brief.
+- **Chat opens at bottom (`jb` `3d59487e`):** `ChatScreen` now jumps to the latest message once per `conversationId` on first non-empty load without yanking users reading older messages or searching.
+- **Drawing Undo API 35 fix (`jb` `25936bd9`):** Replaced `strokes.removeLast()` on Compose `SnapshotStateList` in `NoteApp.kt` with `strokes.removeAt(strokes.lastIndex)`.
+- **Full review report:** `E:\claude-projects\hermes\jeeves\_work\audit\ANTIGRAVITY_REPORT.md`.
+- **VERIFIED:** `testDebugUnitTest :wear:testDebugUnitTest :app:assembleDebug` — **2,357 unit tests, 0 failures, 0 errors, 13 skipped**; `:app:assembleDebug` succeeded.
+- [ ] UNVERIFIED on a device: drawing Undo on Android < 15, opening a long chat at bottom, cloud vs on-device greeting behavior, and `PluginPackageInstallReceiver` removal under external package broadcasts.
+
 ## 2026-11-17 — native Home Assistant dashboard, part 2: icons, fences, graphs, more controls
 
 - **Icons.** One keyword table (`HaGlyphs`, whole-word match on friendly name + entity id + device name; strong

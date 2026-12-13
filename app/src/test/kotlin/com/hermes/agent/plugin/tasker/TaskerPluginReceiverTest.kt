@@ -1,5 +1,6 @@
 package com.hermes.agent.plugin.tasker
 
+import com.hermes.agent.data.voice.VoiceOutputEvent
 import com.hermes.agent.data.voice.VoiceOutputManager
 import com.hermes.agent.domain.agent.ExecutionOrigin
 import com.hermes.agent.domain.agent.Orchestrator
@@ -8,9 +9,12 @@ import com.hermes.agent.domain.model.AgentRole
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,9 +59,32 @@ class TaskerPluginReceiverTest {
         verify(atLeast = 1) {
             orchestrator.run(any(), "Tell me a joke", emptyList(), ExecutionOrigin.BACKGROUND)
         }
-        verify(atLeast = 1) {
-            voiceOutputManager.speak(eq("Why did the chicken cross the road?"), any())
+        // Speaking is not part of the run: it happens after the host has its result.
+        verify(exactly = 0) { voiceOutputManager.speak(any(), any()) }
+    }
+
+    @Test
+    fun `speakReply collects the speech flow until it is done`() = runTest {
+        var collected = false
+        every { voiceOutputManager.speak("Hello", any()) } returns flow {
+            collected = true
+            emit(VoiceOutputEvent.Start)
+            emit(VoiceOutputEvent.Done)
+            awaitCancellation()
         }
+
+        receiver.speakReply("Hello")
+
+        assertTrue("the flow returned by speak() must be collected", collected)
+    }
+
+    @Test
+    fun `run budget stays inside the broadcast time limit`() {
+        assertEquals(60.coerceAtMost(TaskerPluginReceiver.MAX_RUN_SECONDS), TaskerPluginReceiver.runBudgetSeconds(60))
+        assertEquals(TaskerPluginReceiver.MAX_RUN_SECONDS, TaskerPluginReceiver.runBudgetSeconds(600))
+        assertEquals(10, TaskerPluginReceiver.runBudgetSeconds(10))
+        assertEquals(1, TaskerPluginReceiver.runBudgetSeconds(0))
+        assertTrue(TaskerPluginReceiver.MAX_RUN_SECONDS < 60)
     }
 
     @Test

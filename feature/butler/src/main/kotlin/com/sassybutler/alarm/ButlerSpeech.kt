@@ -274,8 +274,8 @@ class ButlerSpeech @Inject constructor(
      * keeps playing (no stop() first: once stopped, the head can stall short of the end and the wait
      * ran into its timeout). Ends when the head reaches the end or stops moving for [DRAIN_STALL_MS].
      */
-    private fun drain(t: AudioTrack, frames: Int) {
-        runCatching {
+    private suspend fun drain(t: AudioTrack, frames: Int) {
+        try {
             // Never longer than the audio itself plus a margin, whatever the head reports.
             val deadline = System.currentTimeMillis() + frames * 1000L / KittenEngine.SAMPLE_RATE + 2_000
             var lastHead = -1
@@ -287,9 +287,13 @@ class ButlerSpeech @Inject constructor(
                 // A head still at 0 hasn't started yet (a short reply fits in the buffer): not a stall.
                 stalledMs = if (head == lastHead && head > 0) stalledMs + 10 else 0
                 lastHead = head
-                Thread.sleep(10)
+                kotlinx.coroutines.delay(10)
             }
-        }.onFailure { Log.e(TAG, "Error draining AudioTrack", it) }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Error draining AudioTrack", e)
+        }
     }
 
     companion object {

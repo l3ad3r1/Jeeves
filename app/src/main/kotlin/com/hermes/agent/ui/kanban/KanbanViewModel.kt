@@ -43,7 +43,6 @@ class KanbanViewModel @Inject constructor(
     val uiState: StateFlow<KanbanUiState> = _uiState.asStateFlow()
 
     init {
-        viewModelScope.launch { repository.seedIfEmpty() }
         viewModelScope.launch {
             repository.observe().collect { tickets ->
                 _uiState.value = _uiState.value.copy(allTickets = tickets)
@@ -79,16 +78,5 @@ class KanbanViewModel @Inject constructor(
             repository.create(title = title.trim(), body = body.trim(), priority = priority, tags = tags)
             hideCreateDialog()
         }
-    }
-
-    fun moveTicket(id: String, status: KanbanStatus) {
-        viewModelScope.launch {
-            if (status == KanbanStatus.DONE) repository.complete(id, result = null)
-            else repository.moveTo(id, status)
-        }
-    }
-
-    fun deleteTicket(id: String) {
-        viewModelScope.launch { repository.delete(id) }
     }
 }

@@ -80,6 +80,8 @@ class PostOfficeFeedFetcher @Inject constructor(
                     for (item in page.items) {
                         try {
                             if (file(item)) total++
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
                         } catch (e: Exception) {
                             // The cursor stays before this item, so the next fetch retries it.
                             Timber.tag(TAG).w(e, "could not file feed item")

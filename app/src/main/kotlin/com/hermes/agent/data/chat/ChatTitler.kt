@@ -6,6 +6,7 @@ import com.hermes.agent.data.llm.RoutingDecision
 import com.hermes.agent.domain.model.Message
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * "Regenerate title": asks the model for a short name for a chat. The automatic title is only the
@@ -17,7 +18,7 @@ import javax.inject.Singleton
 class ChatTitler @Inject constructor(private val router: LlmRouter) {
 
     /** A title for [messages], or a failure saying why (no model, empty reply). */
-    suspend fun suggest(messages: List<Message>): Result<String> = runCatching {
+    suspend fun suggest(messages: List<Message>): Result<String> = runCatchingCancellable {
         val excerpt = excerpt(messages)
         require(excerpt.isNotBlank()) { "There is nothing in this chat to name yet." }
         val prompt = listOf(

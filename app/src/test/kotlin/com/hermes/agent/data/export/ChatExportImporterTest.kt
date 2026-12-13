@@ -97,4 +97,12 @@ class ChatExportImporterTest {
             assertTrue(e.message!!.contains("conversations.json"))
         }
     }
+
+    @Test
+    fun `an export saved with a UTF-8 byte-order mark still parses`() {
+        val bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        val parsed = ChatExportImporter.parse(bom + claude.toByteArray())
+        assertEquals(ChatExportImporter.Source.CLAUDE, parsed.source)
+        assertEquals("claude-u1", parsed.conversations.single().id)
+    }
 }

@@ -37,6 +37,8 @@ class DailyDigestWorker @AssistedInject constructor(
         }.trim().ifBlank { "Nothing on the radar today." }.take(1_500)
         proactiveNotifier.post(ProactiveSource.DIGEST, "Your daily digest", body)
         Result.success()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Timber.tag("DailyDigest").w(e, "digest composition failed")
         Result.retry()

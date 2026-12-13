@@ -1,5 +1,6 @@
 package com.hermes.agent.data.repository
 
+import com.hermes.agent.data.llm.RoutingContext
 import com.hermes.agent.data.llm.ContextWindowPlanner
 import com.hermes.agent.data.llm.rateLimitRetryAtMillis
 import com.hermes.agent.domain.llm.LlmMessage
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Default [ChatRepository] implementation.
@@ -49,6 +51,7 @@ class ChatRepositoryImpl @Inject constructor(
     private val imageAttachments: com.hermes.agent.data.tools.ImageAttachments? = null,
     private val chatOptionsStore: com.hermes.agent.data.chat.ChatOptionsStore? = null,
     private val messageInfoStore: com.hermes.agent.data.chat.MessageInfoStore? = null,
+    private val localBotStore: com.hermes.agent.data.local.LocalBotStore? = null,
 ) : ChatRepository {
 
     /**
@@ -243,10 +246,21 @@ class ChatRepositoryImpl @Inject constructor(
             budgetTokens = historyBudget ?: ContextWindowPlanner.DEFAULT_BUDGET_TOKENS,
             maxMessages = historyMessageLimit(historyBudget),
         )
-        val brief = compressor.brief(
-            conversationId,
-            older.map { LlmMessage(role = it.role.wireName, content = it.content) },
-        )
+        val isBotThread = localBotStore?.isLocalBot(conversationId) == true ||
+            localBotStore?.isChiefOfBots(conversationId) == true
+        val onDevice = runCatchingCancellable { router.isOnDevicePrimary() }.getOrDefault(false)
+        // On the phone's own model, a greeting or thank-you is answered from the last few turns
+        // only (the orchestrator drops the brief), and writing it was a whole model call ahead of "Hi".
+        // On the phone's own model, a summary for other turns is a second slow inference: answer from
+        // what is already summarised and bring the summary up to date after the reply.
+        val skipBrief = onDevice && !isBotThread && com.hermes.agent.data.agent.isSmallTalk(content)
+        val olderMessages = older.map { LlmMessage(role = it.role.wireName, content = it.content) }
+        val briefAfterReply = onDevice && !skipBrief
+        val brief = when {
+            skipBrief -> null
+            briefAfterReply -> compressor.briefWithoutInference(conversationId, olderMessages)
+            else -> compressor.brief(conversationId, olderMessages)
+        }
         val llmMessages = buildList {
             // Orchestrator supplies its own system prompt per agent, so we
             // only include conversation turns (plus the earlier-context brief).
@@ -267,7 +281,9 @@ class ChatRepositoryImpl @Inject constructor(
         var failureMessage: String? = null
 
         try {
-            orchestrator.run(conversationId, content, llmMessages, origin).collect { event ->
+            orchestrator.run(conversationId, content, llmMessages, origin)
+                .flowOn(com.hermes.agent.data.agent.OnDeviceHint(onDevice))
+                .collect { event ->
                 when (event) {
                     is OrchestratorEvent.ReplyToken -> accumulator.append(event.text)
                     is OrchestratorEvent.ReplyComplete -> {
@@ -332,6 +348,10 @@ class ChatRepositoryImpl @Inject constructor(
                 }
             }
         }
+
+        if (briefAfterReply && replyCompleted) {
+            backgroundScope.launch { runCatchingCancellable { compressor.brief(conversationId, olderMessages) } }
+        }
     }
         .catch { t ->
             Timber.tag("ChatRepo").w(t, "sendMessageOrchestrated failed")
@@ -369,7 +389,7 @@ class ChatRepositoryImpl @Inject constructor(
 
         val decision = router.route(llmMessages)
         if (decision is RoutingDecision.Ready) {
-            val response = runCatching { decision.provider.complete(llmMessages) }.getOrNull()
+            val response = runCatchingCancellable { decision.provider.complete(llmMessages) }.getOrNull()
             if (response != null && response.content.isNotBlank()) {
                 val summary = "Conversation Summary: ${response.content.trim()}"
                 memoryRepository.addMemory(summary)

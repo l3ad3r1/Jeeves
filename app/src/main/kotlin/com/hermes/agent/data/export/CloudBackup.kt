@@ -40,6 +40,7 @@ import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /** One backup file in the cloud repo. */
 data class CloudFile(val path: String, val name: String, val device: String, val sha: String, val size: Long)
@@ -238,7 +239,7 @@ class CloudBackupService @Inject constructor(
 
     /** Backs everything up, encrypted with [password], and keeps the newest [CloudBackupStore.keep] of this device. */
     suspend fun upload(password: String): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val (repo, token) = credentials()
             val bytes = ByteArrayOutputStream().also { manager.backup(it, password) }.toByteArray()
             val path = CloudBackupPolicy.path(store.device, System.currentTimeMillis())
@@ -249,12 +250,12 @@ class CloudBackupService @Inject constructor(
     }
 
     suspend fun list(): Result<List<CloudFile>> = withContext(Dispatchers.IO) {
-        runCatching { val (repo, token) = credentials(); api.list(repo, token) }
+        runCatchingCancellable { val (repo, token) = credentials(); api.list(repo, token) }
     }
 
     /** Downloads [file] and stages it like a picked file; the app must be reopened to finish. */
     suspend fun stage(file: CloudFile, password: String): Result<StagedRestore> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val (repo, token) = credentials()
             manager.stageRestore(ByteArrayInputStream(api.get(repo, token, file.path)), password)
         }

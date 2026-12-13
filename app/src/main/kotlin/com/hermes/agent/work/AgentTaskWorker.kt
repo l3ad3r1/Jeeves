@@ -79,6 +79,8 @@ class AgentTaskWorker @AssistedInject constructor(
             )
             postNotification(label, result, success = true)
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Timber.e(e, "AgentTaskWorker failed: $taskId")
             val reason = e.message ?: "Unknown error"

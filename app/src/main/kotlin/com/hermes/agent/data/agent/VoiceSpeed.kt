@@ -13,6 +13,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -95,6 +97,63 @@ class VoiceProviderChooser @Inject constructor(
         /** A profile this quick (ms a round) is taken for a voice turn without asking the router. */
         const val FAST_ENOUGH_MS = 8_000L
     }
+}
+
+/**
+ * A voice turn that offers tools: the on-device tool caller first, then [rest] (whatever voice would
+ * otherwise use). The voice choice above replaces the router's chain, and that chain was the only
+ * place the tool caller was put in front, so spoken device commands never reached it, though a warm
+ * call (0.3-0.8 s on the S24U) is the quickest answer a spoken turn can get. The tool caller either
+ * returns a call or abstains in a fraction of a second; an abstain falls through to [rest] unchanged.
+ * It never answers chat ([complete], [stream]), and after its call has run it abstains, so the next
+ * round (the spoken reply) is [rest]'s.
+ */
+internal class ToolCallerFirst(
+    private val toolCaller: LlmProvider,
+    private val rest: LlmProvider,
+) : LlmProvider {
+    @Volatile private var used: LlmProvider? = null
+    override val name: String get() = (used ?: toolCaller).name
+    override val isOnDevice: Boolean get() = (used ?: toolCaller).isOnDevice
+    override val model: String get() = (used ?: toolCaller).model
+
+    /** The tool caller's call, or null when it abstained or failed (cancellation still propagates). */
+    private suspend fun tryToolCaller(messages: List<LlmMessage>, tools: List<ToolDescriptor>): LlmToolResponse? = try {
+        toolCaller.completeWithTools(messages, tools).also { used = toolCaller }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    override suspend fun complete(messages: List<LlmMessage>): LlmResponse {
+        used = rest
+        return rest.complete(messages)
+    }
+
+    override fun stream(messages: List<LlmMessage>): Flow<LlmStreamChunk> {
+        used = rest
+        return rest.stream(messages)
+    }
+
+    override suspend fun completeWithTools(messages: List<LlmMessage>, tools: List<ToolDescriptor>): LlmToolResponse =
+        tryToolCaller(messages, tools) ?: run {
+            used = rest
+            rest.completeWithTools(messages, tools)
+        }
+
+    override fun streamWithTools(messages: List<LlmMessage>, tools: List<ToolDescriptor>): Flow<LlmStreamChunk> = flow {
+        val call = tryToolCaller(messages, tools)
+        if (call != null && call.toolCalls.isNotEmpty()) {
+            call.toolCalls.forEach { emit(LlmStreamChunk.ToolCallDelta(it)) }
+            emit(LlmStreamChunk.Done)
+        } else {
+            used = rest
+            emitAll(rest.streamWithTools(messages, tools))
+        }
+    }
+
+    override suspend fun isAvailable(): Boolean = rest.isAvailable()
 }
 
 /** [first], and the [fallback] (resolved only when needed) if [first] fails outright (not cancelled). */

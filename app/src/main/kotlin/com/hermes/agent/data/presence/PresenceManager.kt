@@ -25,6 +25,7 @@ import timber.log.Timber
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Manages ambient signals and on-device presence context.
@@ -80,6 +81,8 @@ class PresenceManager @Inject constructor(
 
         try {
             presenceLogDao.insert(entity)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Timber.tag("PresenceManager").w(e, "Could not persist presence snapshot")
         }
@@ -97,7 +100,7 @@ class PresenceManager @Inject constructor(
     }
 
     /** The user's labelled places. Coordinates stay here and in settings only. */
-    suspend fun places(): List<PresencePlace> = runCatching {
+    suspend fun places(): List<PresencePlace> = runCatchingCancellable {
         PresencePlace.normalize(
             json.decodeFromString(
                 ListSerializer(PresencePlace.serializer()),

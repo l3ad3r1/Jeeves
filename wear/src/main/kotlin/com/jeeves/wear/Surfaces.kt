@@ -97,7 +97,11 @@ class Complication : SuspendingComplicationDataSourceService() {
         val short = when {
             preview -> "15:00"
             WatchState.working -> "…"
-            else -> WatchState.nextTitle?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(WatchState.nextAt)) } ?: "J"
+            else -> if (WatchState.nextTitle != null && WatchState.nextAt > 0L) {
+                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(WatchState.nextAt))
+            } else {
+                "J"
+            }
         }
         val long = when {
             preview -> getString(R.string.preview_event)

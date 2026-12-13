@@ -58,10 +58,10 @@ func TestProxyForwardsToTailnetDial(t *testing.T) {
 	defer upstream.Close()
 
 	var dialedAddr string
-	h := &proxyHandler{token: "s3cret", dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+	h := &proxyHandler{token: "s3cret", transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		dialedAddr = addr // what tsnet would resolve inside the tailnet
 		return net.Dial(network, upstream.Listener.Addr().String())
-	}}
+	}}}
 	req := httptest.NewRequest(http.MethodGet, "http://iamlegion.tail7dc9bd.ts.net:8642/health", nil)
 	req.Header.Set("Proxy-Authorization", "Bearer s3cret")
 	rec := httptest.NewRecorder()

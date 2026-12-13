@@ -85,7 +85,7 @@ class OrchestratorPlanPersistenceTest {
     fun `a turn walks through the phases the orb renders`() = runTest {
         val fixture = fixture(AgentLoopOutcome.Completed("answer", emptyList()))
 
-        fixture.orchestrator.run("conversation", "hello", emptyList(), ExecutionOrigin.INTERACTIVE)
+        fixture.orchestrator.run("conversation", "what is on my list", emptyList(), ExecutionOrigin.INTERACTIVE)
             .toList()
 
         // Phases are captured inside the collaborators rather than sampled from
@@ -256,10 +256,11 @@ class OrchestratorPlanPersistenceTest {
     }
 
     @Test
-    fun `a typed turn keeps every tool and no voice instruction`() = runTest {
+    fun `a typed turn keeps every tool except speak, and no voice instruction`() = runTest {
         val fixture = fixture(AgentLoopOutcome.Completed("ok", emptyList()), agentTools = catalogue)
         fixture.orchestrator.run("c1", "what time is it", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
-        assertEquals(catalogue.map { it.name }, fixture.seenTools().map { it.name })
+        // Only Talk mode speaks: the speak tool is never offered on a typed turn.
+        assertEquals(catalogue.map { it.name }.filterNot { it == "speak" }, fixture.seenTools().map { it.name })
         assertFalse(fixture.shownToModel.single().any { it.content.contains("This turn is spoken") })
     }
 

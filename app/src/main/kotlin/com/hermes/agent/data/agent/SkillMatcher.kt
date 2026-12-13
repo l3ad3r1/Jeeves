@@ -9,6 +9,7 @@ import com.hermes.agent.domain.tool.ToolRegistry
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Skill orchestrator — runs on every prompt, before the LLM loop, and
@@ -50,7 +51,7 @@ class SkillMatcher @Inject constructor(
         val availableTools = runCatching { toolRegistry.descriptors().map { it.name }.toSet() }
             .getOrDefault(emptySet())
 
-        val candidates = runCatching { skillRepository.getAll() }.getOrDefault(emptyList())
+        val candidates = runCatchingCancellable { skillRepository.getAll() }.getOrDefault(emptyList())
             .filter { SkillActivation.isVisible(it, availableTools) }
             .filter { SkillGuard.vet(it.content).ok }
         if (candidates.isEmpty()) return null
@@ -67,9 +68,9 @@ class SkillMatcher @Inject constructor(
             "auto-loading skill '%s' (score=%.1f, hits=%d) for prompt: %s",
             skill.name, s.total, s.distinctHits, prompt.take(60),
         )
-        runCatching { skillRepository.recordUse(skill.name) }
+        runCatchingCancellable { skillRepository.recordUse(skill.name) }
         // Event-driven evolution: every Nth use schedules a trace-grounded refinement.
-        runCatching { refineScheduler.onSkillUsed(skill.name) }
+        runCatchingCancellable { refineScheduler.onSkillUsed(skill.name) }
         return skill
     }
 

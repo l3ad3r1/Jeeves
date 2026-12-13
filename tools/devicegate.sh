@@ -5,7 +5,7 @@
 set -u
 ADB="C:/Users/renja/AppData/Local/Android/Sdk/platform-tools/adb.exe"
 PKG=com.jeeves.app.debug
-cd /e/claude-projects/jeeves || exit 1
+cd /e/claude-projects/hermes/jeeves || exit 1
 mkdir -p devicegate
 R=devicegate/RESULTS.txt
 : > "$R"
@@ -13,7 +13,7 @@ R=devicegate/RESULTS.txt
 # Manifest receivers only get EXPLICIT broadcasts on API 26+ — target the component.
 RCV=$PKG/com.hermes.agent.debug.ProactiveTestReceiver
 bc() { "$ADB" shell am broadcast -n "$RCV" -a "$@" > /dev/null 2>&1; sleep 2; }
- lastgate() { "$ADB" logcat -d -s GATE Proactive | tail -"$1"; }
+lastgate() { "$ADB" logcat -d -s GATE Proactive | tail -"$1"; }
 say() { echo "$1" | tee -a "$R"; }
 check() { # check <name> <pattern> <lines>
   if lastgate "${3:-6}" | grep -qE "$2"; then say "PASS: $1"; else say "FAIL: $1 (wanted /$2/)"; lastgate 8 >> "$R"; fi

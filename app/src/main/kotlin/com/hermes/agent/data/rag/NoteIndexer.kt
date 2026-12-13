@@ -76,6 +76,8 @@ class NoteIndexer @Inject constructor(
                 )
                 try {
                     ragPipeline.ingest(doc)
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Timber.tag("NoteIndexer").e(e, "Failed to ingest note %s", item.id)
                 }

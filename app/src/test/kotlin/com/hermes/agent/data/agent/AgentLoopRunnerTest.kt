@@ -61,7 +61,7 @@ class AgentLoopRunnerTest {
         )
         val fixture = fixture { LlmToolResponse("", listOf(call), 1, "fake", "tool_calls") }
         fixture.registry.register(stubTool("todo"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returnsMany listOf(
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returnsMany listOf(
             ToolResult.ok("Created task #1"),
             ToolResult.ok("Created task #2"),
             ToolResult.ok("Created task #3"),
@@ -69,7 +69,7 @@ class AgentLoopRunnerTest {
 
         fixture.runWithTools()
 
-        coVerify(exactly = 1) { fixture.executor.execute(any(), confirmationGate = null) }
+        coVerify(exactly = 1) { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) }
     }
 
     @Test
@@ -77,7 +77,7 @@ class AgentLoopRunnerTest {
         val call = ToolCall("changing-id-is-ignored", "lookup", mapOf("q" to JsonPrimitive("same")))
         val fixture = fixture { LlmToolResponse("", listOf(call), 1, "fake", "tool_calls") }
         fixture.registry.register(stubTool("lookup"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returns ToolResult.ok("same result")
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("same result")
 
         val result = fixture.runWithTools()
 
@@ -85,7 +85,7 @@ class AgentLoopRunnerTest {
         result as AgentLoopOutcome.Failed
         assertEquals(AgentLoopFailureReason.REPEATED_NO_PROGRESS, result.reason)
         assertTrue(result.userMessage.contains("repeated without making progress"))
-        coVerify(exactly = 3) { fixture.executor.execute(any(), confirmationGate = null) }
+        coVerify(exactly = 3) { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) }
     }
 
     @Test
@@ -96,7 +96,7 @@ class AgentLoopRunnerTest {
             else LlmToolResponse("finished", emptyList(), 1, "fake", "stop")
         }
         fixture.registry.register(stubTool("lookup"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returnsMany listOf(
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returnsMany listOf(
             ToolResult.ok("one"),
             ToolResult.ok("two"),
             ToolResult.ok("three"),
@@ -220,7 +220,7 @@ class AgentLoopRunnerTest {
             )
         }
         fixture.registry.register(stubTool("lookup"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returns ToolResult.ok("ok")
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("ok")
 
         val result = fixture.runWithTools()
 
@@ -271,7 +271,7 @@ class AgentLoopRunnerTest {
         fixture.registry.register(stubTool("bookmarks"))
         fixture.scope.publish(setOf("bookmarks"))
         val executed = mutableListOf<ToolCall>()
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } answers {
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } answers {
             executed += firstArg<ToolCall>()
             ToolResult.ok("No bookmarks found.")
         }
@@ -299,7 +299,7 @@ class AgentLoopRunnerTest {
         fixture.registry.register(stubTool("bookmarks"))
         fixture.registry.register(stubTool("scheduler", requiresConfirmation = true))
         fixture.scope.publish(setOf("bookmarks", "scheduler"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returns ToolResult.ok("ok")
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("ok")
         val asked = mutableListOf<String>()
         val gate = ToolCallExecutor.ConfirmationGate { c, _ ->
             asked += (c.arguments["tool_name"] as JsonPrimitive).content
@@ -352,7 +352,7 @@ class AgentLoopRunnerTest {
             }
         }
         fixture.registry.register(stubTool("calendar"))
-        coEvery { fixture.executor.execute(any(), confirmationGate = null) } returns ToolResult.ok("11:30 Sales meeting")
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("11:30 Sales meeting")
         val steps = mutableListOf<Triple<String, String, List<String>>>()
 
         kotlinx.coroutines.withContext(VoiceNarration { c, r, t -> steps += Triple(c, r, t) }) {
@@ -361,6 +361,30 @@ class AgentLoopRunnerTest {
 
         // One step (the tool round); the final answer is not a step.
         assertEquals(listOf(Triple("Let me check your calendar.", "I need to check the user's calendar.", listOf("calendar"))), steps)
+    }
+
+    /** Runs the named tools one per round and returns those that needed a yes. */
+    private suspend fun askedFor(vararg names: String): List<String> {
+        val fixture = fixture { round ->
+            val name = names.getOrNull(round)
+            if (name == null) {
+                LlmToolResponse("done", emptyList(), 1, "fake", "stop")
+            } else {
+                LlmToolResponse("", listOf(ToolCall("c$round", name, emptyMap())), 1, "fake", "tool_calls")
+            }
+        }
+        names.distinct().forEach { fixture.registry.register(stubTool(it)) }
+        coEvery { fixture.executor.execute(any(), ToolCallExecutor.ConfirmationGate.ALREADY_APPROVED) } returns ToolResult.ok("ok")
+        val asked = mutableListOf<String>()
+        fixture.runWithTools(confirmationGate = { call, _ -> asked += call.name; true })
+        return asked
+    }
+
+    @Test
+    fun `web access asks only after the turn has read private data`() = runTest {
+        assertEquals(emptyList<String>(), askedFor("web_fetch"))
+        assertEquals(listOf("web_fetch"), askedFor("read_file", "web_fetch"))
+        assertEquals(emptyList<String>(), askedFor("web_fetch", "read_file"))
     }
 
     private fun bridged(name: String, action: String) = ToolCall(

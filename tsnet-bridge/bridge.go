@@ -125,7 +125,14 @@ func Start(stateDir, hostname string, ifaces InterfaceProvider) (err error) {
 	}
 	srv, token, addr = s, base64.RawURLEncoding.EncodeToString(buf), ln.Addr().String()
 	proxy = &http.Server{
-		Handler:           &proxyHandler{dial: s.Dial, token: token},
+		Handler: &proxyHandler{
+			token: token,
+			transport: &http.Transport{
+				DialContext:           s.Dial,
+				ResponseHeaderTimeout: 60 * time.Second,
+				IdleConnTimeout:       30 * time.Second,
+			},
+		},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	go proxy.Serve(ln)
@@ -150,6 +157,7 @@ func Stop() error {
 		return nil
 	}
 	stopAllForwards()
+	stopAllExposed()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	proxy.Shutdown(ctx)
@@ -211,8 +219,8 @@ func Status() string {
 func Logs() string { return logBuf.String() }
 
 type proxyHandler struct {
-	dial  func(ctx context.Context, network, addr string) (net.Conn, error)
-	token string
+	token     string
+	transport *http.Transport
 }
 
 func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -234,9 +242,8 @@ func (h *proxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	out.RequestURI = ""
 	out.Header.Del("Proxy-Authorization")
 	out.Header.Del("Proxy-Connection")
-	transport := &http.Transport{DialContext: h.dial, ResponseHeaderTimeout: 60 * time.Second}
-	defer transport.CloseIdleConnections()
-	resp, err := transport.RoundTrip(out)
+	// ponytail: reuse a single http.Transport on proxyHandler for tailnet connection pooling.
+	resp, err := h.transport.RoundTrip(out)
 	if err != nil {
 		http.Error(w, "tailnet request failed: "+err.Error(), http.StatusBadGateway)
 		return

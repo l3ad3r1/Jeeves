@@ -30,6 +30,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * HTTP + SSE client for the PC Hermes gateway's REST API.
@@ -413,7 +414,7 @@ class GatewayApiClient @Inject constructor(
      */
     suspend fun listJobsByProfile(profiles: List<String>): List<Pair<String, Result<List<RemoteJob>>>> = coroutineScope {
         profiles.map { profile ->
-            async { profile to runCatching { listJobs(profile.takeIf { it != BotProfileStore.DEFAULT }) } }
+            async { profile to runCatchingCancellable { listJobs(profile.takeIf { it != BotProfileStore.DEFAULT }) } }
         }.awaitAll()
     }
 

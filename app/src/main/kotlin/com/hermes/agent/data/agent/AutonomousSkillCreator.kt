@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.jeeves.core.util.runCatchingCancellable
 
 /**
  * Autonomous skill creation — second half of the closed learning loop.
@@ -51,7 +52,7 @@ class AutonomousSkillCreator @Inject constructor(
             appendLine("Tools used: ${taskTools.joinToString(", ")}")
         }
 
-        val response = runCatching {
+        val response = runCatchingCancellable {
             llmProvider.complete(
                 listOf(
                     LlmMessage(role = "system", content = SKILL_GEN_SYSTEM),
@@ -79,7 +80,7 @@ class AutonomousSkillCreator @Inject constructor(
             return@withContext
         }
 
-        runCatching {
+        runCatchingCancellable {
             skillRepository.upsert(
                 name = parsed.name,
                 description = parsed.description,

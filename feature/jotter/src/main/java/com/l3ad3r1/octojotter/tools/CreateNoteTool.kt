@@ -53,6 +53,8 @@ class CreateNoteTool @Inject constructor(
         return try {
             val id = noteRepository.insertNote(NoteEntity(title = title, content = content))
             ToolResult.ok("note created in Octo Jotter (id=$id, title=\"$title\")")
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             ToolResult.error("could not create note: ${e.message}")
         }

@@ -44,6 +44,8 @@ class PresenceBeaconWorker @AssistedInject constructor(
             }
             presenceManager.captureSnapshot()
             Result.success()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             // Fail-silent: an ambient sensor read is never worth a retry storm.
             Timber.tag(TAG).w(t, "Presence beacon failed")

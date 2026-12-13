@@ -44,7 +44,7 @@ object ChatExportImporter {
             String(bytes, Charsets.UTF_8)
         }
         val root = try {
-            json.parseToJsonElement(text.removePrefix("﻿"))
+            json.parseToJsonElement(text.removePrefix("\uFEFF")) // strip a leading byte-order mark
         } catch (e: Exception) {
             throw ImportFailure("That file is not valid JSON, so it is not a ChatGPT or Claude export.")
         }

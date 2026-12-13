@@ -103,7 +103,7 @@ object JeevesSettings {
 
     fun prefs(context: Context): SharedPreferences {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        ensureMigrated(context.applicationContext, p)
+        if (!p.getBoolean(KEY_MIGRATED, false)) ensureMigrated(context.applicationContext, p)
         return p
     }
 

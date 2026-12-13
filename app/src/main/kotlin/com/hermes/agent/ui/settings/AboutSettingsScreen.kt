@@ -334,7 +334,12 @@ private fun PermissionsCard() {
                             granted -> settingsLauncher.launch(appDetailsIntent(context))
                             entry.runtimePermission != null ->
                                 requestLauncher.launch(entry.runtimePermission)
-                            else -> settingsLauncher.launch(entry.grantIntent(context))
+                            // Some OEM builds drop a special-access screen; fall back to app details.
+                            else -> try {
+                                settingsLauncher.launch(entry.grantIntent(context))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                settingsLauncher.launch(appDetailsIntent(context))
+                            }
                         }
                     },
                 )

@@ -72,7 +72,7 @@ class AlarmForegroundService : LifecycleService() {
         scope.cancel()
         stopHaptics()
         audioEngine.release()
-        wakeLock?.release()
+        wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         Log.d(TAG, "Service destroyed")
         super.onDestroy()
@@ -133,7 +133,16 @@ class AlarmForegroundService : LifecycleService() {
                 val hon = ButlerPrefs.honorific(this@AlarmForegroundService)
                 val sassLevel = ButlerPrefs.sassLevel(this@AlarmForegroundService)
                 val weather = WeatherService.cached(this@AlarmForegroundService)?.sentence() ?: "Unknown weather"
-                aiProvider.generateMorningGreeting(weather, formatTime(hour, minute), hon, sassLevel)
+                // An optional extra must never take the ringing alarm down: with no API key this
+                // threw on the main thread and killed the app mid-alarm.
+                try {
+                    aiProvider.generateMorningGreeting(weather, formatTime(hour, minute), hon, sassLevel)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "No generated greeting, using the built-in one", e)
+                    null
+                }
             }?.takeIf { it.isNotBlank() } ?: fallbackGreeting
 
             if (!alarmRunning || currentAlarmId != alarmId || !isActive) return@launch
@@ -298,6 +307,7 @@ class AlarmForegroundService : LifecycleService() {
     // ─── Wake lock ───────────────────────────────────────────────────────
 
     private fun acquireWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
