@@ -176,7 +176,9 @@ private fun Screen(speak: Boolean, onSpeak: (Boolean) -> Unit, onAsk: () -> Unit
     }
 }
 
-fun nextLine(title: String, at: Long) = "$title · ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))}"
+fun nextLine(title: String, at: Long) =
+    if (at > 0L) "$title · ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))}"
+    else title
 
 /** A finished answer while the app is closed. */
 object Notify {

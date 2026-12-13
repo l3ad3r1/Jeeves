@@ -101,9 +101,13 @@ object JeevesSettings {
     const val DEFAULT_SASS_LEVEL = 45
     const val DEFAULT_SNOOZE_MINUTES = 10
 
+    // ponytail: volatile fast-path skips @Synchronized + SharedPreferences read once migration is done.
+    @Volatile
+    private var migrated = false
+
     fun prefs(context: Context): SharedPreferences {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        ensureMigrated(context.applicationContext, p)
+        if (!migrated) ensureMigrated(context.applicationContext, p)
         return p
     }
 
@@ -403,7 +407,11 @@ object JeevesSettings {
      */
     @Synchronized
     private fun ensureMigrated(appContext: Context, p: SharedPreferences) {
-        if (p.getBoolean(KEY_MIGRATED, false)) return
+        if (migrated) return
+        if (p.getBoolean(KEY_MIGRATED, false)) {
+            migrated = true
+            return
+        }
 
         val butler = appContext.getSharedPreferences("butler_prefs", Context.MODE_PRIVATE)
         val voice = appContext.getSharedPreferences("voice_prefs", Context.MODE_PRIVATE)
@@ -437,5 +445,6 @@ object JeevesSettings {
         // commit(), not apply(): the very next line of a caller's getter reads this file, and a
         // crash between an async apply() and the read would silently reset the user's settings.
         e.putBoolean(KEY_MIGRATED, true).commit()
+        migrated = true
     }
 }
