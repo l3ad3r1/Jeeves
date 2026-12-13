@@ -169,10 +169,16 @@ class AudioEngine(private val context: Context) {
         mediaPlayer = player.apply {
             isLooping = loop
             if (!loop) {
-                setOnCompletionListener { onComplete() }
+                setOnCompletionListener { mp ->
+                    if (mediaPlayer === mp) mediaPlayer = null
+                    runCatching { mp.release() }
+                    onComplete()
+                }
             }
-            setOnErrorListener { _, what, extra ->
+            setOnErrorListener { mp, what, extra ->
                 Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
+                if (mediaPlayer === mp) mediaPlayer = null
+                runCatching { mp.release() }
                 onError()
                 true
             }
@@ -395,8 +401,10 @@ class AudioEngine(private val context: Context) {
                     val head = track.playbackHeadPosition
                     stalledMs = if (head == lastHead) stalledMs + 20 else 0
                     lastHead = head
-                    Thread.sleep(20)
+                    delay(20)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Error draining AudioTrack", e)
             }

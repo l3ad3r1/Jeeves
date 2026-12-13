@@ -117,13 +117,6 @@ class ButlerFeature @Inject constructor(
                         // persistence/scheduling transaction.
                         scheduler.cancel(alarm.id, alarm.hour, alarm.minute)
                     }
-                    if (androidx.core.content.ContextCompat.checkSelfPermission(
-                            context,
-                            android.Manifest.permission.WRITE_CALENDAR
-                        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ) {
-                        CalendarSyncManager.syncAlarmToCalendar(context, alarm)
-                    }
                 }.onSuccess {
                     imported++
                 }

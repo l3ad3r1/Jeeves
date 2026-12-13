@@ -72,7 +72,7 @@ class AlarmForegroundService : LifecycleService() {
         scope.cancel()
         stopHaptics()
         audioEngine.release()
-        wakeLock?.release()
+        wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         Log.d(TAG, "Service destroyed")
         super.onDestroy()
@@ -307,6 +307,7 @@ class AlarmForegroundService : LifecycleService() {
     // ─── Wake lock ───────────────────────────────────────────────────────
 
     private fun acquireWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(
             PowerManager.PARTIAL_WAKE_LOCK,
