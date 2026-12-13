@@ -455,43 +455,45 @@ class SettingsViewModel @Inject constructor(
         if (_jsonBackupState.value is BackupUiState.InProgress) return
         _jsonBackupState.value = BackupUiState.InProgress
         viewModelScope.launch {
-            _jsonBackupState.value = runCatching {
-                val backup = jsonBackupManager
-                    .export(APP_ID, BuildConfig.VERSION_CODE, sections)
-                    .copy(
-                        // Dropped when there is nothing stored, so the file does
-                        // not claim to carry keys it does not have — and so an
-                        // empty selection cannot force a password for nothing.
-                        credentials = if (BackupSection.CREDENTIALS in sections) {
-                            credentialVault.collect().takeUnless { it.isEmpty }
-                        } else {
-                            null
-                        },
-                        extras = if (includeBots) mapOf(BotsBackup.KEY to botsBackup.export()) else emptyMap(),
+            _jsonBackupState.value = try {
+                val (items, keys, encrypted) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val backup = jsonBackupManager
+                        .export(APP_ID, BuildConfig.VERSION_CODE, sections)
+                        .copy(
+                            // Dropped when there is nothing stored, so the file does
+                            // not claim to carry keys it does not have — and so an
+                            // empty selection cannot force a password for nothing.
+                            credentials = if (BackupSection.CREDENTIALS in sections) {
+                                credentialVault.collect().takeUnless { it.isEmpty }
+                            } else {
+                                null
+                            },
+                            extras = if (includeBots) mapOf(BotsBackup.KEY to botsBackup.export()) else emptyMap(),
+                        )
+                    // encode() refuses credentials without a password, so the guard
+                    // holds even if a screen ever forgets to enforce it.
+                    val text = jsonBackupManager.encode(backup, password)
+                    appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(text.toByteArray(Charsets.UTF_8))
+                    } ?: error("Could not open the file for writing.")
+                    Triple(
+                        backup.totalItems + if (includeBots) 1 else 0,
+                        backup.credentials != null,
+                        !password.isNullOrBlank(),
                     )
-                // encode() refuses credentials without a password, so the guard
-                // holds even if a screen ever forgets to enforce it.
-                val text = jsonBackupManager.encode(backup, password)
-                appContext.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(text.toByteArray(Charsets.UTF_8))
-                } ?: error("Could not open the file for writing.")
-                Triple(
-                    backup.totalItems + if (includeBots) 1 else 0,
-                    backup.credentials != null,
-                    !password.isNullOrBlank(),
+                }
+                BackupUiState.Success(
+                    buildString {
+                        append("Backed up $items item(s)")
+                        if (keys) append(", including cloud API keys")
+                        append(if (encrypted) ", encrypted." else ".")
+                    },
                 )
-            }.fold(
-                onSuccess = { (items, keys, encrypted) ->
-                    BackupUiState.Success(
-                        buildString {
-                            append("Backed up $items item(s)")
-                            if (keys) append(", including cloud API keys")
-                            append(if (encrypted) ", encrypted." else ".")
-                        },
-                    )
-                },
-                onFailure = { BackupUiState.Error(it.message ?: "Backup failed.") },
-            )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                BackupUiState.Error(t.message ?: "Backup failed.")
+            }
         }
     }
 
@@ -499,31 +501,33 @@ class SettingsViewModel @Inject constructor(
         if (_jsonBackupState.value is BackupUiState.InProgress) return
         _jsonBackupState.value = BackupUiState.InProgress
         viewModelScope.launch {
-            _jsonBackupState.value = runCatching {
-                val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    input.readBytes().toString(Charsets.UTF_8)
-                } ?: error("Could not open the file for reading.")
-                // Decoded before anything is written, so a wrong password or a
-                // corrupt file cannot leave the database half-updated.
-                val backup = jsonBackupManager.decode(text, password)
-                val chats = jsonBackupManager.import(
-                    backup,
-                    if (overwrite) ImportMode.OVERWRITE_EXISTING else ImportMode.SKIP_EXISTING,
-                )
-                // After the chats, so a bot restored here finds its history already in place.
-                val bots = backup.extras[BotsBackup.KEY]?.let { botsBackup.restore(it, overwrite) }
-                val report = if (bots != null) chats + bots else chats
-                val keys = backup.credentials?.let { credentialVault.apply(it) } ?: 0
-                report to keys
-            }.fold(
-                onSuccess = { (r, keys) ->
-                    BackupUiState.Success(
-                        "Added ${r.added}, replaced ${r.replaced}, skipped ${r.skipped}." +
-                            if (keys > 0) " Restored $keys credential(s)." else "",
+            _jsonBackupState.value = try {
+                val (r, keys) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        input.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("Could not open the file for reading.")
+                    // Decoded before anything is written, so a wrong password or a
+                    // corrupt file cannot leave the database half-updated.
+                    val backup = jsonBackupManager.decode(text, password)
+                    val chats = jsonBackupManager.import(
+                        backup,
+                        if (overwrite) ImportMode.OVERWRITE_EXISTING else ImportMode.SKIP_EXISTING,
                     )
-                },
-                onFailure = { BackupUiState.Error(it.message ?: "Restore failed.") },
-            )
+                    // After the chats, so a bot restored here finds its history already in place.
+                    val bots = backup.extras[BotsBackup.KEY]?.let { botsBackup.restore(it, overwrite) }
+                    val report = if (bots != null) chats + bots else chats
+                    val restoredKeys = backup.credentials?.let { credentialVault.apply(it) } ?: 0
+                    report to restoredKeys
+                }
+                BackupUiState.Success(
+                    "Added ${r.added}, replaced ${r.replaced}, skipped ${r.skipped}." +
+                        if (keys > 0) " Restored $keys credential(s)." else "",
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                BackupUiState.Error(t.message ?: "Restore failed.")
+            }
         }
     }
 

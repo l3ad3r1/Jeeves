@@ -396,7 +396,15 @@ fun ChatScreen(
                                         vertical = 12.dp,
                                     ),
                                 ) {
-                                    items(uiState.visibleItems) { item ->
+                                    items(
+                                        items = uiState.visibleItems,
+                                        key = { item ->
+                                            when (item) {
+                                                is ChatListItem.MessageItem -> item.message.id
+                                                is ChatListItem.StreamingItem -> "streaming"
+                                            }
+                                        },
+                                    ) { item ->
                                         when (item) {
                                             is ChatListItem.MessageItem -> MessageBubble(
                                                 message = item.message,

@@ -122,27 +122,32 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch {
             _saving.value = true
             _error.value = null
-            runCatching {
-                if (isFullBackup(uri)) {
-                    // A full backup (Settings > Advanced > Back up) is an encrypted container, not
-                    // JSON: it failed here with "Unexpected JSON token ... 'H'". It is staged like
-                    // Settings does and applied on the next start (Android 15 blocks relaunching
-                    // from the background, so the user reopens the app).
-                    val secret = password ?: error("This is a full backup: enter its password first.")
-                    appContext.contentResolver.openInputStream(uri)?.use { fullBackupManager.stageRestore(it, secret) }
-                        ?: error("Could not open that file.")
-                    _notice.value = "Backup verified. Close Jeeves and open it again to finish the restore."
-                    return@runCatching
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (isFullBackup(uri)) {
+                        // A full backup (Settings > Advanced > Back up) is an encrypted container, not
+                        // JSON: it failed here with "Unexpected JSON token ... 'H'". It is staged like
+                        // Settings does and applied on the next start (Android 15 blocks relaunching
+                        // from the background, so the user reopens the app).
+                        val secret = password ?: error("This is a full backup: enter its password first.")
+                        appContext.contentResolver.openInputStream(uri)?.use { fullBackupManager.stageRestore(it, secret) }
+                            ?: error("Could not open that file.")
+                        _notice.value = "Backup verified. Close Jeeves and open it again to finish the restore."
+                        return@withContext
+                    }
+                    val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                        input.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("Could not open that file.")
+                    val backup = jsonBackupManager.decode(text, password)
+                    jsonBackupManager.import(backup, ImportMode.OVERWRITE_EXISTING)
                 }
-                val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
-                    input.readBytes().toString(Charsets.UTF_8)
-                } ?: error("Could not open that file.")
-                val backup = jsonBackupManager.decode(text, password)
-                jsonBackupManager.import(backup, ImportMode.OVERWRITE_EXISTING)
-            }.onFailure {
-                _error.value = it.message ?: "Failed to restore backup"
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _error.value = t.message ?: "Failed to restore backup"
+            } finally {
+                _saving.value = false
             }
-            _saving.value = false
         }
     }
 

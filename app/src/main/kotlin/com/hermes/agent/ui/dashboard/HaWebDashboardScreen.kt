@@ -82,6 +82,9 @@ fun HaWebDashboardScreen(
         onDispose { if (forwardTarget != null) viewModel.releaseHomeAssistantForward(forwardTarget, forwardOwner) }
     }
     var webView: WebView? by remember { mutableStateOf(null) }
+    DisposableEffect(Unit) {
+        onDispose { webView?.destroy() }
+    }
 
     BackHandler(enabled = webView?.canGoBack() == true) { webView?.goBack() }
 
