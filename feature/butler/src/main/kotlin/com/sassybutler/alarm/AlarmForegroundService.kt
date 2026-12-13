@@ -272,7 +272,7 @@ class AlarmForegroundService : LifecycleService() {
         )
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_alarm)
+            .setSmallIcon(R.drawable.ic_stat_jeeves)
             .setContentTitle("Rise and shine, if you must.")
             .setContentText("Your ${formatTime(hour, minute)} alarm is ringing.")
             .setPriority(NotificationCompat.PRIORITY_MAX)

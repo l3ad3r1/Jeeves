@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status-bar icon for every Jeeves notification: the launcher's tuxedo mark cut out of a
-     rounded square. The launcher mipmap was used before; the status bar reduced it to a round
-     silhouette, and the user asked for the square one only. One path, evenOdd, so the mark's
-     shapes (same coordinates as ic_launcher_foreground) are holes in the square. -->
+<!-- Status-bar icon for every Jeeves notification: a rounded-square jacket with a V opening,
+     the collar and three buttons. The user picked this look from a photo of their status bar.
+     One path, evenOdd: the V is a hole in the square, the collar and buttons sit inside it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -12,14 +11,11 @@
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
         android:pathData="
-            M 26,14 L 82,14 A 12,12 0 0 1 94,26 L 94,82 A 12,12 0 0 1 82,94 L 26,94 A 12,12 0 0 1 14,82 L 14,26 A 12,12 0 0 1 26,14 Z
-            M 44,23 L 44,35 L 52,32 L 52,26 Z
-            M 52,26 L 56,26 L 56,32 L 52,32 Z
-            M 64,23 L 64,35 L 56,32 L 56,26 Z
-            M 38,31 L 32,30 A 33,33 0 0 0 54,88 Z
-            M 70,31 L 76,30 A 33,33 0 0 1 54,88 Z
-            M 51.4,52 A 2.6,2.6 0 1 1 56.6,52 A 2.6,2.6 0 1 1 51.4,52 Z
-            M 51.4,62 A 2.6,2.6 0 1 1 56.6,62 A 2.6,2.6 0 1 1 51.4,62 Z
-            M 51.4,72 A 2.6,2.6 0 1 1 56.6,72 A 2.6,2.6 0 1 1 51.4,72 Z
+            M 20,8 L 88,8 A 12,12 0 0 1 100,20 L 100,88 A 12,12 0 0 1 88,100 L 20,100 A 12,12 0 0 1 8,88 L 8,20 A 12,12 0 0 1 20,8 Z
+            M 33,8 L 75,8 L 54,94 Z
+            M 42,11 L 50,15 L 58,15 L 66,11 L 66,29 L 58,25 L 50,25 L 42,29 Z
+            M 50.5,42 A 3.5,3.5 0 1 1 57.5,42 A 3.5,3.5 0 1 1 50.5,42 Z
+            M 50.5,55 A 3.5,3.5 0 1 1 57.5,55 A 3.5,3.5 0 1 1 50.5,55 Z
+            M 50.5,68 A 3.5,3.5 0 1 1 57.5,68 A 3.5,3.5 0 1 1 50.5,68 Z
         " />
 </vector>
