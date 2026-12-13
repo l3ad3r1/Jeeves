@@ -404,6 +404,9 @@ class AudioEngine(private val context: Context) {
                     delay(20)
                 }
             } catch (ce: CancellationException) {
+                // The release below is skipped on cancel; do it here or the tail keeps playing.
+                runCatching { track.release() }
+                audioTrack = null
                 throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Error draining AudioTrack", e)
