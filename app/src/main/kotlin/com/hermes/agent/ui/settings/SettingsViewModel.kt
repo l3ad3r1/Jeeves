@@ -1132,13 +1132,6 @@ class SettingsViewModel @Inject constructor(
         settingsRepository.setReasoningEffort(effort)
     }
 
-    fun setProviderReasoningEffort(providerId: String, effort: String) = viewModelScope.launch {
-        val profiles = settingsRepository.current().cloudProviderProfiles
-        settingsRepository.setCloudProviderProfiles(
-            profiles.map { if (it.id == providerId) it.copy(reasoningEffort = effort) else it },
-        )
-    }
-
     fun setStandingInstructions(text: String) = viewModelScope.launch {
         settingsRepository.setStandingInstructions(text)
     }
@@ -1165,12 +1158,6 @@ class SettingsViewModel @Inject constructor(
         )
         _placeFeedback.value = "Saved \"$label\"."
     }
-
-    fun removePlace(label: String) = viewModelScope.launch {
-        presenceManager.savePlaces(presenceManager.places().filterNot { it.label == label })
-    }
-
-    fun clearPlaceFeedback() { _placeFeedback.value = null }
 
     fun testHomeAssistantConnection(onResult: (Boolean, String) -> Unit) = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
         val current = settingsRepository.current()
@@ -1215,13 +1202,6 @@ class SettingsViewModel @Inject constructor(
         return "hermes-" + android.util.Base64.encodeToString(
             bytes, android.util.Base64.NO_WRAP or android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING,
         )
-    }
-
-    fun probeKeystore(onResult: (Boolean) -> Unit) = viewModelScope.launch {
-        runCatching {
-            keystore.ensureKey(KeystoreManager.ALIAS_CLOUD_API_KEY)
-            true
-        }.onSuccess(onResult).onFailure { onResult(false) }
     }
 
     private companion object {

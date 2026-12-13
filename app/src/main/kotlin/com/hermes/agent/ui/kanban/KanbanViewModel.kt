@@ -79,15 +79,4 @@ class KanbanViewModel @Inject constructor(
             hideCreateDialog()
         }
     }
-
-    fun moveTicket(id: String, status: KanbanStatus) {
-        viewModelScope.launch {
-            if (status == KanbanStatus.DONE) repository.complete(id, result = null)
-            else repository.moveTo(id, status)
-        }
-    }
-
-    fun deleteTicket(id: String) {
-        viewModelScope.launch { repository.delete(id) }
-    }
 }
