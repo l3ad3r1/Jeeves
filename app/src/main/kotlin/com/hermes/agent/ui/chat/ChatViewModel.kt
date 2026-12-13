@@ -960,10 +960,6 @@ class ChatViewModel @Inject constructor(
         voiceOutputManager.stop()
     }
 
-    fun stopSpeech() {
-        stopReplySpeech()
-    }
-
     private companion object {
         /** Turns of silence or recogniser failure before voice chat gives up. */
         const val MAX_EMPTY_VOICE_TURNS = 3

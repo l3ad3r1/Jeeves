@@ -42,7 +42,13 @@ class ReasoningStore @Inject constructor(@ApplicationContext private val context
         withContext(Dispatchers.IO) {
             runCatchingCancellable {
                 dir.mkdirs()
-                file(messageId).writeText(json.encodeToString(StoredReasoning.serializer(), StoredReasoning(text.trim(), millis)))
+                val target = file(messageId)
+                val tmp = File(dir, "${target.name}.tmp")
+                tmp.writeText(json.encodeToString(StoredReasoning.serializer(), StoredReasoning(text.trim(), millis)))
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
             }
         }
     }

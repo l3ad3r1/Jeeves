@@ -129,6 +129,7 @@ fun speakableClips(text: String, from: Int, final: Boolean): Pair<List<String>, 
 object Speaker {
     private var tts: android.speech.tts.TextToSpeech? = null
     private var ready = false
+    private var failed = false
     private val pending = ArrayDeque<String>()
     private var spokenUpTo = 0
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
@@ -137,7 +138,13 @@ object Speaker {
         tts ?: android.speech.tts.TextToSpeech(context.applicationContext) { ok ->
             main.post {
                 ready = ok == android.speech.tts.TextToSpeech.SUCCESS
-                if (ready) { tts?.language = java.util.Locale.getDefault(); while (pending.isNotEmpty()) say(pending.removeFirst()) }
+                failed = !ready
+                if (ready) {
+                    tts?.language = java.util.Locale.getDefault()
+                    while (pending.isNotEmpty()) say(pending.removeFirst())
+                } else {
+                    pending.clear()
+                }
             }
         }.also { tts = it }
 
@@ -150,6 +157,7 @@ object Speaker {
 
     /** The reply so far: speaks any sentences that are now complete. */
     fun stream(context: Context, text: String, final: Boolean) = main.post {
+        if (failed) return@post
         // The final text can be a little shorter than the streamed one (steps joined differently): don't re-read it.
         if (text.length < spokenUpTo) spokenUpTo = text.length
         val (clips, upTo) = speakableClips(text, spokenUpTo, final)
@@ -160,5 +168,5 @@ object Speaker {
     }
 
     /** A new question, or reading turned off: stop and forget the last answer. */
-    fun reset() = main.post { tts?.stop(); pending.clear(); spokenUpTo = 0 }
+    fun reset() = main.post { tts?.stop(); pending.clear(); spokenUpTo = 0; failed = false }
 }

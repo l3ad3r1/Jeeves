@@ -200,12 +200,6 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    fun createNewConversation(onCreated: (String) -> Unit) {
-        viewModelScope.launch {
-            onCreated(conversationRepository.createConversation())
-        }
-    }
-
     private companion object {
         const val POKE_REACTION_MS = 3_000L
         const val CELEBRATE_REACTION_MS = 4_000L

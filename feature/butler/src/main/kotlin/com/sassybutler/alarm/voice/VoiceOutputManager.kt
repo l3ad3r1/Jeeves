@@ -79,12 +79,12 @@ class VoiceOutputManager @Inject constructor(
         val engine = tts
         if (engine == null || !ready) {
             trySend(VoiceOutputEvent.Error("TTS engine not ready"))
-            awaitClose { }
+            close()
             return@callbackFlow
         }
         if (text.isBlank()) {
             trySend(VoiceOutputEvent.Done)
-            awaitClose { }
+            close()
             return@callbackFlow
         }
 
@@ -94,6 +94,10 @@ class VoiceOutputManager @Inject constructor(
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
             override fun onDone(id: String?) {
+                trySend(VoiceOutputEvent.Done)
+                channel.close()
+            }
+            override fun onStop(id: String?, interrupted: Boolean) {
                 trySend(VoiceOutputEvent.Done)
                 channel.close()
             }

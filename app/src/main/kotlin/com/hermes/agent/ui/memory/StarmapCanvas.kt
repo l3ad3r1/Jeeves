@@ -132,15 +132,23 @@ fun StarmapCanvas(
             }
             .transformable(state = transformState),
     ) {
+        val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) }
+        val coreBrush = remember {
+            Brush.radialGradient(
+                colors = listOf(Color(0x805C6BC0), Color.Transparent),
+                center = Offset(500f, 500f),
+                radius = 120f,
+            )
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer(
-                    scaleX = scale,
-                    scaleY = scale,
-                    translationX = offset.x,
-                    translationY = offset.y,
-                ),
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
+                },
         ) {
             // Draw background ambient grid lines
             val gridStep = 100f
@@ -165,7 +173,7 @@ fun StarmapCanvas(
                             start = Offset(n1.x, n1.y),
                             end = Offset(n2.x, n2.y),
                             strokeWidth = 1.5f,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f),
+                            pathEffect = dashEffect,
                         )
                     }
                 }
@@ -173,11 +181,7 @@ fun StarmapCanvas(
 
             // Draw Central Knowledge Core
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x805C6BC0), Color.Transparent),
-                    center = Offset(500f, 500f),
-                    radius = 120f,
-                ),
+                brush = coreBrush,
                 radius = 120f,
                 center = Offset(500f, 500f),
             )

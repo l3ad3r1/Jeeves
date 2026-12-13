@@ -159,7 +159,12 @@ class BranchStore @Inject constructor(@ApplicationContext private val context: C
                 f.delete()
             } else {
                 f.parentFile?.mkdirs()
-                f.writeText(json.encodeToString(serializer, points))
+                val tmp = File(f.parentFile, "${f.name}.tmp")
+                tmp.writeText(json.encodeToString(serializer, points))
+                if (!tmp.renameTo(f)) {
+                    tmp.copyTo(f, overwrite = true)
+                    tmp.delete()
+                }
             }
         }
         Unit

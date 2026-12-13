@@ -104,8 +104,11 @@ object WeatherService {
                 connectTimeout = 5000
                 readTimeout = 5000
             }
-            val body = conn.inputStream.bufferedReader().use { it.readText() }
-            conn.disconnect()
+            val body = try {
+                conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
 
             val current = JSONObject(body).getJSONObject("current")
             val weather = Weather(
@@ -164,10 +167,15 @@ object WeatherService {
                     }
                     try {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            lm.getCurrentLocation(provider, null, context.mainExecutor) { deliver(it) }
+                            val signal = android.os.CancellationSignal()
+                            cont.invokeOnCancellation { signal.cancel() }
+                            lm.getCurrentLocation(provider, signal, context.mainExecutor) { deliver(it) }
                         } else {
                             @Suppress("DEPRECATION")
-                            lm.requestSingleUpdate(provider, { deliver(it) }, Looper.getMainLooper())
+                            val listener = android.location.LocationListener { deliver(it) }
+                            cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+                            @Suppress("DEPRECATION")
+                            lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
                         }
                     } catch (e: Exception) {
                         Log.w(TAG, "Active $provider request failed", e)

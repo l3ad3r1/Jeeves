@@ -63,41 +63,6 @@ fun HermesDiamond(
 }
 
 /**
- * A monospace block-cursor that blinks, for terminal-style chips
- * (`$ hermes connect▌`).
- */
-@Composable
-fun BlinkingCursor(
-    modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.primary,
-    width: Dp = 8.dp,
-    height: Dp = 15.dp,
-) {
-    val transition = rememberInfiniteTransition(label = "cursor")
-    val alpha by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = keyframes {
-                durationMillis = 1100
-                1f at 0
-                1f at 540
-                0f at 550
-                0f at 1100
-            },
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "cursorAlpha",
-    )
-    Box(
-        modifier = modifier
-            .size(width, height)
-            .alpha(alpha)
-            .background(color, RoundedCornerShape(1.dp)),
-    )
-}
-
-/**
  * A soft pulsing dot used for "live"/"online" status indicators.
  */
 @Composable
