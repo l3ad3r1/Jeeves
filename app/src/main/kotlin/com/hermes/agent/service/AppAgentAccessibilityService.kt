@@ -9,7 +9,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.CompletableDeferred
 import timber.log.Timber
-import java.util.concurrent.Executor
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 /**
@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
  */
 class AppAgentAccessibilityService : AccessibilityService() {
 
-    private val executor: Executor = Executors.newSingleThreadExecutor()
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     /** "Jeeves is driving ‹app› · Stop" while an app-control session is live. */
     private var drivingOverlay: DrivingOverlay? = null
@@ -41,6 +41,7 @@ class AppAgentAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         drivingOverlay?.stop()
         drivingOverlay = null
+        executor.shutdown()
         super.onDestroy()
         if (instance == this) {
             instance = null
@@ -85,15 +86,20 @@ class AppAgentAccessibilityService : AccessibilityService() {
             executor,
             object : TakeScreenshotCallback {
                 override fun onSuccess(screenshotResult: ScreenshotResult) {
-                    val hardwareBitmap = Bitmap.wrapHardwareBuffer(
-                        screenshotResult.hardwareBuffer,
-                        screenshotResult.colorSpace
-                    )
-                    // Copy hardware bitmap to software bitmap so it can be drawn on and saved
-                    val softwareBitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
-                    hardwareBitmap?.recycle()
-                    screenshotResult.hardwareBuffer.close()
-                    
+                    val softwareBitmap = try {
+                        val hardwareBitmap = Bitmap.wrapHardwareBuffer(
+                            screenshotResult.hardwareBuffer,
+                            screenshotResult.colorSpace
+                        )
+                        try {
+                            // Copy hardware bitmap to software bitmap so it can be drawn on and saved
+                            hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                        } finally {
+                            hardwareBitmap?.recycle()
+                        }
+                    } finally {
+                        screenshotResult.hardwareBuffer.close()
+                    }
                     deferred.complete(softwareBitmap)
                 }
 

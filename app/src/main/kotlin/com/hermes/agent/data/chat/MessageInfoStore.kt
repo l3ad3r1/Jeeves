@@ -63,7 +63,13 @@ class MessageInfoStore @Inject constructor(@ApplicationContext private val conte
     suspend fun save(messageId: String, info: MessageInfo) = withContext(Dispatchers.IO) {
         runCatchingCancellable {
             dir.mkdirs()
-            file(messageId).writeText(json.encodeToString(MessageInfo.serializer(), info))
+            val target = file(messageId)
+            val tmp = File(dir, "${target.name}.tmp")
+            tmp.writeText(json.encodeToString(MessageInfo.serializer(), info))
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
         }
     }
 

@@ -28,10 +28,10 @@ class ContextWarmer @Inject constructor(
     @dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile private var warmed = false
+    private val warmed = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun warm() {
-        if (warmed) return
+        if (!warmed.compareAndSet(false, true)) return
         scope.launch {
             val started = System.currentTimeMillis()
             suspend fun timed(name: String, block: suspend () -> Unit): String {
@@ -45,7 +45,6 @@ class ContextWarmer @Inject constructor(
                 async { timed("user model") { userModelService.currentModel() } },
                 async { timed("skills") { skillMatcher.findRelevantSkill(QUERY) } },
             ).awaitAll()
-            warmed = true
             JeevesTiming.log("context warm-up: ${JeevesTiming.since(started)} ms (${parts.joinToString()})")
             // After the lookups, so the search model is loaded once and they are not slowed by this.
             // Otherwise the first turn indexed the tools while the tool caller was running.
