@@ -28,7 +28,7 @@ plugins {
 // Read optional local secrets from hermes.local.properties (gitignored).
 val localProps = Properties().apply {
     val f = rootProject.file("hermes.local.properties")
-    if (f.exists()) load(f.inputStream())
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 // --- Tinker hot-fix build glue (docs/TINKER-HOTFIX.md) ---------------------------------
@@ -377,7 +377,7 @@ dependencies {
 
     // --- AndroidX core ---
     implementation(libs.androidx.core.ktx)
-    implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation(libs.androidx.core.splashscreen)
     // Custom Tabs — hands the OAuth sign-in to the browser and back (ui/oauth).
     implementation(libs.androidx.browser)
     // --- Shizuku (privileged shell) ---
@@ -421,7 +421,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
     implementation(libs.nanohttpd)
-    implementation(libs.jsch)
 
     // --- Serialization ---
     implementation(libs.kotlinx.serialization.json)
@@ -435,8 +434,6 @@ dependencies {
     // --- Tinker hot-fix runtime (patch loading; see docs/TINKER-HOTFIX.md) ---
     implementation(libs.tinker.android.lib)
     implementation(libs.tinker.android.loader)
-
-    // --- MediaPipe / On-Device ML ---
 
     // --- Unit tests ---
     testImplementation(libs.junit)
@@ -455,7 +452,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
-    androidTestImplementation("androidx.room:room-testing:2.7.0")
+    androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

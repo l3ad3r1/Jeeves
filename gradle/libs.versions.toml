@@ -35,9 +35,6 @@ hilt = "2.60.1"
 # Room — stable 2.7.0, matching Octo Jotter (was 2.7.0-alpha11)
 room = "2.7.0"
 
-# SQLite with FTS5
-sqliteAndroid = "3.45.0"
-
 # Octo Jotter (:feature:jotter)
 coreSplashscreen = "1.0.1"
 biometric = "1.1.0"          # BiometricPrompt requires a FragmentActivity host
@@ -49,8 +46,6 @@ shizuku = "13.1.5"              # privileged shell (ADB UID 2000)
 
 # Sassy Butler (:feature:butler) — View-based UI + on-device ONNX TTS
 appcompat = "1.7.0"          # AlarmActivity / MainAlarmSetupActivity are AppCompatActivity
-material = "1.12.0"          # Theme.SassyButler parents on Theme.MaterialComponents
-constraintlayout = "2.2.1"
 onnxruntime = "1.31.0"
 
 # Networking
@@ -78,7 +73,6 @@ tinker = "1.9.15.2"
 # Testing
 junit = "4.13.2"
 junitExt = "1.2.1"
-mediapipe-tasks-genai = "0.10.14"
 mockk = "1.13.13"
 turbine = "1.1.0"
 coroutinesTest = "1.10.2"   # keep in lockstep with `coroutines`
@@ -138,9 +132,6 @@ androidx-room-runtime = { group = "androidx.room", name = "room-runtime", versio
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 
-# SQLite with FTS5 (ReQuery)
-sqlite-android = { group = "io.github.requery", name = "sqlite-android", version.ref = "sqliteAndroid" }
-
 # Octo Jotter (:feature:jotter)
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
@@ -154,10 +145,8 @@ androidx-browser = { group = "androidx.browser", name = "browser", version.ref =
 
 # Sassy Butler (:feature:butler)
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
-androidx-constraintlayout = { group = "androidx.constraintlayout", name = "constraintlayout", version.ref = "constraintlayout" }
 # AlarmForegroundService extends LifecycleService; shares the catalog's lifecycle version.
 androidx-lifecycle-service = { group = "androidx.lifecycle", name = "lifecycle-service", version.ref = "lifecycle" }
-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 # Networking
@@ -182,7 +171,6 @@ timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "tim
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junitExt" }
-mediapipe-tasks-genai = { group = "com.google.mediapipe", name = "tasks-genai", version.ref = "mediapipe-tasks-genai" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
