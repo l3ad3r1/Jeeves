@@ -8,7 +8,7 @@ changed.
 
 - [ ] UNVERIFIED: the speed-up. Compare the PR's first (cold) and second (warm) runs, and the ccache hit rate.
 
-## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, merged as PR #9; engine side is agent-core PR #6)
 
 From a safety review of master. Engine changes are on agent-core's branch of the same name.
 
