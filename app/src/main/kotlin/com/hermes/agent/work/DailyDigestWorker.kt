@@ -8,6 +8,7 @@ import com.hermes.agent.data.proactive.NotificationCaptureStore
 import com.hermes.agent.data.proactive.ProactiveNotifier
 import com.hermes.agent.domain.agent.AgentFeature
 import com.hermes.agent.domain.proactive.ProactiveSource
+import com.hermes.agent.tool.MorningBriefTool
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
@@ -24,10 +25,26 @@ class DailyDigestWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val proactiveNotifier: ProactiveNotifier,
     private val captureStore: NotificationCaptureStore,
+    private val brief: MorningBriefTool,
     private val features: Set<@JvmSuppressWildcards AgentFeature> = emptySet(),
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
+        // The 07:00 morning brief: calendar, mail, approvals and swarm gathered in code. If it cannot be
+        // built at all, fall back to the older weather/calendar digest below so a notification still arrives.
+        val briefText = runCatching { MorningBriefTool.plainText(brief.execute(emptyMap()).output) }.getOrNull()
+        if (!briefText.isNullOrBlank()) {
+            proactiveNotifier.post(ProactiveSource.DIGEST, "Your morning brief", briefText.take(1_500))
+            Result.success()
+        } else legacyDigest()
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Timber.tag("DailyDigest").w(e, "digest composition failed")
+        Result.retry()
+    }
+
+    private suspend fun legacyDigest(): Result = try {
         val featureContext = features.mapNotNull { it.composeBriefingContext(applicationContext) }
             .joinToString("\n\n")
 

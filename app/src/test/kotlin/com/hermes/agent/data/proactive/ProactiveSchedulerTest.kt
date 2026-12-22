@@ -18,6 +18,7 @@ class ProactiveSchedulerTest {
         val store = mockk<BudgetStateStore> {
             every { consent(ProactiveSource.DIGEST) } returns true
             every { consent(ProactiveSource.NUDGE) } returns false
+            every { digestScheduleVersion() } returns ProactiveScheduler.DIGEST_SCHEDULE_VERSION
         }
         val workManager = mockk<WorkManager>(relaxed = true)
 
@@ -26,5 +27,20 @@ class ProactiveSchedulerTest {
         verify { workManager.enqueueUniquePeriodicWork(DailyDigestWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, any()) }
         verify(exactly = 0) { workManager.enqueueUniquePeriodicWork(CommitmentNudgeWorker.UNIQUE_NAME, any(), any()) }
         verify(exactly = 0) { workManager.cancelUniqueWork(any()) }
+    }
+
+    @Test
+    fun `an old 08-00 digest job is re-timed once to 07-00 and then left alone`() {
+        val store = mockk<BudgetStateStore>(relaxed = true) {
+            every { consent(ProactiveSource.DIGEST) } returns true
+            every { consent(ProactiveSource.NUDGE) } returns false
+            every { digestScheduleVersion() } returns 0
+        }
+        val workManager = mockk<WorkManager>(relaxed = true)
+
+        ProactiveScheduler(store, workManager).syncFromConsent()
+
+        verify { workManager.enqueueUniquePeriodicWork(DailyDigestWorker.UNIQUE_NAME, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, any()) }
+        verify { store.setDigestScheduleVersion(ProactiveScheduler.DIGEST_SCHEDULE_VERSION) }
     }
 }

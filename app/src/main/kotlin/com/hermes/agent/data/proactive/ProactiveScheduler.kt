@@ -37,7 +37,11 @@ class ProactiveScheduler @Inject constructor(
      */
     fun syncFromConsent() {
         for (source in listOf(ProactiveSource.DIGEST, ProactiveSource.NUDGE)) {
-            if (store.consent(source)) schedule(source, true, ExistingPeriodicWorkPolicy.KEEP)
+            if (!store.consent(source)) continue
+            // The digest moved from 08:00 to 07:00 (the morning brief): re-time an old job once, then leave it alone.
+            val retime = source == ProactiveSource.DIGEST && store.digestScheduleVersion() < DIGEST_SCHEDULE_VERSION
+            schedule(source, true, if (retime) ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE else ExistingPeriodicWorkPolicy.KEEP)
+            if (retime) store.setDigestScheduleVersion(DIGEST_SCHEDULE_VERSION)
         }
     }
 
@@ -92,7 +96,8 @@ class ProactiveScheduler @Inject constructor(
     }
 
     companion object {
-        val DIGEST_HOUR: LocalTime = LocalTime.of(8, 0)
+        const val DIGEST_SCHEDULE_VERSION = 2
+        val DIGEST_HOUR: LocalTime = LocalTime.of(7, 0) // the morning brief; quiet hours end at 07:00 (exclusive), so it is delivered
         val NUDGE_HOUR: LocalTime = LocalTime.of(17, 0)
     }
 }

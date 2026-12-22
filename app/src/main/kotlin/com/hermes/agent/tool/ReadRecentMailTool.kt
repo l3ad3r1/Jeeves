@@ -58,9 +58,11 @@ class ReadRecentMailTool @Inject constructor(
         val items = store.recent(limit = limit)
         if (items.isEmpty()) return ToolResult.ok("No mail notifications captured yet.", System.currentTimeMillis() - start)
         val fmt = SimpleDateFormat("EEE d MMM HH:mm", Locale.getDefault())
+        // Every field is someone else's text: flatten it to one safe line so a sender, subject or preview can never
+        // carry a closing tag, a line break or direction characters out of the fence (same rule the brief uses).
         val body = items.joinToString("\n") {
-            val prev = if (it.preview.isNotBlank()) " | " + it.preview else ""
-            "- [${fmt.format(Date(it.timestamp))}] ${it.source}: ${it.sender} - ${it.subject}$prev"
+            val prev = dataText(it.preview, 200).takeIf { p -> p.isNotBlank() }?.let { p -> " | $p" }.orEmpty()
+            "- [${fmt.format(Date(it.timestamp))}] ${dataText(it.source, 40)}: ${dataText(it.sender, 80)} - ${dataText(it.subject, 150)}$prev"
         }
         return ToolResult.ok(FENCE_OPEN + "\n" + body + "\n" + FENCE_CLOSE, System.currentTimeMillis() - start)
     }
