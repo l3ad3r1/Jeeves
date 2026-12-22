@@ -2487,5 +2487,7 @@ the share itself works. Fix upstream if it ever matters.
 
 ## 2026-12-22 — ponytail pass (branch perf/ponytail-startup-20261222)
 
-- Kanban board and ticket lists now key rows by ticket id.
-- [ ] UNVERIFIED: compile and unit tests. `tools/preflight.sh` stops at L-020 in this worktree (llama.cpp submodule not initialised; the local reference clone is shallow).
+- Kanban board and ticket lists key rows by ticket id.
+- Six app screens collect state with `collectAsStateWithLifecycle` (stops collecting off-screen). The six theme flows in `MainActivity` that pass `initial =` stay as they were.
+- VERIFIED: `tools/preflight.sh` exit 0 (compile, debug APK, unit tests).
+- [ ] UNVERIFIED on a device: kanban scrolling and screen resume behaviour.

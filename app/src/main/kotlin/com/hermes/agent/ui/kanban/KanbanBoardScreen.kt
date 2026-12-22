@@ -57,7 +57,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hermes.agent.domain.model.KanbanStatus
 import com.hermes.agent.domain.model.KanbanTicket
@@ -72,9 +72,9 @@ fun KanbanBoardScreen(
     onBack: (() -> Unit)? = null,
     viewModel: KanbanViewModel = hiltViewModel(),
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val serviceRunning by AgentServiceController.running.collectAsState()
+    val serviceRunning by AgentServiceController.running.collectAsStateWithLifecycle()
 
     Scaffold(
         topBar = {

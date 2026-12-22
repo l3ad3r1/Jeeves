@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import android.content.Intent
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -216,7 +217,7 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    val state by onboardingState.collectAsState()
+                    val state by onboardingState.collectAsStateWithLifecycle()
                     when (state) {
                         null -> {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

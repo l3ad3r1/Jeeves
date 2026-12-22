@@ -33,7 +33,7 @@ import com.hermes.agent.ui.components.DestructiveActionDialog
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hermes.agent.domain.model.KanbanStatus
 
@@ -45,7 +45,7 @@ fun TicketDetailScreen(
     viewModel: TicketDetailViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(ticketId) { viewModel.load(ticketId) }
-    val ticket by viewModel.ticket.collectAsState()
+    val ticket by viewModel.ticket.collectAsStateWithLifecycle()
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
