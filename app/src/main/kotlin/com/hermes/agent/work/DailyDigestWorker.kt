@@ -30,7 +30,7 @@ class DailyDigestWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result = try {
-        // The 07:00 morning brief: calendar, mail, approvals and swarm gathered in code. If it cannot be
+        // The morning brief: calendar, mail, approvals and swarm gathered in code. If it cannot be
         // built at all, fall back to the older weather/calendar digest below so a notification still arrives.
         val briefText = runCatching { MorningBriefTool.plainText(brief.execute(emptyMap()).output) }.getOrNull()
         if (!briefText.isNullOrBlank()) {

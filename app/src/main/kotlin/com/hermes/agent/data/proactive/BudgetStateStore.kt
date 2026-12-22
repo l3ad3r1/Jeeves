@@ -31,7 +31,7 @@ class BudgetStateStore @Inject constructor(
         prefs.edit().putBoolean("consent_${source.name}", granted).apply()
     }
 
-    /** Which digest timing the WorkManager job was last scheduled with (2 = 07:00 morning brief). */
+    /** Which digest timing the WorkManager job was last scheduled with (2 = the morning brief). */
     fun digestScheduleVersion(): Int = prefs.getInt("digest_schedule_version", 0)
 
     fun setDigestScheduleVersion(version: Int) {
