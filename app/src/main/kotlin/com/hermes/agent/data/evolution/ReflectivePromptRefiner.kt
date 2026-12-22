@@ -131,36 +131,6 @@ class ReflectivePromptRefiner @Inject constructor(
         Timber.tag("PromptRefiner").i("applied supplemental prompt for %s", proposal.role.name)
     }
 
-    private fun nextVersion(current: String?): String {
-        if (current == null) return "1.0.0"
-        val parts = current.split(".")
-        return if (parts.size == 3) {
-            "${parts[0]}.${parts[1]}.${(parts[2].toIntOrNull() ?: 0) + 1}"
-        } else "1.0.0"
-    }
-
-    private data class Parsed(val rationale: String, val content: String)
-
-    private fun parse(raw: String): Parsed? {
-        val text = raw.trim()
-        if (text.isBlank() || text.uppercase().startsWith("NO_CHANGE")) return null
-
-        val marker = "---NOTES---"
-        val idx = text.indexOf(marker)
-        if (idx < 0) return null
-
-        val content = text.substring(idx + marker.length).trim()
-        if (content.length < PromptConstraints.MIN_PROMPT_CHARS) return null
-
-        val rationale = text.substring(0, idx).lines()
-            .firstOrNull { it.trimStart().startsWith("RATIONALE:") }
-            ?.substringAfter("RATIONALE:")
-            ?.trim()
-            .orEmpty()
-
-        return Parsed(rationale, content)
-    }
-
     private fun buildPrompt(
         role: AgentRole,
         basePrompt: String,
@@ -184,6 +154,36 @@ class ReflectivePromptRefiner @Inject constructor(
     }
 
     companion object {
+        internal fun nextVersion(current: String?): String {
+            if (current == null) return "1.0.0"
+            val parts = current.split(".")
+            return if (parts.size == 3) {
+                "${parts[0]}.${parts[1]}.${(parts[2].toIntOrNull() ?: 0) + 1}"
+            } else "1.0.0"
+        }
+
+        internal data class Parsed(val rationale: String, val content: String)
+
+        internal fun parse(raw: String): Parsed? {
+            val text = raw.trim()
+            if (text.isBlank() || text.uppercase().startsWith("NO_CHANGE")) return null
+
+            val marker = "---NOTES---"
+            val idx = text.indexOf(marker)
+            if (idx < 0) return null
+
+            val content = text.substring(idx + marker.length).trim()
+            if (content.length < PromptConstraints.MIN_PROMPT_CHARS) return null
+
+            val rationale = text.substring(0, idx).lines()
+                .firstOrNull { it.trimStart().startsWith("RATIONALE:") }
+                ?.substringAfter("RATIONALE:")
+                ?.trim()
+                .orEmpty()
+
+            return Parsed(rationale, content)
+        }
+
         private val SYSTEM = """
             You tune the operating notes for one agent inside the Jeeves AI assistant.
 
