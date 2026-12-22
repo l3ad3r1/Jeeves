@@ -2491,3 +2491,5 @@ the share itself works. Fix upstream if it ever matters.
 - Six app screens collect state with `collectAsStateWithLifecycle` (stops collecting off-screen). The six theme flows in `MainActivity` that pass `initial =` stay as they were.
 - VERIFIED: `tools/preflight.sh` exit 0 (compile, debug APK, unit tests).
 - [ ] UNVERIFIED on a device: kanban scrolling and screen resume behaviour.
+- Reviewed, no change: the plugin-host `runBlocking` calls in jotter `NoteViewModel` run on `Dispatchers.Default` (not the main thread); the three startup `runBlocking` DataStore reads in `AgentsModule`/`LlmModule` cost one disk read (removing them needs a delegating repository); lists in `DocumentsScreen`, `BotsTabs` and the notes tag chips have no proven-unique key, and a duplicate key crashes a LazyColumn.
+- Open: no baseline profile exists, and the app is sideloaded, so it also needs `androidx.profileinstaller`. A real profile must be generated on a device (macrobenchmark); a hand-written one would be a guess.
