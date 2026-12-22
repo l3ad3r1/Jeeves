@@ -2484,3 +2484,8 @@ the share itself works. Fix upstream if it ever matters.
   single version catalog.
 - Compose deprecation warnings (AutoMirrored icons, `menuAnchor()`, Room
   `fallbackToDestructiveMigration()`) pre-date this work and remain.
+
+## 2026-12-22 — ponytail pass (branch perf/ponytail-startup-20261222)
+
+- Kanban board and ticket lists now key rows by ticket id.
+- [ ] UNVERIFIED: compile and unit tests. `tools/preflight.sh` stops at L-020 in this worktree (llama.cpp submodule not initialised; the local reference clone is shallow).

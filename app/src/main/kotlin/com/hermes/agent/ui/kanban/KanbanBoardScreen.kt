@@ -209,7 +209,7 @@ private fun KanbanColumn(
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(tickets) { KanbanCard(it) { onTicketClick(it.id) } }
+            items(tickets, key = { it.id }) { KanbanCard(it) { onTicketClick(it.id) } }
         }
     }
 }
@@ -288,7 +288,7 @@ private fun TicketList(tickets: List<KanbanTicket>, onTicketClick: (String) -> U
         contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(tickets) { ticket ->
+        items(tickets, key = { it.id }) { ticket ->
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { onTicketClick(ticket.id) },
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
