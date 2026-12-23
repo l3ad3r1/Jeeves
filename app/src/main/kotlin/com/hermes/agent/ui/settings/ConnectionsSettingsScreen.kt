@@ -137,6 +137,12 @@ fun ConnectionsSettingsScreen(
                 onTestConnection = viewModel::testRemoteGatewayConnection,
             )
 
+            SectionHeader(text = "Swarm control")
+            SwarmControlSection()
+
+            SectionHeader(text = "Life memory")
+            LifeMemorySection()
+
             SectionHeader(text = "Post Office mail")
             PostOfficeFeedSection()
 

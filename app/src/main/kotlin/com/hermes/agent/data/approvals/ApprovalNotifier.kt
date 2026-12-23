@@ -11,7 +11,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.hermes.agent.data.agent.ToolActionSummary
 import com.hermes.agent.domain.tool.BackgroundApprovals
+import com.hermes.agent.domain.tool.DataEgress
 import com.hermes.agent.domain.tool.PendingConfirmation
+import kotlinx.serialization.json.JsonPrimitive
 import com.hermes.agent.domain.tool.ToolConfirmationService
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -62,7 +64,13 @@ class ApprovalNotifier @Inject constructor(
 
     private fun post(pending: PendingConfirmation) {
         ensureChannel()
-        val asked = ToolActionSummary.of(pending.call.arguments)
+        // A memory decision must show the whole fact: the short summary leaves out the id and most arguments.
+        val (tool, arguments) = DataEgress.target(pending.call)
+        val asked = if (tool == "life_memory_decide") {
+            arguments.entries.joinToString("\n") { "${it.key}: ${(it.value as? JsonPrimitive)?.content ?: it.value}" }
+        } else {
+            ToolActionSummary.of(pending.call.arguments)
+        }
         val text = if (asked.isEmpty()) pending.call.name else "${pending.call.name}: $asked"
         val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
             ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }

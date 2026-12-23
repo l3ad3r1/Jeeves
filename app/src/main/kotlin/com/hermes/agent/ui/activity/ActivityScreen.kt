@@ -43,6 +43,7 @@ import com.hermes.agent.data.work.WorkFilter
 import com.hermes.agent.data.work.WorkItem
 import com.hermes.agent.data.work.WorkKind
 import com.hermes.agent.data.work.WorkState
+import com.hermes.agent.domain.tool.DataEgress
 import com.hermes.agent.domain.tool.PendingConfirmation
 import com.hermes.agent.ui.components.describeArguments
 import com.hermes.agent.ui.navigation.ShellHeader
@@ -148,7 +149,9 @@ private fun ApprovalCard(pending: PendingConfirmation, onAnswer: (String, Boolea
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Needs your OK", style = MaterialTheme.typography.labelLarge)
             Text(pending.call.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(describeArguments(pending), style = MaterialTheme.typography.bodySmall, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            // A memory decision is never cut short: the user has to see the whole fact before allowing it.
+            val lines = if (DataEgress.target(pending.call).first == "life_memory_decide") Int.MAX_VALUE else 6
+            Text(describeArguments(pending), style = MaterialTheme.typography.bodySmall, maxLines = lines, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 Button(onClick = { onAnswer(pending.id, true) }) { Text("Allow") }
                 OutlinedButton(onClick = { onAnswer(pending.id, false) }) { Text("Deny") }

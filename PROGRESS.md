@@ -29,6 +29,23 @@ changed.
 
 ## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, merged as PR #9; engine side is agent-core PR #6)
 
+## 2026-12-23 — swarm control, life memory, agenda and morning brief recovered (branch feature/swarm-control-wip, local only)
+
+These tools were uncommitted in the swarm-control worktree (files dated 2026-12-10 to 12-12). Copied unchanged onto
+the swarm-control base (67f29b33) so they can be taken or dropped. The original files and `_work/swarm-overlay.patch` are untouched.
+
+- **Gate gap fixed (agent-core branch `feature/life-egress-gate`, local):** `agenda`, `morning_brief`, `home_status` and
+  `life_memory` were not counted as private reads, so a turn could read them and then search the web with no question
+  (`LifeToolsEgressTest` failed). They now count (agent-core `feature/gemma4-support` has the same list; my branch is stacked on it and adds only what was missing), `life_memory propose` does not (it only saves), and a swarm
+  `post_task` counts as sending data out (stored secrets are blocked). `swarm_control` already asks on every call.
+  `agent-core.ref` points at that commit, which exists only locally and must be pushed to agent-core before CI can build this.
+- **VERIFIED:** `tools/preflight.sh` passed (compile, debug APK, all unit tests, lint) with the new agent-core commit.
+- [ ] UNVERIFIED on a device: swarm tools against the real op8 endpoint, the morning-brief notification at 07:00,
+  and every confirmation dialog.
+- [ ] Rinu: the digest stays at 08:00. Moving it to 07:00 is an option (change `DIGEST_HOUR`); the default swarm URL is the tailnet address of op8.
+
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
+
 From a safety review of master. Engine changes are on agent-core's branch of the same name.
 
 - **Lasting changes ask:** memory add/delete, skill create, schedule delete. Prompts that tell the model to save
