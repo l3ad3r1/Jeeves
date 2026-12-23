@@ -42,6 +42,18 @@ different provider.
 - Not done: telling a bad key from "no access to this model" for a 403. NVIDIA's body for the S24U's 403 was only
   {"status":403,"title":"Forbidden","detail":"Authorization failed"}, which does not say which.
 
+## 2026-12-23 — recurrent-model prefix reuse
+
+On Qwen3.5 (hybrid recurrent) the native layer could not rewind its state, so every turn re-read the whole system prompt
+("cannot reuse a N-token prefix (recurrent model); full prefill"). `processSystemPrompt` now saves the lane state every 128
+tokens while prefilling (up to 4 checkpoints, 21-31 MB each) and restores the nearest one at or before where the next
+turn's prompt diverges.
+- VERIFIED on the TCL tablet (debug build): same 3-question chat, third turn 64.9 s without reuse vs 27.5 s with it
+  (640 of 950 prompt tokens reused). Turn 2 only shares 134 tokens, so it gains little (60 -> 56 s).
+- VERIFIED: answers are equivalent in content with and without reuse, but NOT bit-identical; even two runs without reuse
+  at temperature 0 differ from the very first turn, so exact equality cannot be tested this way.
+- UNVERIFIED: S24U, memory pressure with the second lane, long chats past a context shift (checkpoints are dropped then).
+
 ## 2026-12-23 — merged the pending branches and tested the combination on the tablet
 
 Merged: perf/ponytail-startup-20261222, perf/overnight-20261222, fix/bots-stream-drop, feature/swarm-control-wip and
@@ -161,6 +173,7 @@ From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 i
 - [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
   `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores
   under a running UI, which needs its own design
+
 ## 2026-12-03 — Returning to a chat keeps your place (`review/antigravity-2026-12-03`)
 
 - The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat

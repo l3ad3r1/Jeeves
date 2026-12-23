@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <android/log.h>
 #include <jni.h>
 #include <iomanip>
@@ -25,6 +26,8 @@ static std::string join(const std::vector<T> &values, const std::string &delim) 
 /**
  * LLama resources: context, model, batch and sampler
  */
+constexpr int   CHECKPOINT_STRIDE        = 128;
+constexpr int   MAX_CHECKPOINTS          = 4;
 constexpr int   N_THREADS_MIN           = 2;
 constexpr int   N_THREADS_MAX           = 4;
 constexpr int   N_THREADS_HEADROOM      = 2;
@@ -72,12 +75,27 @@ constexpr float DEFAULT_SAMPLER_TEMP    = 0.3f;
  * One instance per KV lane. `id` doubles as the llama.cpp sequence id, so a
  * decode, an eviction and a context shift on one lane cannot touch the other.
  */
+/**
+ * A copy of one lane's sequence state taken part-way through a system prefill.
+ *
+ * A recurrent or hybrid model (Qwen3.5) cannot rewind its running state, so the shared prefix of two
+ * turns can only be reused if the state was saved at exactly that point. Saving one every
+ * CHECKPOINT_STRIDE tokens lets the next turn restore the nearest one at or before where the prompts
+ * diverge and decode only what follows.
+ */
+struct Checkpoint {
+    llama_pos            pos = 0;
+    llama_tokens         tokens;   // exactly the [0, pos) tokens the state describes
+    std::vector<uint8_t> data;
+};
+
 struct Lane {
     int                            id = 0;
     /** Exact token sequence resident in this lane at positions [0, size). Kept
      *  in lockstep with every decode so the next turn can measure how much of
      *  its prompt is already computed. See processSystemPrompt. */
     llama_tokens                   cached_tokens;
+    std::vector<Checkpoint>        checkpoints;
     std::vector<common_chat_msg>   chat_msgs;
     llama_pos                      system_prompt_position = 0;
     llama_pos                      current_position       = 0;
@@ -462,6 +480,7 @@ static void reset_long_term_states(Slot &slot, Lane &lane, const bool clear_kv_c
         // Only this lane's cells: llama_memory_clear() would wipe every lane.
         llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, -1, -1);
         lane.cached_tokens.clear();
+        lane.checkpoints.clear();
     }
 }
 
@@ -485,6 +504,7 @@ static bool shift_context(Slot &slot, Lane &lane) {
         LOGw("%s: lane %d cannot drop part of its history (recurrent model); not shifting", __func__, lane.id);
         return false;
     }
+    lane.checkpoints.clear();
     llama_memory_seq_add(llama_get_memory(slot.context), lane.id,
                          lane.system_prompt_position + n_discard, lane.current_position, -n_discard);
     lane.current_position -= n_discard;
@@ -593,6 +613,7 @@ static int decode_tokens_in_batches(
             // Scoped to the lane so the other one survives.
             llama_memory_seq_rm(llama_get_memory(context), lane.id, -1, -1);
             lane.cached_tokens.clear();
+            lane.checkpoints.clear();
             return 1;
         }
         cache_record(lane,
@@ -699,9 +720,27 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // llama_memory_seq_rm returns false. Decoding only the tail on top of the old state then mixed the
     // previous turn into this one. Start the lane from empty instead: a full prefill, but a correct one.
     if (!llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, n_reused, -1)) {
-        LOGw("%s: lane %d cannot reuse a %d-token prefix (recurrent model); full prefill", __func__, lane.id, n_reused);
+        // Restore the nearest checkpoint at or before the point where the prompts diverge.
+        const Checkpoint *best = nullptr;
+        for (const auto &c : lane.checkpoints) {
+            if (c.pos > 0 && c.pos <= n_reused && (!best || c.pos > best->pos) &&
+                std::equal(c.tokens.begin(), c.tokens.end(), system_tokens.begin())) {
+                best = &c;
+            }
+        }
         llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, -1, -1);
+        const int diverged_at = n_reused;
         n_reused = 0;
+        if (best && llama_state_seq_set_data(slot.context, best->data.data(), best->data.size(), lane.id) > 0) {
+            n_reused = best->pos;
+            LOGi("%s: lane %d restored checkpoint at %d (prompts share %d tokens)", __func__, lane.id, n_reused, diverged_at);
+        } else {
+            if (best) llama_memory_seq_rm(llama_get_memory(slot.context), lane.id, -1, -1);
+            LOGw("%s: lane %d cannot reuse a %d-token prefix (recurrent model, no usable checkpoint); full prefill",
+                 __func__, lane.id, diverged_at);
+        }
+        lane.checkpoints.erase(std::remove_if(lane.checkpoints.begin(), lane.checkpoints.end(),
+                [&](const Checkpoint &c) { return c.pos > n_reused; }), lane.checkpoints.end());
     }
     lane.cached_tokens.resize(n_reused);
     lane.current_position = n_reused;
@@ -710,11 +749,46 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     LOGi("%s: slot %d lane %d system prefill: %d tokens reused, %d to decode",
          __func__, slot.id, lane.id, n_reused, (int) pending.size());
 
-    // Decode whatever diverged, in batches
-    if (!pending.empty() &&
-        decode_tokens_in_batches(slot, lane, slot.context, slot.batch, pending)) {
-        LOGe("%s: llama_decode() failed!", __func__);
-        return 2;
+    // Decode whatever diverged, in batches. A recurrent model is decoded in checkpoint-sized pieces so
+    // the next turn can restart from the nearest saved state (see Checkpoint).
+    const bool keep_checkpoints = llama_model_is_recurrent(slot.model) || llama_model_is_hybrid(slot.model);
+    if (!keep_checkpoints) {
+        if (!pending.empty() &&
+            decode_tokens_in_batches(slot, lane, slot.context, slot.batch, pending)) {
+            LOGe("%s: llama_decode() failed!", __func__);
+            return 2;
+        }
+    } else {
+        size_t done = 0;
+        while (done < pending.size()) {
+            const int to_boundary = CHECKPOINT_STRIDE - (lane.current_position % CHECKPOINT_STRIDE);
+            const size_t n = std::min((size_t) to_boundary, pending.size() - done);
+            const llama_tokens chunk(pending.begin() + done, pending.begin() + done + n);
+            if (decode_tokens_in_batches(slot, lane, slot.context, slot.batch, chunk)) {
+                LOGe("%s: llama_decode() failed!", __func__);
+                return 2;
+            }
+            done += n;
+            // Not at the very end: the last position is followed by different text next turn.
+            if (done < pending.size() && lane.current_position % CHECKPOINT_STRIDE == 0 &&
+                (int) lane.cached_tokens.size() == lane.current_position) {
+                Checkpoint c;
+                c.pos = lane.current_position;
+                c.tokens = lane.cached_tokens;
+                c.data.resize(llama_state_seq_get_size(slot.context, lane.id));
+                const size_t got = llama_state_seq_get_data(slot.context, c.data.data(), c.data.size(), lane.id);
+                if (got > 0) {
+                    c.data.resize(got);
+                    lane.checkpoints.erase(std::remove_if(lane.checkpoints.begin(), lane.checkpoints.end(),
+                            [&](const Checkpoint &o) { return o.pos == c.pos; }), lane.checkpoints.end());
+                    if ((int) lane.checkpoints.size() >= MAX_CHECKPOINTS) {
+                        lane.checkpoints.erase(lane.checkpoints.begin());
+                    }
+                    LOGi("%s: lane %d checkpoint at %d (%d KB)", __func__, lane.id, c.pos, (int) (got / 1024));
+                    lane.checkpoints.push_back(std::move(c));
+                }
+            }
+        }
     }
 
     // Update position
