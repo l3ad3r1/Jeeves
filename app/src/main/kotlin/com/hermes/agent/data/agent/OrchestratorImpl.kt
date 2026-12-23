@@ -646,13 +646,19 @@ class OrchestratorImpl @Inject constructor(
 
             lastProviderWasOnDevice = provider.isOnDevice
             allToolsUsed += completed.toolsInvoked
-            aggregator.append(completed.reply)
+            // completedWork spans the earlier steps too, which a later step's reply may sum up.
+            val reply = ActionClaims.honest(
+                completed.reply,
+                recentMessages.filter { it.role == "user" }.map { it.content }.dropLastWhile { it == userMessage } + userMessage,
+                completedWork,
+            )
+            aggregator.append(reply)
             if (completed.reasoning.isNotBlank()) {
                 reasoningParts += completed.reasoning
                 reasoningMillis += completed.reasoningMillis
             }
             AgentActivity.setPhase(AgentPhase.COMPOSING)
-            send(OrchestratorEvent.ReplyToken(completed.reply))
+            send(OrchestratorEvent.ReplyToken(reply))
             executionPlanRepository.markStepFinished(step.id, StepStatus.SUCCEEDED)
             send(OrchestratorEvent.StepFinished(step.id, success = true))
         }

@@ -7,6 +7,7 @@ import com.hermes.agent.data.memory.UserModelService
 import com.hermes.agent.domain.agent.Agent
 import com.hermes.agent.domain.agent.AgentRouter
 import com.hermes.agent.domain.agent.ExecutionOrigin
+import com.hermes.agent.domain.agent.OrchestratorEvent
 import com.hermes.agent.domain.agent.RoutingResult
 import com.hermes.agent.domain.ledger.ActivityLedger
 import com.hermes.agent.domain.llm.LlmMessage
@@ -30,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -77,6 +79,16 @@ class OrchestratorSmallTalkTest {
         coVerify(exactly = 1) { f.llmRouter.route(any(), any()) }
     }
 
+    @Test
+    fun `a reply claiming a reminder no tool set is corrected before it is shown`() = runTest {
+        val f = buildFixture(onDevice = true, reply = "I've set a reminder for 9.")
+
+        val events = f.orchestrator.run("conv-1", "Remind me at 9", emptyList(), ExecutionOrigin.INTERACTIVE).toList()
+
+        assertEquals(ActionClaims.NOT_DONE, events.filterIsInstance<OrchestratorEvent.ReplyToken>().single().text)
+        assertEquals(ActionClaims.NOT_DONE, events.filterIsInstance<OrchestratorEvent.ReplyComplete>().single().finalText)
+    }
+
     private class Fixture(
         val orchestrator: OrchestratorImpl,
         val llmRouter: LlmRouter,
@@ -85,7 +97,7 @@ class OrchestratorSmallTalkTest {
         val shownToModel: MutableList<List<LlmMessage>>,
     )
 
-    private fun buildFixture(onDevice: Boolean): Fixture {
+    private fun buildFixture(onDevice: Boolean, reply: String = "Hello!"): Fixture {
         val agentRouter = mockk<AgentRouter>()
         coEvery { agentRouter.route(any()) } returns RoutingResult.Solo(AgentRole.DEFAULT, 1f)
 
@@ -107,7 +119,7 @@ class OrchestratorSmallTalkTest {
 
         val loopRunner = mockk<AgentLoopRunner>()
         coEvery { loopRunner.run(any(), any(), any(), any(), any(), any(), any()) } returns
-            AgentLoopOutcome.Completed("Hello!", emptyList())
+            AgentLoopOutcome.Completed(reply, emptyList())
 
         val memoryRepository = mockk<MemoryRepository>(relaxed = true)
         coEvery { memoryRepository.searchMemories(any(), any()) } returns listOf(
