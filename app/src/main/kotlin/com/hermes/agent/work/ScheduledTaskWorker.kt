@@ -42,6 +42,8 @@ class ScheduledTaskWorker @AssistedInject constructor(
         const val KEY_TASK_PROMPT = "task_prompt"
         const val KEY_TASK_LABEL  = "task_label"
         const val KEY_TASK_CRON   = "task_cron"
+        /** Longest reply a notification carries; Android collapses the rest behind "expand". */
+        const val NOTIFICATION_TEXT_LIMIT = 4_000
     }
 
     override suspend fun doWork(): Result {
@@ -89,7 +91,10 @@ class ScheduledTaskWorker @AssistedInject constructor(
                     else -> Unit
                 }
             }
-            val result = (finalText ?: tokens.toString()).take(200).ifBlank { "Task completed." }
+            val full = (finalText ?: tokens.toString()).take(NOTIFICATION_TEXT_LIMIT).ifBlank { "Task completed." }
+            // Cron history keeps the short form; the notification gets the whole reply so
+            // it can expand, and tapping it opens this run's conversation.
+            val result = full.take(200)
 
             if (isWatch && Watches.isNoChange(result)) {
                 // Keep the previous finding as the baseline for the next check; no ping.
@@ -100,7 +105,7 @@ class ScheduledTaskWorker @AssistedInject constructor(
             // Route through the proactive gate (roadmap v0.12): the annoyance
             // budget may suppress the ping, but the run and its result are
             // already durable in cron history above — quieter, never lost.
-            proactiveNotifier.post(ProactiveSource.SCHEDULED_TASK, label, result)
+            proactiveNotifier.post(ProactiveSource.SCHEDULED_TASK, label, full, conversationId = convId)
 
             Result.success()
         } catch (e: kotlinx.coroutines.CancellationException) {

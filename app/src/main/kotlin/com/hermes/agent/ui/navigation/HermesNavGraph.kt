@@ -88,6 +88,9 @@ fun HermesNavGraph(
     /** True once, right after a cold/warm start driven by a share/voice/reply intent. */
     startPendingChatIntent: Boolean = false,
     onPendingChatIntentConsumed: () -> Unit = {},
+    /** A notification asked to open this existing conversation. */
+    openConversationId: String? = null,
+    onOpenConversationConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -115,6 +118,13 @@ fun HermesNavGraph(
             val newId = java.util.UUID.randomUUID().toString()
             navController.navigate(TopLevelDestination.chatRoute(newId))
             onPendingChatIntentConsumed()
+        }
+    }
+
+    androidx.compose.runtime.LaunchedEffect(openConversationId) {
+        if (openConversationId != null) {
+            navController.navigate(TopLevelDestination.chatRoute(openConversationId))
+            onOpenConversationConsumed()
         }
     }
 
