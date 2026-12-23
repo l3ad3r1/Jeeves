@@ -102,6 +102,9 @@ class MainActivity : FragmentActivity() {
     /** Set by [handleIntent] on cold start (onCreate) or a re-delivered intent (onNewIntent). */
     private var pendingChatIntentTrigger by mutableStateOf(false)
 
+    /** Conversation a tapped notification asked to open; cleared once the nav graph acts on it. */
+    private var pendingConversationId by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // Hold the splash long enough for Jeeves to don his jacket + tie his
         // bow tie (~1.35s) before the app content takes over.
@@ -236,6 +239,8 @@ class MainActivity : FragmentActivity() {
                             ) == true,
                             startPendingChatIntent = pendingChatIntentTrigger,
                             onPendingChatIntentConsumed = { pendingChatIntentTrigger = false },
+                            openConversationId = pendingConversationId,
+                            onOpenConversationConsumed = { pendingConversationId = null },
                         )
                     }
                 }
@@ -318,6 +323,13 @@ class MainActivity : FragmentActivity() {
             }
         }
         when (intent.action) {
+            com.hermes.agent.data.proactive.ProactiveNotifier.ACTION_OPEN_CONVERSATION -> {
+                // A proactive notification (morning briefing etc.) was tapped: open the
+                // conversation that holds its full text.
+                pendingConversationId = intent.getStringExtra(
+                    com.hermes.agent.data.proactive.ProactiveNotifier.EXTRA_CONVERSATION_ID,
+                )?.takeIf { it.isNotBlank() }
+            }
             "com.hermes.agent.action.ASK_JEEVES" -> {
                 // Opens to the nav graph's home screen — nothing further to route.
             }

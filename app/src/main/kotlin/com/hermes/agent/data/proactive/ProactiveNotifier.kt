@@ -39,7 +39,12 @@ class ProactiveNotifier @Inject constructor(
 ) {
     private val budget = AnnoyanceBudget(store)
 
-    suspend fun post(source: ProactiveSource, title: String, text: String): Boolean {
+    suspend fun post(
+        source: ProactiveSource,
+        title: String,
+        text: String,
+        conversationId: String? = null,
+    ): Boolean {
         val verdict = budget.evaluate(
             source = source,
             date = LocalDate.now(),
@@ -48,7 +53,7 @@ class ProactiveNotifier @Inject constructor(
         )
         val posted = when (verdict) {
             is BudgetVerdict.Admit -> {
-                notify(source, title, text)
+                notify(source, title, text, conversationId)
                 store.recordPing(source, LocalDate.now())
                 true
             }
@@ -79,7 +84,7 @@ class ProactiveNotifier @Inject constructor(
         return nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
     }
 
-    private fun notify(source: ProactiveSource, title: String, text: String) {
+    private fun notify(source: ProactiveSource, title: String, text: String, conversationId: String?) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -101,13 +106,27 @@ class ProactiveNotifier @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        // Tapping opens the conversation holding the full text (or just the app when the
+        // ping has none), instead of dumping the user on whatever screen was last open.
+        val open = Intent(context, com.hermes.agent.MainActivity::class.java)
+            .setAction(ACTION_OPEN_CONVERSATION)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .apply { conversationId?.let { putExtra(EXTRA_CONVERSATION_ID, it) } }
+        val openPending = PendingIntent.getActivity(
+            context,
+            title.hashCode(),
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
         nm.notify(
             title.hashCode(),
             NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(com.hermes.agent.R.drawable.ic_stat_jeeves)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text).setBigContentTitle(title))
+                .setContentIntent(openPending)
                 .setAutoCancel(true)
                 .addAction(0, "Less of this", lessPending)
                 .build(),
@@ -116,5 +135,7 @@ class ProactiveNotifier @Inject constructor(
 
     companion object {
         const val CHANNEL_ID = "jeeves_proactive"
+        const val ACTION_OPEN_CONVERSATION = "com.hermes.agent.action.OPEN_CONVERSATION"
+        const val EXTRA_CONVERSATION_ID = "EXTRA_CONVERSATION_ID"
     }
 }
