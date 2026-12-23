@@ -1,5 +1,19 @@
 # Jeeves — Progress
 
+## 2026-12-23 — merged the pending branches and tested the combination on the tablet
+
+Merged: perf/ponytail-startup-20261222, perf/overnight-20261222, fix/bots-stream-drop, feature/swarm-control-wip and
+docs/progress-safety-gates-merged. agent-core `feature/gemma4-support` and `feature/life-egress-gate` went onto agent-core
+main first (fast-forward, 042a86b, CI green); `agent-core.ref` points at that commit.
+
+- **VERIFIED:** `tools/preflight.sh` (compile + unit suite) on the combined tree; agent-core `:core:llm` and `:core:domain` tests.
+- **VERIFIED on the TCL tablet (debug build installed over the existing app, data kept):** launch and resume without a crash;
+  kanban board lists (created, moved and deleted a test ticket); the Chat, Task board, Ticket, Skills and Self-repair screens
+  open; the approval prompt appears for `swarm_control` and Deny leaves nothing changed.
+- [ ] UNVERIFIED on a device: Gemma 4 E2B (not downloaded, about 3 GB); the dropped-stream cases and the bot-chat Stop button
+  against a live PC gateway; swarm tools, morning brief and life memory against the real op8 endpoint. The on-device 2B model
+  did not call `morning_brief` when asked ("I can't access the morning_brief tool"), so the tool's own output was not seen.
+
 ## 2026-12-23 — overnight pass (branch perf/overnight-20261222, local only, on top of perf/ponytail-startup-20261222)
 
 - **Remote runs:** if the PC's event stream closes with no finish event (gateway restart, proxy timeout), the chat
