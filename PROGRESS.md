@@ -10,6 +10,15 @@
 - [ ] UNVERIFIED on a device: the dropped-stream case against a real gateway
 - [ ] Swarm: the swarm tools (swarm, swarm_control, morning brief, life memory) exist only as a loose patch file, `_work/swarm-overlay.patch`, not in any branch. Needs a decision before more swarm work.
 
+## 2026-12-23 — bot chat: a stream that closes empty fails the turn (branch fix/bots-stream-drop, local only)
+
+If the PC's event stream closed with no text and no finish event (gateway restart, proxy timeout), a bot chat turn
+stayed waiting. It now fails with a message. A stream that closes after some text keeps that text (as before).
+The Stop button is unchanged: it cancels the coroutine, so the new check never runs (the existing stop test still passes).
+
+- **VERIFIED:** `BotsViewModelTest`, 79 tests, 2 new.
+- [ ] UNVERIFIED on a device: against a real gateway, and the Stop button during a live run (needs a device check).
+
 ## 2026-12-06 — ccache in CI (branch ci/ccache)
 
 Runs took 40-50 minutes, about 30 of them compiling llama.cpp across three native builds. CI now installs ccache

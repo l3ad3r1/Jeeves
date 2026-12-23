@@ -321,6 +321,41 @@ class BotsViewModelTest {
         assertNull(vm.state.value.pending)
     }
 
+    @Test
+    fun `a stream that closes with nothing in it fails the turn instead of leaving it waiting`() = runTest(dispatcher) {
+        coEvery { gateway.startRun(any(), any(), any(), any()) } returns "run_abc"
+        every { gateway.streamRunEvents(any(), any()) } returns flowOf()
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.select("redditbot")
+        advanceUntilIdle()
+
+        vm.send("hello")
+        advanceUntilIdle()
+
+        val turn = vm.state.value.turns.single()
+        assertTrue(turn.failed)
+        assertEquals("The PC closed the connection before it replied.", turn.reply)
+        assertFalse(vm.state.value.sending)
+    }
+
+    @Test
+    fun `a stream that closes after some text keeps that text and does not fail`() = runTest(dispatcher) {
+        coEvery { gateway.startRun(any(), any(), any(), any()) } returns "run_abc"
+        every { gateway.streamRunEvents(any(), any()) } returns flowOf(GatewayEvent.MessageDelta("Half an answer"))
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.select("redditbot")
+        advanceUntilIdle()
+
+        vm.send("hello")
+        advanceUntilIdle()
+
+        val turn = vm.state.value.turns.single()
+        assertEquals("Half an answer", turn.reply)
+        assertFalse(turn.failed)
+    }
+
     private fun approvalEvent() =
         GatewayEvent.ApprovalRequested("call_1", "terminal", "{\"command\":\"ls\"}", "req_1")
 

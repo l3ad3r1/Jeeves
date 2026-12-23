@@ -827,6 +827,13 @@ class BotsViewModel @Inject constructor(
                 val sofar = reply.toString()
                 _state.update { s -> s.copy(pending = s.pending?.copy(reply = sofar)) }
             }
+            // The stream can end cleanly with nothing in it (the gateway restarted, a proxy timed
+            // out). Left alone the turn would sit there waiting. A user's Stop cancels this
+            // coroutine instead, so it never gets here.
+            if (!failed && reply.isBlank()) {
+                failed = true
+                _state.update { s -> s.failPending("The PC closed the connection before it replied.") }
+            }
         } finally {
             activeRun = null
         }
