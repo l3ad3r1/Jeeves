@@ -1,5 +1,15 @@
 # Jeeves — Progress
 
+## 2026-12-23 — overnight pass (branch perf/overnight-20261222, local only, on top of perf/ponytail-startup-20261222)
+
+- **Remote runs:** if the PC's event stream closes with no finish event (gateway restart, proxy timeout), the chat
+  now completes the reply from the text already streamed, or shows a failure. Before, it stayed in its sending state.
+  Four tests.
+- **Prompt refiner:** its reply parser and version bump now have tests (five). No behaviour change.
+- **VERIFIED:** `tools/preflight.sh` with the full unit suite passed on the branch base before these changes; the new tests were run alone.
+- [ ] UNVERIFIED on a device: the dropped-stream case against a real gateway
+- [ ] Swarm: the swarm tools (swarm, swarm_control, morning brief, life memory) exist only as a loose patch file, `_work/swarm-overlay.patch`, not in any branch. Needs a decision before more swarm work.
+
 ## 2026-12-06 — ccache in CI (branch ci/ccache)
 
 Runs took 40-50 minutes, about 30 of them compiling llama.cpp across three native builds. CI now installs ccache

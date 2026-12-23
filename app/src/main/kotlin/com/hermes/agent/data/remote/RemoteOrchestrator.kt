@@ -91,6 +91,9 @@ class RemoteOrchestrator @Inject constructor(
             // MessageComplete already terminated the reply; run.completed must
             // not emit a second ReplyComplete (voice mode would speak twice).
             var replyCompleteEmitted = false
+            // The stream can also end cleanly with no terminal event (the gateway restarted, a proxy
+            // timed out). Without this the chat never leaves its sending state.
+            var terminated = false
             val replyBuilder = StringBuilder()
 
             gatewayClient.streamRunEvents(runId).onCompletion {
@@ -104,6 +107,7 @@ class RemoteOrchestrator @Inject constructor(
                     }
 
                     is GatewayEvent.MessageComplete -> {
+                        terminated = true
                         sawReply = true
                         replyCompleteEmitted = true
                         emit(OrchestratorEvent.ReplyComplete(
@@ -151,6 +155,7 @@ class RemoteOrchestrator @Inject constructor(
                     }
 
                     is GatewayEvent.RunCompleted -> {
+                        terminated = true
                         // If MessageComplete already emitted the terminal
                         // ReplyComplete, skip all fallback paths — emitting
                         // a second one would double-speak the reply in voice
@@ -173,6 +178,7 @@ class RemoteOrchestrator @Inject constructor(
                     }
 
                     is GatewayEvent.RunFailed -> {
+                        terminated = true
                         emit(OrchestratorEvent.Failed(event.message))
                     }
 
@@ -193,6 +199,13 @@ class RemoteOrchestrator @Inject constructor(
                     is GatewayEvent.Unknown -> {
                         Timber.tag("RemoteOrchestrator").d("Unknown event: %s", event.type)
                     }
+                }
+            }
+            if (!terminated) {
+                if (replyBuilder.isNotEmpty()) {
+                    emit(OrchestratorEvent.ReplyComplete(replyBuilder.toString(), AgentRole.DEFAULT, isOnDevice = false))
+                } else {
+                    emit(OrchestratorEvent.Failed("The PC closed the connection before it finished."))
                 }
             }
         } catch (e: CancellationException) {
