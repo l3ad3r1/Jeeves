@@ -222,6 +222,23 @@ private fun ApiServerSection(
                 ) { Text("Regenerate token") }
 
                 HorizontalDivider()
+                val homeContext = LocalContext.current
+                var homeNames by remember { mutableStateOf(com.hermes.agent.service.ApiHomeNetworks.raw(homeContext)) }
+                OutlinedTextField(
+                    value = homeNames,
+                    onValueChange = {
+                        homeNames = it
+                        com.hermes.agent.service.ApiHomeNetworks.save(homeContext, it)
+                    },
+                    label = { Text("Home Wi-Fi name(s)") },
+                    supportingText = {
+                        Text("The server runs only on these Wi-Fi networks (comma-separated, exact spelling) " +
+                            "and stops on mobile data and other Wi-Fi. Empty: any Wi-Fi.")
+                    },
+                    singleLine = true,
+                    colors = hermesFieldColors(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 ToggleRow(
                     title = "Allow LAN access",
                     subtitle = "Off: reachable only from this device (127.0.0.1). " +

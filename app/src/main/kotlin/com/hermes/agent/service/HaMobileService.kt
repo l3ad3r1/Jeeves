@@ -63,6 +63,9 @@ class HaMobileService : Service() {
     private var networkJob: Job? = null
     private var wifiJob: Job? = null
     private var apiPolicyJob: Job? = null
+    private val homeNamesListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == ApiHomeNetworks.KEY) scheduleApiServerPolicy()
+    }
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -158,6 +161,7 @@ class HaMobileService : Service() {
         wifi.start()
         scheduleWifiReport(0L)
         scheduleApiServerPolicy(0L)
+        ApiHomeNetworks.prefs(this).registerOnSharedPreferenceChangeListener(homeNamesListener)
     }
 
     /**
@@ -171,7 +175,8 @@ class HaMobileService : Service() {
             delay(settleMs)
             runCatching {
                 val switchOn = settingsRepository.current().apiServerEnabled
-                if (apiServerWanted(switchOn, isOnWifi(this@HaMobileService))) {
+                val home = ApiHomeNetworks.get(this@HaMobileService)
+                if (apiServerWanted(switchOn, wifi.current(), home)) {
                     ApiServerController.start(this@HaMobileService)
                 } else if (switchOn) {
                     ApiServerController.stop(this@HaMobileService)
@@ -225,6 +230,7 @@ class HaMobileService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { ApiHomeNetworks.prefs(this).unregisterOnSharedPreferenceChangeListener(homeNamesListener) }
         wifi.listener = null
         wifi.stop()
         callback?.let { cb -> runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } }

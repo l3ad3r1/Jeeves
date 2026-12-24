@@ -95,6 +95,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     lateinit var settingsRepositoryProvider: Provider<com.hermes.agent.domain.settings.SettingsRepository>
 
     @Inject
+    lateinit var haWifiMonitorProvider: Provider<com.hermes.agent.data.hamobile.HaWifiMonitor>
+
+    @Inject
     lateinit var heartbeatSchedulerProvider: Provider<com.hermes.agent.work.HeartbeatScheduler>
 
     @Inject
@@ -230,7 +233,8 @@ class HermesAppStartup private constructor(private val app: Application) {
                 runCatching {
                     if (com.hermes.agent.service.apiServerWanted(
                             settingsRepositoryProvider.get().current().apiServerEnabled,
-                            com.hermes.agent.service.isOnWifi(app),
+                            haWifiMonitorProvider.get().current(),
+                            com.hermes.agent.service.ApiHomeNetworks.get(app),
                         )
                     ) {
                         com.hermes.agent.service.ApiServerController.start(app)
