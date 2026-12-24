@@ -16,7 +16,8 @@ different provider.
 - VERIFIED: agent-core `ProviderFallbackNoticeTest` (6), `ProviderFallbackNotesTest` (4), `RoutedProviderChainTest` (15),
   app `ProviderListOrderTest` (2); `tools/preflight.sh` PASSED.
 - UNVERIFIED: on a device (no install by request); the italic line in the chat bubble; the warning text on the Providers card.
-  The note is part of the stored reply, so the next turn's history contains it.
+  The note is part of the stored reply and shown in the chat, but is stripped (`ProviderFallbackNotes.strip`) from the history sent
+  to the model and from what the learners see. A debug APK of this branch is at `_work\s24\jeeves-pf-provider-notice-debug.apk`; not installed.
 - Not done: telling a bad key from "no access to this model" for a 403. NVIDIA's body for the S24U's 403 was only
   {"status":403,"title":"Forbidden","detail":"Authorization failed"}, which does not say which.
 

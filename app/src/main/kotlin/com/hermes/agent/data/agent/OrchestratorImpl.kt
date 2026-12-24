@@ -1,6 +1,7 @@
 package com.hermes.agent.data.agent
 
 import com.hermes.agent.data.llm.rateLimitRetryAtMillis
+import com.hermes.agent.domain.llm.ProviderFallbackNotes
 import com.hermes.agent.domain.llm.LlmMessage
 import com.hermes.agent.domain.llm.LlmProvider
 import com.hermes.agent.data.llm.LlmRouter
@@ -363,7 +364,7 @@ class OrchestratorImpl @Inject constructor(
         // with no answer at all for a task Jeeves had in fact carried out.
         val completedWork = mutableListOf<String>()
         // Cloud providers the router had to pass over this turn; read after the turn to tell the user.
-        val fallbackNotes = com.hermes.agent.domain.llm.ProviderFallbackNotes()
+        val fallbackNotes = ProviderFallbackNotes()
         // Why the to-do saved last will not alert, in the tool's words; null when it will.
         var noAlert: String? = null
         // One per turn: a later plan step is fed what an earlier one read.
@@ -499,6 +500,9 @@ class OrchestratorImpl @Inject constructor(
                 localBotStore.isLocalBot(conversationId) -> recentMessages.filterNot(::isRawToolCallReply)
                 lean -> smallTalkHistory(recentMessages)
                 else -> recentMessages
+            }.map { m ->
+                // The "a provider failed" line is for the person reading the chat, not for the model.
+                if (m.role == "assistant") m.copy(content = ProviderFallbackNotes.strip(m.content)) else m
             }
             val llmMessages = buildList {
                 add(LlmMessage(role = "system", content = stableSystem))
@@ -666,7 +670,7 @@ class OrchestratorImpl @Inject constructor(
             val withNotice = if (voiceTurn) {
                 reply
             } else {
-                fallbackNotes.sentence(provider.name, provider.isOnDevice)?.let { "$reply\n\n_${it}_" } ?: reply
+                fallbackNotes.sentence(provider.name, provider.isOnDevice)?.let { ProviderFallbackNotes.attach(reply, it) } ?: reply
             }
             aggregator.append(withNotice)
             if (completed.reasoning.isNotBlank()) {
@@ -702,12 +706,12 @@ class OrchestratorImpl @Inject constructor(
             VoiceSession.awaitIdle()
             // Extract personal facts from this turn.
             val learnStartedAt = System.currentTimeMillis()
-            conversationLearner.extractAndLearn(userMessage, finalText)
+            conversationLearner.extractAndLearn(userMessage, ProviderFallbackNotes.strip(finalText))
             JeevesTiming.log("after-turn learning: ${JeevesTiming.since(learnStartedAt)} ms (runs in the background)")
 
             // Auto-create a skill if this was a complex multi-tool task.
             if (allToolsUsed.toSet().size >= 2) {
-                autonomousSkillCreator.maybeCreateSkill(userMessage, finalText, allToolsUsed)
+                autonomousSkillCreator.maybeCreateSkill(userMessage, ProviderFallbackNotes.strip(finalText), allToolsUsed)
             }
 
             // Update the user model every N conversations.
