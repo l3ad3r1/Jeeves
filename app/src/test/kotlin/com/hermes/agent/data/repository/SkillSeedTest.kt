@@ -51,6 +51,7 @@ class SkillSeedTest {
         val shipped = repo.getByName("summarize")!!
         repo.recordUse("summarize")
         dao.setPinned(shipped.id, true)
+        dao.setLifecycle(shipped.id, "ARCHIVED")
         dao.upsert(dao.getById(shipped.id)!!.copy(content = "text from an older app version"))
         dao.upsert(dao.getById(shipped.id)!!.copy(id = "builtin-retired", name = "retired"))
         repo.seedBuiltIn()
@@ -58,6 +59,7 @@ class SkillSeedTest {
         assertEquals(shipped.content, after.content)
         assertEquals(1, after.useCount)
         assertTrue(after.pinned)
+        assertEquals("ARCHIVED", dao.getById(shipped.id)!!.lifecycleState)
         assertEquals(null, repo.getByName("retired"))
     }
 }

@@ -131,7 +131,7 @@ class SkillRepositoryImpl @Inject constructor(
             // An edited or improved built-in is the user's now; this runs on every app start.
             if (old != null && !old.isBuiltIn) continue
             val fresh = SkillEntity.fromDomain(skill)
-            dao.upsert(old?.let { fresh.copy(useCount = it.useCount, lastUsedAt = it.lastUsedAt, pinned = it.pinned) } ?: fresh)
+            dao.upsert(old?.let { fresh.copy(useCount = it.useCount, lastUsedAt = it.lastUsedAt, pinned = it.pinned, lifecycleState = it.lifecycleState) } ?: fresh)
         }
     }
 
