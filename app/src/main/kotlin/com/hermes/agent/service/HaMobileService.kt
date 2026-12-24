@@ -55,12 +55,14 @@ class HaMobileService : Service() {
     @Inject lateinit var client: HaMobileClient
     @Inject lateinit var tailnet: TailnetNode
     @Inject lateinit var wifi: HaWifiMonitor
+    @Inject lateinit var settingsRepository: com.hermes.agent.domain.settings.SettingsRepository
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var loop: Job? = null
     private var statusJob: Job? = null
     private var networkJob: Job? = null
     private var wifiJob: Job? = null
+    private var apiPolicyJob: Job? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -128,6 +130,7 @@ class HaMobileService : Service() {
             override fun onAvailable(network: Network) {
                 channel.reconnectNow()
                 scheduleWifiReport()
+                scheduleApiServerPolicy()
                 networkJob?.cancel()
                 networkJob = scope.launch {
                     delay(NETWORK_SETTLE_MS)
@@ -136,7 +139,10 @@ class HaMobileService : Service() {
             }
 
             // Losing the default network (Wi-Fi off, nothing to fall back on) is also a Wi-Fi change.
-            override fun onLost(network: Network) = scheduleWifiReport()
+            override fun onLost(network: Network) {
+                scheduleWifiReport()
+                scheduleApiServerPolicy()
+            }
         }
         runCatching { cm.registerDefaultNetworkCallback(cb) }
             .onSuccess { callback = cb }
@@ -151,6 +157,27 @@ class HaMobileService : Service() {
         wifi.listener = { scheduleWifiReport() }
         wifi.start()
         scheduleWifiReport(0L)
+        scheduleApiServerPolicy(0L)
+    }
+
+    /**
+     * Starts or stops the local API server to match the network: on only while on Wi-Fi. Android may
+     * refuse a foreground-service start from the background; that is logged and the server then
+     * stays off until Jeeves is opened (HermesAppStartup applies the same rule on launch).
+     */
+    private fun scheduleApiServerPolicy(settleMs: Long = WIFI_SETTLE_MS) {
+        apiPolicyJob?.cancel()
+        apiPolicyJob = scope.launch {
+            delay(settleMs)
+            runCatching {
+                val switchOn = settingsRepository.current().apiServerEnabled
+                if (apiServerWanted(switchOn, isOnWifi(this@HaMobileService))) {
+                    ApiServerController.start(this@HaMobileService)
+                } else if (switchOn) {
+                    ApiServerController.stop(this@HaMobileService)
+                }
+            }.onFailure { Timber.tag(TAG).w("api server policy not applied: ${it.javaClass.simpleName}") }
+        }
     }
 
     /** Debounced and retried; a newer event replaces an older one, which has stale state anyway. */

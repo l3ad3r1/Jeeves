@@ -228,7 +228,11 @@ class HermesAppStartup private constructor(private val app: Application) {
             // background process; then it starts on the next launch from the foreground.
             applicationScope.launch(Dispatchers.IO) {
                 runCatching {
-                    if (settingsRepositoryProvider.get().current().apiServerEnabled) {
+                    if (com.hermes.agent.service.apiServerWanted(
+                            settingsRepositoryProvider.get().current().apiServerEnabled,
+                            com.hermes.agent.service.isOnWifi(app),
+                        )
+                    ) {
                         com.hermes.agent.service.ApiServerController.start(app)
                     }
                 }.onFailure { Timber.tag("ApiServer").w(it, "API server auto-start failed") }
