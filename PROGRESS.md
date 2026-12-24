@@ -1,12 +1,22 @@
 # Jeeves — Progress
 
+## 2026-12-24 — local API server only on home Wi-Fi; quieter service notifications
+
+- The API server runs only while its switch is on and the phone is on Wi-Fi. With home Wi-Fi names saved (Settings > Connections)
+  it runs only on those; an unreadable name counts as not home. Applied on app launch, on network changes seen by the Home
+  Assistant link service, and when the saved names change. If that service is off, only the launch check applies.
+- The Home Assistant link and API server notifications use new minimum-importance channels.
+- VERIFIED on the S24U: the server stopped with a different saved name and started again with the right one, including the start
+  from the background.
+- On the S24U the lower importance did NOT hide the status-bar icons. Kept, because going back would reset the channels again.
+- UNVERIFIED: a live Home Assistant alert on the phone.
+
 ## 2026-12-24 — expandable notifications, prompt reuse and fewer tools merged
 
 - Scheduled-task notifications expand to the full result (up to 4000 characters) and open the run's conversation on tap.
 - Prompt-prefix checkpoints for recurrent models (see the 2026-12-23 entry).
 - agent-core fca4953: a short general question goes to the on-device model without the tool list unless it names a tool or shares
   two words with one. "What is 17 times 3" on the tablet: 29-38 s before, 11.6-15.4 s after.
-- With these the code matches the build installed on the S24U on 2026-12-24.
 
 ## 2026-12-24 — everyday times in reminders; "remind me to ..." makes a to-do directly
 
