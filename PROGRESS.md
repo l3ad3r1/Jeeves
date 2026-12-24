@@ -1,5 +1,13 @@
 # Jeeves — Progress
 
+## 2026-12-24 — expandable notifications, prompt reuse and fewer tools merged
+
+- Scheduled-task notifications expand to the full result (up to 4000 characters) and open the run's conversation on tap.
+- Prompt-prefix checkpoints for recurrent models (see the 2026-12-23 entry).
+- agent-core fca4953: a short general question goes to the on-device model without the tool list unless it names a tool or shares
+  two words with one. "What is 17 times 3" on the tablet: 29-38 s before, 11.6-15.4 s after.
+- With these the code matches the build installed on the S24U on 2026-12-24.
+
 ## 2026-12-24 — everyday times in reminders; "remind me to ..." makes a to-do directly
 
 On the S24U, "Add a to-do ... due today at 09:19" saved no due time but the reply repeated the time; "Remind me to test the
@@ -16,8 +24,6 @@ alert today at 09:18" went to desktop_bots.
 - VERIFIED on the S24U (2026-12-24, installed over the app, data kept): today at a clock time, "tomorrow morning", "in 3 minutes",
   "on friday at 5pm", a passed time (refused), no time (says nothing will alert), a plain to-do, and "remind me what ..." (goes to
   the model). Alerts were posted at 09:48:00 and 10:00:00 (event log).
-- The phone build also had three unmerged fixes (expandable notifications, prompt reuse, fewer tools on plain questions). The merged
-  version without them has passed the tests and preflight only.
 - UNVERIFIED on a device: the reply override when the model itself saves a to-do without a time.
 - Ambiguity: "today at 9:15" at 09:30 means 21:15, shown in the reply. Calendar and todo now also accept "next friday" (09:00).
 
@@ -173,7 +179,6 @@ From a whole-codebase review of master 1.1.9. All on one branch, open as PR #7 i
 - [ ] Left as is: the remote-gateway switch is still chosen once at graph creation (`runBlocking` in
   `AgentsModule`/`LlmModule`, restart to toggle); changing it means swapping the chat and conversation stores
   under a running UI, which needs its own design
-
 ## 2026-12-03 — Returning to a chat keeps your place (`review/antigravity-2026-12-03`)
 
 - The "already jumped to the bottom" flag in `ChatScreen` is now saved like the list position. Before, leaving a chat
