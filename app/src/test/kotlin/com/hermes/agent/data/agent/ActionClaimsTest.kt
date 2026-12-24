@@ -1,6 +1,7 @@
 package com.hermes.agent.data.agent
 
 import com.hermes.agent.data.agent.ActionClaims.NOT_DONE
+import com.hermes.agent.domain.repository.TodoAlert
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,6 +67,20 @@ class ActionClaimsTest {
             "Go to Settings > Battery > Battery Saver, turn it off.",
             "Check the water levels, and confirm the gas stove is turned off.",
         ).forEach { assertEquals(it, it, honest("help me out", it)) }
+    }
+
+    @Test
+    fun `a to-do that cannot alert is not called a reminder`() {
+        val output = "Created task #td_1: \"Call the plumber\" [MEDIUM], due Fri 25 Dec 2026, 09:00\n" +
+            "${TodoAlert.NO_ALERT}: notifications are off. Tell the user this; do not say a reminder is set."
+        val reason = ActionClaims.noAlertReason(output, null)
+        assertEquals("notifications are off", reason)
+        val note = "It's saved as a to-do, but I can't remind you about it: notifications are off."
+        assertEquals(note, ActionClaims.withoutAlert("Reminder set: \"Call the plumber\" for tomorrow, Fri 25 Dec, at 9:00 AM.", reason!!))
+        assertEquals("Added it to your list.\n\n$note", ActionClaims.withoutAlert("Added it to your list. You'll get a notification at 9.", reason))
+        // A later to-do that will alert clears it; an unrelated tool does not.
+        assertEquals(null, ActionClaims.noAlertReason("Task #td_1 due date set.\nA notification will appear Fri 25 Dec 2026, 10:00.", reason))
+        assertEquals(reason, ActionClaims.noAlertReason("It is 24 degrees.", reason))
     }
 
     @Test

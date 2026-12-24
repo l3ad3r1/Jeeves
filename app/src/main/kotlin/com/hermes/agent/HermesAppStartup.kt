@@ -119,6 +119,9 @@ class HermesAppStartup private constructor(private val app: Application) {
     lateinit var cronRepositoryProvider: Provider<com.hermes.agent.domain.repository.CronRepository>
 
     @Inject
+    lateinit var todoDueAlertsProvider: Provider<com.hermes.agent.data.todo.TodoDueAlerts>
+
+    @Inject
     lateinit var cronSchedulerProvider: Provider<com.hermes.agent.work.CronScheduler>
 
     @Inject
@@ -175,6 +178,12 @@ class HermesAppStartup private constructor(private val app: Application) {
         applicationScope.launch {
             runCatching { proactiveScheduler.get().syncFromConsent() }
                 .onFailure { Timber.tag("Proactive").w(it, "could not sync proactive jobs") }
+        }
+
+        // Any change to the to-dos (chat, module, restored backup) moves the alarm for the next due one.
+        applicationScope.launch {
+            runCatching { todoDueAlertsProvider.get().follow() }
+                .onFailure { Timber.tag("TodoDue").w(it, "to-do reminders unavailable") }
         }
 
         // Plugins the user switched on come back on; their tools were otherwise gone after a restart.

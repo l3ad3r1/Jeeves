@@ -362,6 +362,8 @@ class OrchestratorImpl @Inject constructor(
         // was meant to word the reply. Reporting only the failure left the user
         // with no answer at all for a task Jeeves had in fact carried out.
         val completedWork = mutableListOf<String>()
+        // Why the to-do saved last will not alert, in the tool's words; null when it will.
+        var noAlert: String? = null
         // One per turn: a later plan step is fed what an earlier one read.
         val privateData = PrivateDataMark()
 
@@ -596,7 +598,10 @@ class OrchestratorImpl @Inject constructor(
                                 success = result.success,
                             ),
                         )
-                        if (result.success) completedWork += call.name
+                        if (result.success) {
+                            completedWork += call.name
+                            noAlert = ActionClaims.noAlertReason(result.output, noAlert)
+                        }
                         send(
                             OrchestratorEvent.ToolCallResult(
                                 call = call,
@@ -647,11 +652,13 @@ class OrchestratorImpl @Inject constructor(
             lastProviderWasOnDevice = provider.isOnDevice
             allToolsUsed += completed.toolsInvoked
             // completedWork spans the earlier steps too, which a later step's reply may sum up.
-            val reply = ActionClaims.honest(
+            val honestReply = ActionClaims.honest(
                 completed.reply,
                 recentMessages.filter { it.role == "user" }.map { it.content }.dropLastWhile { it == userMessage } + userMessage,
                 completedWork,
             )
+            val reply = noAlert?.takeIf { "alarm" !in completedWork }
+                ?.let { ActionClaims.withoutAlert(honestReply, it) } ?: honestReply
             aggregator.append(reply)
             if (completed.reasoning.isNotBlank()) {
                 reasoningParts += completed.reasoning

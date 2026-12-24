@@ -1,5 +1,7 @@
 package com.hermes.agent.data.agent
 
+import com.hermes.agent.domain.repository.TodoAlert
+
 /**
  * Catches a reply that says something was done when no tool that could have done it succeeded.
  *
@@ -28,6 +30,20 @@ internal object ActionClaims {
         return if (rest.any(Char::isLetterOrDigit)) "$NOT_DONE\n\n$rest" else NOT_DONE
     }
 
+    /** The reason in a to-do result that no alert will come; [previous] when the result is about something else. */
+    fun noAlertReason(output: String, previous: String?): String? = when {
+        TodoAlert.NO_ALERT in output -> output.substringAfter(TodoAlert.NO_ALERT + ": ").substringBefore(". Tell the user")
+        "A notification will appear" in output -> null
+        else -> previous
+    }
+
+    /** [reply] without its promises of a reminder, plus the reason none will come. */
+    fun withoutAlert(reply: String, reason: String): String {
+        val promises = reply.split(SENTENCE).filter { isClaim(it) && REMINDER.containsMatchIn(it) }
+        val rest = promises.fold(reply) { text, promise -> text.replace(promise, "") }.trim()
+        return "$rest\n\nIt's saved as a to-do, but I can't remind you about it: $reason.".trim()
+    }
+
     private fun isClaim(sentence: String): Boolean {
         val s = sentence.replace('’', '\'').replace(QUOTED, "").trim()
         if (s.endsWith("?")) return false
@@ -54,9 +70,10 @@ internal object ActionClaims {
     /** Nothing runs after the reply, so a promise to act is as empty as a claim to have acted. */
     private val PROMISED = listOf(
         re("\\bI(?:'ll| will) $ADVERB(?:set|schedule|reschedule|create|add|update|change|move|adjust|cancel|delete|remove|save)\\b.*\\b$THING\\b"),
-        re("\\bI(?:'ll| will) $ADVERB(?:remind you|(?:turn|switch) (?:on|off)|send)\\b"),
-        re("\\byou(?:'ll| will) (?:be reminded|get a reminder)\\b"),
+        re("\\bI(?:'ll| will) $ADVERB(?:remind you|notify you|(?:turn|switch) (?:on|off)|send)\\b"),
+        re("\\byou(?:'ll| will) (?:be reminded|be notified|(?:get|receive) an? (?:reminder|notification|alert))\\b"),
     )
+    private val REMINDER = re("remind|alarm|notif|alert")
     private val CONDITION = re("\\b(?:if|once|when|after|until|unless|before)\\b")
 
     private val LOOKS_BACK = re("^(?:thanks|thank you|did|have|has|is|are|was|were|what|when|which|why|how)\\b")
