@@ -1,6 +1,6 @@
 # Jeeves — Progress
 
-## 2026-12-24 — everyday times in reminders; "remind me to ..." makes a to-do directly (local branch fix/provider-failure-notice)
+## 2026-12-24 — everyday times in reminders; "remind me to ..." makes a to-do directly
 
 On the S24U, "Add a to-do ... due today at 09:19" saved no due time but the reply repeated the time; "Remind me to test the
 alert today at 09:18" went to desktop_bots.
@@ -13,14 +13,20 @@ alert today at 09:18" went to desktop_bots.
 - When the model creates the to-do itself and no due time was saved although the message gave a time or said "remind", the reply
   is replaced by what was saved (`ActionClaims.noTimeReply`).
 - VERIFIED: unit tests (NaturalTimeTest, ReminderRoutingTest, ToolTimeTest, ActionClaimsTest) and `tools/preflight.sh`.
+- VERIFIED on the S24U (2026-12-24, installed over the app, data kept): today at a clock time, "tomorrow morning", "in 3 minutes",
+  "on friday at 5pm", a passed time (refused), no time (says nothing will alert), a plain to-do, and "remind me what ..." (goes to
+  the model). Alerts were posted at 09:48:00 and 10:00:00 (event log).
+- The phone build also had three unmerged fixes (expandable notifications, prompt reuse, fewer tools on plain questions). The merged
+  version without them has passed the tests and preflight only.
+- UNVERIFIED on a device: the reply override when the model itself saves a to-do without a time.
 - Ambiguity: "today at 9:15" at 09:30 means 21:15, shown in the reply. Calendar and todo now also accept "next friday" (09:00).
 
-## 2026-12-24 — say when a cloud provider failed; provider list keeps its order (local branch fix/provider-failure-notice)
+## 2026-12-24 — say when a cloud provider failed; provider list keeps its order
 
 Found on the S24U: NVIDIA NIM answered HTTP 403 ("Authorization failed") on every call and Jeeves silently answered with the
 on-device model; and flipping a provider switch moved that provider's card to the end of the list, so the next tap hit a
 different provider.
-- The router chain (agent-core 900fb5f) records each cloud provider it passes over, with the reason in plain words
+- The router chain (agent-core cb3d04f) records each cloud provider it passes over, with the reason in plain words
   (`ProviderFailure`: rejected key, no credit, model not found, rate-limited, server error, too slow, unreachable). The
   orchestrator adds one italic line at the end of the reply, for example "Note: NVIDIA NIM did not answer: its key was
   rejected (HTTP 403). The on-device model replied instead." Not added on voice turns. The fallback itself is unchanged.
@@ -30,9 +36,9 @@ different provider.
 - Provider edits keep list order (`replacingInPlace`); a new provider still goes to the end.
 - VERIFIED: agent-core `ProviderFallbackNoticeTest` (6), `ProviderFallbackNotesTest` (4), `RoutedProviderChainTest` (15),
   app `ProviderListOrderTest` (2); `tools/preflight.sh` PASSED.
-- UNVERIFIED: on a device (no install by request); the italic line in the chat bubble; the warning text on the Providers card.
+- UNVERIFIED on a device: the italic line in the chat bubble; the warning text on the Providers card.
   The note is part of the stored reply and shown in the chat, but is stripped (`ProviderFallbackNotes.strip`) from the history sent
-  to the model and from what the learners see. A debug APK of this branch is at `_work\s24\jeeves-pf-provider-notice-debug.apk`; not installed.
+  to the model and from what the learners see.
 - Not done: telling a bad key from "no access to this model" for a 403. NVIDIA's body for the S24U's 403 was only
   {"status":403,"title":"Forbidden","detail":"Authorization failed"}, which does not say which.
 
@@ -94,7 +100,7 @@ the swarm-control base (67f29b33) so they can be taken or dropped. The original 
   and every confirmation dialog.
 - [ ] Rinu: the digest stays at 08:00. Moving it to 07:00 is an option (change `DIGEST_HOUR`); the default swarm URL is the tailnet address of op8.
 
-## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates)
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
 
 From a safety review of master. Engine changes are on agent-core's branch of the same name.
 
