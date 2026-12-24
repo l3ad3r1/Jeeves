@@ -60,7 +60,8 @@ class ApiServerService : Service() {
     @Volatile private var exposedPort: Int? = null
 
     companion object {
-        const val CHANNEL_ID = "hermes_api_server"
+        const val CHANNEL_ID = "hermes_api_server_quiet"
+        private const val LEGACY_CHANNEL_ID = "hermes_api_server"
         const val NOTIFICATION_ID = 2002
         const val ACTION_START = "com.hermes.agent.action.START_API_SERVER"
         const val ACTION_STOP = "com.hermes.agent.action.STOP_API_SERVER"
@@ -190,10 +191,13 @@ class ApiServerService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // IMPORTANCE_MIN keeps the required foreground notification in the shade only, with no
+            // status-bar icon. A channel's importance cannot be lowered once created, hence a new id.
+            getSystemService(NotificationManager::class.java).deleteNotificationChannel(LEGACY_CHANNEL_ID)
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Jeeves API Server",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_MIN,
             ).apply {
                 description = "Local OpenAI-compatible API server status"
                 enableVibration(false)
@@ -217,7 +221,7 @@ class ApiServerService : Service() {
             .setSmallIcon(R.drawable.ic_stat_jeeves)
             .setContentIntent(pending)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
     }

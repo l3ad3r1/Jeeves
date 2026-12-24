@@ -167,8 +167,11 @@ class HaMobileService : Service() {
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT < 26) return
+        // IMPORTANCE_MIN: shade only, no status-bar icon. Importance cannot be lowered on an existing
+        // channel, hence a new id and removal of the old one.
+        getSystemService(NotificationManager::class.java).deleteNotificationChannel(LEGACY_CHANNEL_ID)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Home Assistant link", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL_ID, "Home Assistant link", NotificationManager.IMPORTANCE_MIN).apply {
                 description = "Keeps the connection to Home Assistant open so its notifications arrive"
                 setShowBadge(false)
             },
@@ -206,7 +209,8 @@ class HaMobileService : Service() {
 
     companion object {
         private const val TAG = "HaMobile"
-        const val CHANNEL_ID = "jeeves_ha_mobile"
+        const val CHANNEL_ID = "jeeves_ha_mobile_quiet"
+        private const val LEGACY_CHANNEL_ID = "jeeves_ha_mobile"
         const val NOTIFICATION_ID = 9032
         const val ALERT_CHANNEL_ID = "jeeves_ha_mobile_alert"
         const val ALERT_NOTIFICATION_ID = 9034
