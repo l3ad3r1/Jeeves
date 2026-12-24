@@ -162,6 +162,13 @@ class OrchestratorImpl @Inject constructor(
         val deterministic = if (origin == ExecutionOrigin.INTERACTIVE) {
             deterministicPhoneCommandRouter.match(userMessage)
         } else null
+        val refusal = deterministic?.refusal
+        if (deterministic != null && refusal != null) {
+            // A request that cannot be carried out as asked (a time that has passed): say so, run nothing.
+            send(OrchestratorEvent.ReplyToken(refusal))
+            send(OrchestratorEvent.ReplyComplete(refusal, deterministic.role, isOnDevice = true))
+            return@channelFlow
+        }
         if (deterministic != null) {
             AgentActivity.setPhase(AgentPhase.SOLVING)
             val routing = RoutingResult.Solo(deterministic.role, confidence = 1f)
@@ -224,7 +231,8 @@ class OrchestratorImpl @Inject constructor(
                 result.errorMessage,
             )
             send(OrchestratorEvent.StepFinished(step.id, result.success))
-            val reply = if (result.success) result.output else result.errorMessage.orEmpty()
+            val raw = if (result.success) result.output else result.errorMessage.orEmpty()
+            val reply = deterministic.reply?.invoke(result.success, raw) ?: raw
             send(OrchestratorEvent.ReplyToken(reply))
             send(OrchestratorEvent.ReplyComplete(reply, deterministic.role, isOnDevice = true))
             return@channelFlow
@@ -367,6 +375,8 @@ class OrchestratorImpl @Inject constructor(
         val fallbackNotes = ProviderFallbackNotes()
         // Why the to-do saved last will not alert, in the tool's words; null when it will.
         var noAlert: String? = null
+        // Title of a to-do saved last without a due time; null when the last one had one.
+        var savedWithoutTime: String? = null
         // One per turn: a later plan step is fed what an earlier one read.
         val privateData = PrivateDataMark()
 
@@ -607,6 +617,7 @@ class OrchestratorImpl @Inject constructor(
                         if (result.success) {
                             completedWork += call.name
                             noAlert = ActionClaims.noAlertReason(result.output, noAlert)
+                            savedWithoutTime = ActionClaims.noTimeTitle(result.output, savedWithoutTime)
                         }
                         send(
                             OrchestratorEvent.ToolCallResult(
@@ -663,8 +674,12 @@ class OrchestratorImpl @Inject constructor(
                 recentMessages.filter { it.role == "user" }.map { it.content }.dropLastWhile { it == userMessage } + userMessage,
                 completedWork,
             )
-            val reply = noAlert?.takeIf { "alarm" !in completedWork }
-                ?.let { ActionClaims.withoutAlert(honestReply, it) } ?: honestReply
+            // They gave a time (or asked to be reminded) and the to-do went in without one: whatever the
+            // model said about a time is not true, so the reply says what was saved instead.
+            val reply = savedWithoutTime?.takeIf { ActionClaims.askedForTime(userMessage) }
+                ?.let { ActionClaims.noTimeReply(it) }
+                ?: noAlert?.takeIf { "alarm" !in completedWork }
+                    ?.let { ActionClaims.withoutAlert(honestReply, it) } ?: honestReply
             // A cloud provider that failed and was replaced says so in one line (not for voice, which
             // would read it aloud). The fallback itself is unchanged.
             val withNotice = if (voiceTurn) {

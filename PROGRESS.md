@@ -1,5 +1,20 @@
 # Jeeves — Progress
 
+## 2026-12-24 — everyday times in reminders; "remind me to ..." makes a to-do directly (local branch fix/provider-failure-notice)
+
+On the S24U, "Add a to-do ... due today at 09:19" saved no due time but the reply repeated the time; "Remind me to test the
+alert today at 09:18" went to desktop_bots.
+- `NaturalTime` (agent-core) reads "today at 9:19", "tomorrow morning", "in 20 minutes", "friday 5pm", "5 january", "tonight".
+  A clock with no am/pm takes the next one to come; a bare time that has gone by moves to tomorrow; "today at <past time>" is
+  reported as passed. The `todo`/calendar date parameters accept such words too.
+- A plain "remind me ...", "set a reminder ...", "add a to-do ..." (no question, no "every", one sentence) is handled by
+  `DeterministicPhoneCommandRouter` without the model: the to-do is created with the due time and the reply says when the
+  notification will come. A past time today is refused with a message instead; no time gives a to-do and says nothing will alert.
+- When the model creates the to-do itself and no due time was saved although the message gave a time or said "remind", the reply
+  is replaced by what was saved (`ActionClaims.noTimeReply`).
+- VERIFIED: unit tests (NaturalTimeTest, ReminderRoutingTest, ToolTimeTest, ActionClaimsTest) and `tools/preflight.sh`.
+- Ambiguity: "today at 9:15" at 09:30 means 21:15, shown in the reply. Calendar and todo now also accept "next friday" (09:00).
+
 ## 2026-12-24 — say when a cloud provider failed; provider list keeps its order (local branch fix/provider-failure-notice)
 
 Found on the S24U: NVIDIA NIM answered HTTP 403 ("Authorization failed") on every call and Jeeves silently answered with the

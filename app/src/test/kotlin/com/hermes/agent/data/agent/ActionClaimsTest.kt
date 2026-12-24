@@ -93,4 +93,27 @@ class ActionClaimsTest {
         assertEquals(draft, ActionClaims.honest(draft, listOf("Draft a message to Asha", "Make it more casual"), emptyList()))
         assertFalse(honest("Tell Asha", draft).contains("I've sent"))
     }
+
+    @Test
+    fun `a to-do saved without a time is told apart from one that has a time`() {
+        val noDue = "Created task #td_1: \"Test the alert\" [MEDIUM]\n${TodoAlert.NO_DUE}, so nothing will alert the user."
+        assertEquals("Test the alert", ActionClaims.noTimeTitle(noDue, null))
+        // A later to-do with a time, or one that cannot alert, clears it; an unrelated result keeps it.
+        assertEquals(null, ActionClaims.noTimeTitle("Created task #2: \"X\"\nA notification will appear Fri 25 Dec 2026, 09:00.", "Y"))
+        assertEquals(null, ActionClaims.noTimeTitle("Created task #2: \"X\"\n${TodoAlert.NO_ALERT}: off.", "Y"))
+        assertEquals("Y", ActionClaims.noTimeTitle("Tasks (1 pending)", "Y"))
+        assertEquals(
+            "I saved \u201cTest the alert\u201d as a to-do, but without a time, so nothing will alert you. Tell me when it is due and I'll set it.",
+            ActionClaims.noTimeReply("Test the alert"),
+        )
+    }
+
+    @Test
+    fun `a message that gave a time or asked for a reminder is one a missing due time matters for`() {
+        listOf(
+            "Add a to-do called test alert, due today at 09:19", "Remind me to call the plumber", "put pay rent on my list for friday",
+            "add a task to renew the passport in 2 days",
+        ).forEach { assertTrue(it, ActionClaims.askedForTime(it)) }
+        listOf("Add a to-do called buy milk", "add a task: tidy the desk", "what's on my to-do list").forEach { assertFalse(it, ActionClaims.askedForTime(it)) }
+    }
 }

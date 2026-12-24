@@ -37,6 +37,24 @@ internal object ActionClaims {
         else -> previous
     }
 
+    /** Title of the to-do a `todo` result says was saved without a due time; null when it had one; [previous] for any other result. */
+    fun noTimeTitle(output: String, previous: String?): String? = when {
+        TodoAlert.NO_DUE in output -> TITLE_IN_RESULT.find(output)?.groupValues?.get(1) ?: ""
+        "A notification will appear" in output || TodoAlert.NO_ALERT in output -> null
+        else -> previous
+    }
+
+    /** Whether [message] gave a time or asked to be reminded, so a to-do without a due time is not what they wanted. */
+    fun askedForTime(message: String): Boolean =
+        REMIND_ME.containsMatchIn(message) || com.hermes.agent.data.tools.NaturalTime.find(message) != null
+
+    fun noTimeReply(title: String): String =
+        (if (title.isBlank()) "I saved that as a to-do" else "I saved \u201c$title\u201d as a to-do") +
+            ", but without a time, so nothing will alert you. Tell me when it is due and I'll set it."
+
+    private val TITLE_IN_RESULT = Regex("""Created task #\S+: "([^"]*)"""")
+    private val REMIND_ME = Regex("""\bremind(?:er)?\b""", RegexOption.IGNORE_CASE)
+
     /** [reply] without its promises of a reminder, plus the reason none will come. */
     fun withoutAlert(reply: String, reason: String): String {
         val promises = reply.split(SENTENCE).filter { isClaim(it) && REMINDER.containsMatchIn(it) }
