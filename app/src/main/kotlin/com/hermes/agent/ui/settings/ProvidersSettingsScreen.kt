@@ -66,6 +66,7 @@ fun ProvidersSettingsScreen(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val modelDiscovery by viewModel.providerModelDiscovery.collectAsStateWithLifecycle()
     val modelProbe by viewModel.providerModelProbe.collectAsStateWithLifecycle()
+    val keyProblems by com.hermes.agent.data.llm.ProviderHealth.keyProblems.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -156,6 +157,7 @@ fun ProvidersSettingsScreen(
                         onTestModel = { key, url -> viewModel.testProviderModel(profile.id, key, url) },
                         onRemove = { viewModel.removeProvider(profile.id) },
                         onStartOAuth = { ctx -> viewModel.startOAuthFlow(profile.id, ctx) },
+                        keyProblem = keyProblems[profile.name]?.settingsHint(),
                     )
                 }
             }
@@ -381,6 +383,7 @@ private fun ProviderCredentialCard(
     onTestModel: (apiKey: String, baseUrl: String) -> Unit,
     onRemove: () -> Unit,
     onStartOAuth: (android.content.Context) -> Unit = {},
+    keyProblem: String? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var apiKey by remember(profile.apiKey) { mutableStateOf(profile.apiKey) }
@@ -430,6 +433,16 @@ private fun ProviderCredentialCard(
                         tint = MaterialTheme.colorScheme.error,
                     )
                 }
+            }
+
+            // A provider that rejected its key (HTTP 401 or 403) on a recent turn: say so here, where
+            // the key can be fixed, instead of leaving the chat to fall back without a word.
+            if (keyProblem != null) {
+                Text(
+                    keyProblem,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
             }
 
             // The two providers agent-core's OAuthManager knows how to talk to.

@@ -1,5 +1,25 @@
 # Jeeves — Progress
 
+## 2026-12-24 — say when a cloud provider failed; provider list keeps its order (local branch fix/provider-failure-notice)
+
+Found on the S24U: NVIDIA NIM answered HTTP 403 ("Authorization failed") on every call and Jeeves silently answered with the
+on-device model; and flipping a provider switch moved that provider's card to the end of the list, so the next tap hit a
+different provider.
+- The router chain (agent-core 900fb5f) records each cloud provider it passes over, with the reason in plain words
+  (`ProviderFailure`: rejected key, no credit, model not found, rate-limited, server error, too slow, unreachable). The
+  orchestrator adds one italic line at the end of the reply, for example "Note: NVIDIA NIM did not answer: its key was
+  rejected (HTTP 403). The on-device model replied instead." Not added on voice turns. The fallback itself is unchanged.
+- A 401/403 also shows on that provider's card in Settings > Providers: "Key needs checking ...", with the server's own
+  explanation when it gave one (keys are stripped from it). It clears when the provider next answers. In memory only: it does
+  not survive an app restart.
+- Provider edits keep list order (`replacingInPlace`); a new provider still goes to the end.
+- VERIFIED: agent-core `ProviderFallbackNoticeTest` (6), `ProviderFallbackNotesTest` (4), `RoutedProviderChainTest` (15),
+  app `ProviderListOrderTest` (2); `tools/preflight.sh` PASSED.
+- UNVERIFIED: on a device (no install by request); the italic line in the chat bubble; the warning text on the Providers card.
+  The note is part of the stored reply, so the next turn's history contains it.
+- Not done: telling a bad key from "no access to this model" for a 403. NVIDIA's body for the S24U's 403 was only
+  {"status":403,"title":"Forbidden","detail":"Authorization failed"}, which does not say which.
+
 ## 2026-12-23 — merged the pending branches and tested the combination on the tablet
 
 Merged: perf/ponytail-startup-20261222, perf/overnight-20261222, fix/bots-stream-drop, feature/swarm-control-wip and
@@ -58,7 +78,7 @@ the swarm-control base (67f29b33) so they can be taken or dropped. The original 
   and every confirmation dialog.
 - [ ] Rinu: the digest stays at 08:00. Moving it to 07:00 is an option (change `DIGEST_HOUR`); the default swarm URL is the tailnet address of op8.
 
-## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates, not pushed)
+## 2026-12-06 — approval and data-egress safety fixes (branch fix/safety-gates)
 
 From a safety review of master. Engine changes are on agent-core's branch of the same name.
 

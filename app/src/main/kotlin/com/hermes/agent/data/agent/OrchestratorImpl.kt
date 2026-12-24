@@ -362,6 +362,8 @@ class OrchestratorImpl @Inject constructor(
         // was meant to word the reply. Reporting only the failure left the user
         // with no answer at all for a task Jeeves had in fact carried out.
         val completedWork = mutableListOf<String>()
+        // Cloud providers the router had to pass over this turn; read after the turn to tell the user.
+        val fallbackNotes = com.hermes.agent.domain.llm.ProviderFallbackNotes()
         // Why the to-do saved last will not alert, in the tool's words; null when it will.
         var noAlert: String? = null
         // One per turn: a later plan step is fed what an earlier one read.
@@ -564,7 +566,7 @@ class OrchestratorImpl @Inject constructor(
             // of the request, and leaving them out showed ~1.7K for a request of ~6.6K tokens.
             lastContextTokens = (llmMessages.sumOf { it.content.length } + toolSchemaChars(tools)) / 4
             val loopOutcome = try {
-                withContext((generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) + privateData) {
+                withContext((generationOverrides ?: kotlin.coroutines.EmptyCoroutineContext) + privateData + fallbackNotes) {
                 deferredToolScope.withScope(deferredToolNames) {
                     agentLoopRunner.run(
                     provider = provider,
@@ -659,13 +661,20 @@ class OrchestratorImpl @Inject constructor(
             )
             val reply = noAlert?.takeIf { "alarm" !in completedWork }
                 ?.let { ActionClaims.withoutAlert(honestReply, it) } ?: honestReply
-            aggregator.append(reply)
+            // A cloud provider that failed and was replaced says so in one line (not for voice, which
+            // would read it aloud). The fallback itself is unchanged.
+            val withNotice = if (voiceTurn) {
+                reply
+            } else {
+                fallbackNotes.sentence(provider.name, provider.isOnDevice)?.let { "$reply\n\n_${it}_" } ?: reply
+            }
+            aggregator.append(withNotice)
             if (completed.reasoning.isNotBlank()) {
                 reasoningParts += completed.reasoning
                 reasoningMillis += completed.reasoningMillis
             }
             AgentActivity.setPhase(AgentPhase.COMPOSING)
-            send(OrchestratorEvent.ReplyToken(reply))
+            send(OrchestratorEvent.ReplyToken(withNotice))
             executionPlanRepository.markStepFinished(step.id, StepStatus.SUCCEEDED)
             send(OrchestratorEvent.StepFinished(step.id, success = true))
         }

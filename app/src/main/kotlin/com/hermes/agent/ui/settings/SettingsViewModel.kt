@@ -856,9 +856,7 @@ class SettingsViewModel @Inject constructor(
                 latency = 0.65,
                 toolReliability = 0.85,
             )
-        settingsRepository.setCloudProviderProfiles(
-            current.filterNot { it.id == providerId } + transform(existing),
-        )
+        settingsRepository.setCloudProviderProfiles(current.replacingInPlace(providerId, transform(existing)))
     }
 
     fun setCloudApiKey(key: String) = viewModelScope.launch {
@@ -1348,3 +1346,14 @@ internal suspend fun homeAssistantTestClient(
             .build(),
     )
 }
+
+/**
+ * This list with [updated] in the place of the profile that has [providerId], or at the end when it is
+ * new. Moving an edited provider to the end made the cards swap places on every switch flip, so the
+ * next tap landed on a different provider.
+ */
+internal fun List<com.hermes.agent.domain.settings.CloudProviderProfile>.replacingInPlace(
+    providerId: String,
+    updated: com.hermes.agent.domain.settings.CloudProviderProfile,
+): List<com.hermes.agent.domain.settings.CloudProviderProfile> =
+    if (any { it.id == providerId }) map { if (it.id == providerId) updated else it } else this + updated
