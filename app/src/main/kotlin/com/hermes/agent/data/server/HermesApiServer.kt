@@ -12,6 +12,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import com.hermes.agent.util.IdGenerator
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -57,6 +58,7 @@ class HermesApiServer(
     private val scope: CoroutineScope,
     private val chatRepository: ChatRepository? = null,
     private val conversationRepository: ConversationRepository? = null,
+    private val keepAliveMs: Long = KEEP_ALIVE_MS,
 ) : NanoHTTPD(hostname, port) {
 
     override fun serve(session: IHTTPSession): Response {
@@ -267,28 +269,36 @@ class HermesApiServer(
         val pipeIn = PipedInputStream(64 * 1024)
         val pipeOut = PipedOutputStream(pipeIn)
 
+        // One writer at a time: the keep-alive below shares the pipe with the answer.
+        val writeLock = Any()
+        fun emit(text: String) = synchronized(writeLock) {
+            pipeOut.write(text.toByteArray())
+            pipeOut.flush()
+        }
+
         scope.launch {
+            // A comment line every 15 s while the agent works. Without text for about a minute the
+            // connection breaks, and a slow answer (or a wait for approval) takes longer than that.
+            val keepAlive = launch {
+                while (true) {
+                    delay(keepAliveMs)
+                    runCatching { emit(KEEP_ALIVE_LINE) }.onFailure { return@launch }
+                }
+            }
             try {
-                pipeOut.write(ApiCompletion.streamRoleChunk(id).toByteArray())
-                pipeOut.flush()
+                emit(ApiCompletion.streamRoleChunk(id))
                 orchestrator.run(conversationId, userMessage, prior, ExecutionOrigin.BACKGROUND).collect { event ->
                     when (event) {
-                        is OrchestratorEvent.ReplyToken -> {
-                            pipeOut.write(ApiCompletion.streamChunk(id, event.text).toByteArray())
-                            pipeOut.flush()
-                        }
-                        is OrchestratorEvent.Failed -> {
-                            pipeOut.write(ApiCompletion.streamChunk(id, "\n[error] ${event.message}").toByteArray())
-                            pipeOut.flush()
-                        }
+                        is OrchestratorEvent.ReplyToken -> emit(ApiCompletion.streamChunk(id, event.text))
+                        is OrchestratorEvent.Failed -> emit(ApiCompletion.streamChunk(id, "\n[error] ${event.message}"))
                         else -> { /* ignore non-text events */ }
                     }
                 }
-                pipeOut.write(ApiCompletion.streamDone(id).toByteArray())
-                pipeOut.flush()
+                emit(ApiCompletion.streamDone(id))
             } catch (t: Throwable) {
                 Timber.tag("ApiServer").w(t, "streaming collect failed")
             } finally {
+                keepAlive.cancel()
                 runCatching { pipeOut.close() }
             }
         }
@@ -323,5 +333,9 @@ class HermesApiServer(
 
         /** Chat requests carry the conversation inline; 4 MiB is far above any real one. */
         const val MAX_BODY_BYTES = 4L * 1024 * 1024
+
+        const val KEEP_ALIVE_MS = 15_000L
+        /** An SSE comment: clients ignore it, and it keeps the connection from timing out. */
+        const val KEEP_ALIVE_LINE = ": ping\n\n"
     }
 }

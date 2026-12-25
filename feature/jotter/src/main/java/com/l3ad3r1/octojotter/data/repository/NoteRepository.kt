@@ -13,7 +13,11 @@ import com.l3ad3r1.octojotter.data.remote.PutContentRequest
 import com.l3ad3r1.octojotter.data.remote.DeleteContentRequest
 import com.l3ad3r1.octojotter.data.remote.TokenManager
 import android.util.Base64
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -457,7 +461,9 @@ class NoteRepository(
      * matched by (repository, path); locally-dirty notes (needsSync) are left
      * untouched so unsynced edits are never clobbered by a pull.
      */
-    suspend fun pullFromRepository(repoPath: String): Result<Unit> {
+    suspend fun pullFromRepository(repoPath: String): Result<Unit> = syncLock.withLock { pullFromRepositoryUnlocked(repoPath) }
+
+    private suspend fun pullFromRepositoryUnlocked(repoPath: String): Result<Unit> {
         val token = tokenManager.getToken()
             ?: return Result.failure(Exception("No GitHub token saved. Please add one in Settings."))
         val formattedToken = "Bearer $token"
@@ -484,6 +490,9 @@ class NoteRepository(
             val mdEntries = entries.filter { it.type == "blob" && it.path.endsWith(".md", ignoreCase = true) }
 
             for (entry in mdEntries) {
+                val existing = noteDao.getNoteByRepoAndPath(repoPath, entry.path)
+                // Same blob as last time: nothing to download, nothing to rewrite.
+                if (existing != null && existing.sha == entry.sha) continue
                 val blobResponse = githubApiService.getGitBlob(formattedToken, owner, repo, entry.sha)
                 if (!blobResponse.isSuccessful) continue
                 val encoded = blobResponse.body()?.content ?: continue
@@ -491,9 +500,8 @@ class NoteRepository(
                 // Title mirrors the app's PARA folder convention (path "/" -> "__").
                 val title = entry.path.removeSuffix(".md").replace("/", "__")
 
-                val existing = noteDao.getNoteByRepoAndPath(repoPath, entry.path)
                 if (existing == null) {
-                    noteDao.insert(
+                    insertNote(
                         NoteEntity(
                             title = title,
                             content = decoded,
@@ -510,9 +518,8 @@ class NoteRepository(
                 } else if (isTrueConflict(existing, decoded)) {
                     markConflict(existing, decoded, remoteSha = entry.sha)
                 } else {
-                    noteDao.update(
+                    updateNote(
                         existing.copy(
-                            title = title,
                             content = decoded,
                             sha = entry.sha,
                             needsSync = false,
@@ -537,7 +544,9 @@ class NoteRepository(
      * Push all locally-dirty notes belonging to [repoPath] back to the repo,
      * creating or updating each file (conflict-safe via the stored blob sha).
      */
-    suspend fun pushToRepository(repoPath: String): Result<Unit> {
+    suspend fun pushToRepository(repoPath: String): Result<Unit> = syncLock.withLock { pushToRepositoryUnlocked(repoPath) }
+
+    private suspend fun pushToRepositoryUnlocked(repoPath: String): Result<Unit> {
         val token = tokenManager.getToken()
             ?: return Result.failure(Exception("No GitHub token saved. Please add one in Settings."))
         val formattedToken = "Bearer $token"
@@ -551,6 +560,7 @@ class NoteRepository(
                 // Defend in depth: the DAO filters protected rows, but sync
                 // policy must be enforced immediately before network I/O too.
                 if (note.hasProtectedContent() || note.conflictState == CONFLICT_STATE) continue
+                if (note.content.isBlank()) continue
                 // Derive a file path from the title's PARA convention if unset.
                 val rawPath = note.path ?: (note.title.replace("__", "/").ifBlank { "Untitled" } + ".md")
                 val encodedPath = encodeRepoPath(rawPath)
@@ -595,7 +605,8 @@ class NoteRepository(
                         )
                     }
                 } else {
-                    return Result.failure(IOException("Failed to upload ${note.title} (${response.code()})"))
+                    if (failure == null) failure = IOException("Failed to upload ${note.title} (${response.code()})")
+                    continue
                 }
             }
             failure?.let { Result.failure(it) } ?: Result.success(Unit)
@@ -620,11 +631,20 @@ class NoteRepository(
         val (owner, repo) = parseRepoPath(repoPath).getOrElse { return Result.success(Unit) }
 
         return try {
-            val response = githubApiService.deleteRepoFile(
-                formattedToken, owner, repo, encodeRepoPath(path),
-                DeleteContentRequest(message = "Delete ${note.title} via Octo-Jotter", sha = sha)
+            val encodedPath = encodeRepoPath(path)
+            suspend fun delete(withSha: String) = githubApiService.deleteRepoFile(
+                formattedToken, owner, repo, encodedPath,
+                DeleteContentRequest(message = "Delete ${note.title} via Octo-Jotter", sha = withSha)
             )
-            if (response.isSuccessful || response.code() == 404 || response.code() == 409) {
+            var response = delete(sha)
+            if (response.code() == 409 || response.code() == 422) {
+                // The file changed on GitHub since we last saw it: take its current version and try again.
+                val current = githubApiService.getRepoFileContent(formattedToken, owner, repo, encodedPath, null)
+                if (current.code() == 404) return Result.success(Unit)
+                val currentSha = current.body()?.sha
+                if (currentSha != null) response = delete(currentSha)
+            }
+            if (response.isSuccessful || response.code() == 404) {
                 Result.success(Unit)
             } else {
                 Result.failure(IOException("Failed to delete file from repo (${response.code()})"))
@@ -655,7 +675,9 @@ class NoteRepository(
         }
     }
 
-    suspend fun pullFromGithub(): Result<Unit> {
+    suspend fun pullFromGithub(): Result<Unit> = syncLock.withLock { pullFromGithubUnlocked() }
+
+    private suspend fun pullFromGithubUnlocked(): Result<Unit> {
         val token = tokenManager.getToken() ?: return Result.failure(Exception("No GitHub token saved. Please add one in Settings."))
         val formattedToken = "Bearer $token"
 
@@ -672,6 +694,8 @@ class NoteRepository(
                 }
 
                 if (mdFileEntry != null) {
+                    // Same version as last time: nothing to download, nothing to rewrite.
+                    if (noteDao.getNoteByGistId(gist.id)?.remoteUpdatedAt.let { it != null && it == gist.updatedAt }) continue
                     val fullGistResponse = githubApiService.getGist(formattedToken, gist.id)
                     if (fullGistResponse.isSuccessful) {
                         val fullGist = fullGistResponse.body()
@@ -681,7 +705,7 @@ class NoteRepository(
 
                         val existingNote = noteDao.getNoteByGistId(gist.id)
                         if (existingNote == null) {
-                            noteDao.insert(
+                            insertNote(
                                 NoteEntity(
                                     gistId = gist.id,
                                     title = title,
@@ -697,7 +721,7 @@ class NoteRepository(
                         } else if (isTrueConflict(existingNote, content)) {
                             markConflict(existingNote, content)
                         } else {
-                            noteDao.update(
+                            updateNote(
                                 existingNote.copy(
                                     title = title,
                                     content = content,
@@ -722,13 +746,18 @@ class NoteRepository(
         }
     }
 
-    suspend fun pushToGithub(): Result<Unit> {
+    suspend fun pushToGithub(): Result<Unit> = syncLock.withLock { pushToGithubUnlocked() }
+
+    private suspend fun pushToGithubUnlocked(): Result<Unit> {
         val token = tokenManager.getToken() ?: return Result.failure(Exception("No GitHub token saved. Please add one in Settings."))
         val formattedToken = "Bearer $token"
 
         return try {
             val notesToSync = noteDao.getNotesToSync()
+            // GitHub refuses a gist without text; one failing note must not stop the ones after it.
+            var failure: Exception? = null
             for (note in notesToSync) {
+                if (note.content.isBlank()) continue
                 // Do not let a lock set after an edit race an already queued
                 // synchronization into sending protected content off-device.
                 if (note.hasProtectedContent() || note.conflictState == CONFLICT_STATE) continue
@@ -742,23 +771,10 @@ class NoteRepository(
                 )
 
                 if (note.gistId.isNullOrEmpty()) {
-                    val response = githubApiService.createGist(formattedToken, gistRequest)
-                    if (response.isSuccessful) {
-                        val createdGist = response.body()
-                        if (createdGist != null) {
-                            noteDao.getNoteById(note.id)?.let { latestNote ->
-                                noteDao.update(
-                                    latestNote.copy(
-                                        gistId = createdGist.id,
-                                        needsSync = latestNote.content != note.content,
-                                        remoteUpdatedAt = createdGist.updatedAt,
-                                        lastSyncedContentHash = hashContent(note.content)
-                                    )
-                                )
-                            }
-                        }
-                    } else {
-                        return Result.failure(IOException("Failed to create Gist: ${response.code()} ${response.message()}"))
+                    val response = createGistAndRemember(formattedToken, note, gistRequest)
+                    if (!response.isSuccessful) {
+                        if (failure == null) failure = IOException("Failed to create Gist: ${response.code()} ${response.message()}")
+                        continue
                     }
                 } else {
                     var gistRequestToUse = gistRequest
@@ -787,32 +803,48 @@ class NoteRepository(
                             )
                         }
                     } else if (response.code() == 404) {
-                        val responseCreate = githubApiService.createGist(formattedToken, gistRequest)
-                        if (responseCreate.isSuccessful) {
-                            val createdGist = responseCreate.body()
-                            if (createdGist != null) {
-                                noteDao.getNoteById(note.id)?.let { latestNote ->
-                                    noteDao.update(
-                                        latestNote.copy(
-                                            gistId = createdGist.id,
-                                            needsSync = latestNote.content != note.content,
-                                            remoteUpdatedAt = createdGist.updatedAt,
-                                            lastSyncedContentHash = hashContent(note.content)
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                        createGistAndRemember(formattedToken, note, gistRequest)
                     } else {
-                        return Result.failure(IOException("Failed to update Gist: ${response.code()} ${response.message()}"))
+                        if (failure == null) failure = IOException("Failed to update Gist: ${response.code()} ${response.message()}")
+                        continue
                     }
                 }
             }
-            Result.success(Unit)
+            failure?.let { Result.failure(it) } ?: Result.success(Unit)
         } catch (ce: kotlinx.coroutines.CancellationException) {
             throw ce
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    /**
+     * Creates the gist and saves its id as one step that a cancelled sync cannot split. If the app
+     * forgot the id, the next sync would create the same note a second time.
+     */
+    private suspend fun createGistAndRemember(
+        formattedToken: String,
+        note: NoteEntity,
+        request: GistRequest,
+    ) = withContext(NonCancellable) {
+        val response = githubApiService.createGist(formattedToken, request)
+        response.body()?.takeIf { response.isSuccessful }?.let { createdGist ->
+            noteDao.getNoteById(note.id)?.let { latestNote ->
+                noteDao.update(
+                    latestNote.copy(
+                        gistId = createdGist.id,
+                        needsSync = latestNote.content != note.content,
+                        remoteUpdatedAt = createdGist.updatedAt,
+                        lastSyncedContentHash = hashContent(note.content)
+                    )
+                )
+            }
+        }
+        response
+    }
+
+    private companion object {
+        /** One sync at a time for the whole app: a second one would upload the same new note again. */
+        val syncLock = Mutex()
     }
 }

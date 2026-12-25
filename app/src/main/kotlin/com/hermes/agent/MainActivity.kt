@@ -340,8 +340,8 @@ class MainActivity : FragmentActivity() {
                 // below — flagged separately, not addressed in this pass.
             }
             "com.hermes.agent.action.SHARE_TO_JEEVES" -> {
-                // EXTRA_SHARE_ACTION (e.g. "summarize", "explain") is not yet used to
-                // pick a persona/prompt template — the shared text is sent as-is.
+                // ShareTargetActivity has already put the button's verb ("Summarize:",
+                // "Remind me:") in front of the text, so it goes to the chat box as it is.
                 val shareText = intent.getStringExtra("EXTRA_SHARE_TEXT")
                 if (!shareText.isNullOrBlank()) {
                     PendingChatIntent.publish(PendingChatIntent.Action.PrefillText(shareText))

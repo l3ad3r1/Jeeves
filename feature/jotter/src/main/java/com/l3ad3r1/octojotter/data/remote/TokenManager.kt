@@ -15,13 +15,22 @@ class TokenManager(context: Context) {
     }
 
     private val sharedPreferences: SharedPreferences by lazy {
-        EncryptedSharedPreferences.create(
-            context.applicationContext,
-            "secure_gist_notes_prefs",
+        val appContext = context.applicationContext
+        fun open() = EncryptedSharedPreferences.create(
+            appContext,
+            PREFS_NAME,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+        try {
+            open()
+        } catch (e: Exception) {
+            // The file was sealed with a key from another install (a restored backup, a reinstall)
+            // and cannot be opened. The token in it is lost either way; start fresh.
+            appContext.deleteSharedPreferences(PREFS_NAME)
+            open()
+        }
     }
 
     private val _tokenFlow = MutableStateFlow("")
@@ -54,6 +63,7 @@ class TokenManager(context: Context) {
     }
 
     companion object {
+        private const val PREFS_NAME = "secure_gist_notes_prefs"
         private const val KEY_GITHUB_TOKEN = "github_pat_token"
     }
 }

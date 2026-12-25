@@ -211,6 +211,33 @@ class HermesApiServerTest {
     }
 
     @Test
+    fun `a slow streaming answer gets keep-alive comment lines before the text`() {
+        val slow = object : Orchestrator {
+            override fun run(
+                conversationId: String,
+                userMessage: String,
+                recentMessages: List<LlmMessage>,
+                origin: ExecutionOrigin,
+            ): Flow<OrchestratorEvent> = flow {
+                kotlinx.coroutines.delay(700)
+                emit(OrchestratorEvent.ReplyToken("late text"))
+                emit(OrchestratorEvent.ReplyComplete("late text", AgentRole.CONVERSATIONAL, isOnDevice = true))
+            }
+        }
+        port = ServerSocket(0).use { it.localPort }
+        server = HermesApiServer("127.0.0.1", port, TEST_API_KEY, slow, scope, keepAliveMs = 100).also {
+            it.start(1000, false)
+        }
+        val body = """{"stream":true,"messages":[{"role":"user","content":"hi"}]}"""
+        postCompletion(body).use { resp ->
+            val text = resp.body!!.string()
+            assertTrue("expected keep-alive comments", text.contains(": ping"))
+            assertTrue("ping comes before the text", text.indexOf(": ping") < text.indexOf("late text"))
+            assertTrue(text.contains("data: [DONE]"))
+        }
+    }
+
+    @Test
     fun `persist request is routed through the chat repository`() {
         val chatRepo = startWithPersist(reply = "filed and answered")
         val body = """

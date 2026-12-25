@@ -29,7 +29,16 @@ class DailyDigestWorker @AssistedInject constructor(
     private val features: Set<@JvmSuppressWildcards AgentFeature> = emptySet(),
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = try {
+    override suspend fun doWork(): Result {
+        val result = compose()
+        NextRunAligner.align<DailyDigestWorker>(
+            applicationContext, id, inputData, java.time.Duration.ofDays(1),
+            NextRunAligner.nextDailyAt(com.hermes.agent.data.proactive.ProactiveScheduler.DIGEST_HOUR),
+        )
+        return result
+    }
+
+    private suspend fun compose(): Result = try {
         // The morning brief: calendar, mail, approvals and swarm gathered in code. If it cannot be
         // built at all, fall back to the older weather/calendar digest below so a notification still arrives.
         val briefText = runCatching { MorningBriefTool.plainText(brief.execute(emptyMap()).output) }.getOrNull()

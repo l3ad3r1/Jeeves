@@ -65,14 +65,33 @@ class ShareTargetActivity : ComponentActivity() {
     }
 
     private fun handleAction(action: String) {
-        // We can send this intent to MainActivity or create a background service call.
-        val intent = Intent(this, com.hermes.agent.MainActivity::class.java).apply {
-            this.action = "com.hermes.agent.action.SHARE_TO_JEEVES"
-            putExtra("EXTRA_SHARE_ACTION", action)
-            putExtra("EXTRA_SHARE_TEXT", sharedText)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        val intent = if (action == "save_note") {
+            // Notes already captures shared text into its Inbox (and syncs it); hand the text over
+            // exactly as another app's share would.
+            Intent(this, com.l3ad3r1.octojotter.MainActivity::class.java).apply {
+                this.action = Intent.ACTION_SEND
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, sharedText)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        } else {
+            Intent(this, com.hermes.agent.MainActivity::class.java).apply {
+                this.action = "com.hermes.agent.action.SHARE_TO_JEEVES"
+                putExtra("EXTRA_SHARE_ACTION", action)
+                putExtra("EXTRA_SHARE_TEXT", promptFor(action, sharedText))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
         }
         startActivity(intent)
         finish()
+    }
+
+    companion object {
+        /** What lands in the chat box: the button's verb in front of the shared text. */
+        fun promptFor(action: String, text: String): String = when (action) {
+            "summarize" -> "Summarize:\n$text"
+            "remind_me" -> "Remind me:\n$text"
+            else -> text
+        }
     }
 }

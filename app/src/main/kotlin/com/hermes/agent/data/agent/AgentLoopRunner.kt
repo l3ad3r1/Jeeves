@@ -77,7 +77,7 @@ class AgentLoopRunner @Inject constructor(
         // every caller like nothing had happened.
         val toolsInvoked = mutableListOf<String>()
         val trace = ReasoningTrace()
-        return withTimeoutOrNull(MAX_LOOP_DURATION_MS) {
+        return withTimeoutOrNull(maxDurationMs(origin)) {
             runWithinBudget(
                 provider,
                 initialMessages,
@@ -308,6 +308,16 @@ class AgentLoopRunner @Inject constructor(
 
     companion object {
         const val MAX_TOOL_ROUNDS = 12
+
+        /**
+         * Android stops a background job after about 10 minutes and then runs it again from the
+         * start, so a background run that is still going at 12 is cut off and repeated (a message
+         * may go out twice). Background runs end themselves at 9, inside that limit.
+         */
+        const val MAX_BACKGROUND_DURATION_MS = 9 * 60 * 1000L
+
+        fun maxDurationMs(origin: ExecutionOrigin): Long =
+            if (origin == ExecutionOrigin.BACKGROUND) MAX_BACKGROUND_DURATION_MS else MAX_LOOP_DURATION_MS
 
         /** Marks a call rebuilt from a reply that did not use the tool envelope. */
         const val RECOVERED_CALL_PREFIX = "recovered_call_"

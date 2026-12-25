@@ -28,14 +28,8 @@ class BriefingWidgetProvider : AppWidgetProvider() {
         )
         views.setOnClickPendingIntent(R.id.widget_briefing_chat_button, chatPendingIntent)
 
-        // Play briefing intent
-        val playIntent = Intent(context, MainActivity::class.java).apply {
-            action = "com.hermes.agent.action.PLAY_BRIEFING"
-        }
-        val playPendingIntent = PendingIntent.getActivity(
-            context, 1, playIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        views.setOnClickPendingIntent(R.id.widget_briefing_play_button, playPendingIntent)
+        // The play button did nothing but open the app, so it is hidden until it plays the briefing.
+        views.setViewVisibility(R.id.widget_briefing_play_button, android.view.View.GONE)
 
         appWidgetManager.updateAppWidget(appWidgetId, views)
     }

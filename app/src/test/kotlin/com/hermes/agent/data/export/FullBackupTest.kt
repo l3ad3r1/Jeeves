@@ -258,6 +258,21 @@ class FullBackupTest {
     }
 
     @Test
+    fun `preference files sealed with a phone-only key are never backed up`() {
+        for (name in FullBackupFormat.PREFS_KEYSTORE_BOUND) {
+            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().putString("k", "sealed").commit()
+        }
+        context.getSharedPreferences("local_bots", Context.MODE_PRIVATE).edit().putString("k", "plain").commit()
+
+        val summary = ByteArrayOutputStream().let { out -> runBlocking { manager().backup(out, password) } }
+
+        for (name in FullBackupFormat.PREFS_KEYSTORE_BOUND) {
+            assertFalse(name, summary.entries.any { it.contains("prefs/$name.json") })
+        }
+        assertTrue(summary.entries.any { it.contains("prefs/local_bots.json") })
+    }
+
+    @Test
     fun `hot-fix state is never backed up`() {
         File(context.filesDir, "hotfix").mkdirs()
         File(context.filesDir, "hotfix/state.json").writeText("{}")

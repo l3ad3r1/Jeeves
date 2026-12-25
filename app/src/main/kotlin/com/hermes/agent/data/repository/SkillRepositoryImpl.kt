@@ -124,8 +124,15 @@ class SkillRepositoryImpl @Inject constructor(
     }
 
     override suspend fun seedBuiltIn() {
+        val existing = dao.getAll().associateBy { it.id }
         dao.deleteAllBuiltIn()
-        BUILT_IN_SKILLS.forEach { dao.upsert(SkillEntity.fromDomain(it)) }
+        for (skill in BUILT_IN_SKILLS) {
+            val old = existing[skill.id]
+            // An edited or improved built-in is the user's now; this runs on every app start.
+            if (old != null && !old.isBuiltIn) continue
+            val fresh = SkillEntity.fromDomain(skill)
+            dao.upsert(old?.let { fresh.copy(useCount = it.useCount, lastUsedAt = it.lastUsedAt, pinned = it.pinned, lifecycleState = it.lifecycleState) } ?: fresh)
+        }
     }
 
     override suspend fun recordUse(name: String) =

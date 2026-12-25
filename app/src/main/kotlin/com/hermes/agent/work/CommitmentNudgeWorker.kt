@@ -27,7 +27,16 @@ class CommitmentNudgeWorker @AssistedInject constructor(
     private val proactiveNotifier: ProactiveNotifier,
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result = try {
+    override suspend fun doWork(): Result {
+        val result = nudge()
+        NextRunAligner.align<CommitmentNudgeWorker>(
+            applicationContext, id, inputData, java.time.Duration.ofDays(1),
+            NextRunAligner.nextDailyAt(com.hermes.agent.data.proactive.ProactiveScheduler.NUDGE_HOUR),
+        )
+        return result
+    }
+
+    private suspend fun nudge(): Result = try {
         val cutoff = System.currentTimeMillis() - COMMITMENT_WINDOW_MS
         val commitment = memoryRepository.observeMemories().first()
             .filter { it.content.startsWith(MemoryConsolidator.COMMITMENT_PREFIX) }

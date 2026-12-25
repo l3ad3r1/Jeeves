@@ -17,6 +17,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
+import java.time.Duration
 
 /**
  * Executes a single [com.hermes.agent.domain.model.ScheduledTask] via the
@@ -47,6 +48,20 @@ class ScheduledTaskWorker @AssistedInject constructor(
     }
 
     override suspend fun doWork(): Result {
+        val result = runTask()
+        // Whatever happened, the next run goes back to the routine's own clock time.
+        inputData.getString(KEY_TASK_CRON)?.let { cron ->
+            NextRunAligner.nextCronAt(cron)?.let { next ->
+                NextRunAligner.align<ScheduledTaskWorker>(
+                    applicationContext, id, inputData,
+                    Duration.ofMinutes(CronTiming.periodMinutes(cron)), next,
+                )
+            }
+        }
+        return result
+    }
+
+    private suspend fun runTask(): Result {
         val taskId     = inputData.getString(KEY_TASK_ID)     ?: return Result.failure()
         val prompt     = inputData.getString(KEY_TASK_PROMPT)  ?: return Result.failure()
         val label      = inputData.getString(KEY_TASK_LABEL)   ?: "Scheduled task"
@@ -61,15 +76,20 @@ class ScheduledTaskWorker @AssistedInject constructor(
 
         Timber.d("ScheduledTaskWorker: running '$label'")
 
+        // Kept outside the try so a failed check can leave a watch's last finding as it was.
+        val watchTask = Watches.isWatch(prompt)
+        var baseline: String? = null
+
         return try {
             // A watch checks against what the previous run found and stays quiet when nothing
             // changed; any other routine runs its prompt as written.
-            val isWatch = Watches.isWatch(prompt)
+            val isWatch = watchTask
             val previousFinding = if (isWatch) {
                 cronRepository.observe().first().firstOrNull { it.id == taskId }?.lastResult
             } else {
                 null
             }
+            baseline = previousFinding
             val runPrompt = if (isWatch) Watches.runPrompt(prompt, previousFinding) else prompt
 
             // Create a throw-away conversation for this run.
@@ -97,8 +117,10 @@ class ScheduledTaskWorker @AssistedInject constructor(
             val result = full.take(200)
 
             if (isWatch && Watches.isNoChange(result)) {
-                // Keep the previous finding as the baseline for the next check; no ping.
+                // Keep the previous finding as the baseline for the next check; no ping, and no
+                // chat left behind: an hourly watch would otherwise add about 8,700 a year.
                 cronRepository.recordRun(taskId, previousFinding ?: result)
+                runCatching { conversationRepository.deleteConversation(convId) }
                 return Result.success()
             }
             cronRepository.recordRun(taskId, result)
@@ -113,7 +135,14 @@ class ScheduledTaskWorker @AssistedInject constructor(
             throw e
         } catch (e: Exception) {
             Timber.e(e, "ScheduledTaskWorker failed for task $taskId")
-            cronRepository.recordRun(taskId, "Error: ${e.message}")
+            // A watch compares each check with the last finding. An error text saved in its place
+            // would be compared next time (a false alert, or a real change missed), so a failed
+            // check leaves the finding as it was.
+            if (watchTask && baseline != null) {
+                cronRepository.recordRun(taskId, baseline!!)
+            } else {
+                cronRepository.recordRun(taskId, "Error: ${e.message}")
+            }
             // No retry: a retry re-runs the whole agent turn (cost, side effects, another
             // conversation) within the period, and most failures repeat anyway. The next
             // scheduled run is the retry.
