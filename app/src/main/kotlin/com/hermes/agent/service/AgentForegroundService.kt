@@ -109,6 +109,10 @@ class AgentForegroundService : Service() {
         }
 
         loopJob = scope.launch {
+            // A ticket still "In Progress" when the app starts was cut off mid-run: block it so it
+            // does not stay stuck, and does not run a second time without a person deciding.
+            runCatching { taskProcessor.blockInterrupted() }
+                .onFailure { Timber.w(it, "Could not block interrupted tickets") }
             while (isActive) {
                 // Drain everything queued, one ticket at a time.
                 while (isActive) {

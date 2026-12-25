@@ -118,6 +118,9 @@ class HeartbeatWorker @AssistedInject constructor(
                             title = order.title,
                             message = result.take(300),
                         )
+                    } else {
+                        // Nothing to report: the run's chat would only pile up (one per order per run).
+                        runCatching { conversationRepository.deleteConversation(convId) }
                     }
 
                     executed[order.id] = result.take(200)

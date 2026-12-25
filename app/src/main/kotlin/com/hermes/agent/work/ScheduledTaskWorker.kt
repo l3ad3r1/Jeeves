@@ -117,8 +117,10 @@ class ScheduledTaskWorker @AssistedInject constructor(
             val result = full.take(200)
 
             if (isWatch && Watches.isNoChange(result)) {
-                // Keep the previous finding as the baseline for the next check; no ping.
+                // Keep the previous finding as the baseline for the next check; no ping, and no
+                // chat left behind: an hourly watch would otherwise add about 8,700 a year.
                 cronRepository.recordRun(taskId, previousFinding ?: result)
+                runCatching { conversationRepository.deleteConversation(convId) }
                 return Result.success()
             }
             cronRepository.recordRun(taskId, result)

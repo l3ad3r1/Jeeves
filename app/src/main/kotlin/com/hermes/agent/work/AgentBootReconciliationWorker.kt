@@ -23,6 +23,8 @@ class AgentBootReconciliationWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = try {
+        // Left "In Progress" by the run the reboot cut off: block, never repeat without a person.
+        taskProcessor.blockInterrupted()
         var processed = 0
         // Bounded, because reboot recovery must end. A ticket whose processing
         // re-queues it keeps processNext() returning true forever, and this runs
