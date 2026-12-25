@@ -23,6 +23,12 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             ACTION_ALARM_FIRE -> handleAlarmFired(context, intent)
             Intent.ACTION_BOOT_COMPLETED -> rescheduleAlarmsAfterBoot(context)
+            // Android holds each alarm as a fixed moment, so a new time zone moves "07:00" unless
+            // every alarm is worked out again (07:00 in India would ring at 05:30 in Dubai).
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                Log.i(TAG, "Time zone changed — rescheduling stored alarms")
+                AlarmScheduler(context).rescheduleAll()
+            }
         }
     }
 

@@ -228,6 +228,12 @@ class AgentLoopRunnerTest {
     }
 
     @Test
+    fun `a background run ends inside Android's ten minute job limit`() {
+        assertTrue(AgentLoopRunner.maxDurationMs(ExecutionOrigin.BACKGROUND) < 10 * 60 * 1000L)
+        assertEquals(AgentLoopRunner.MAX_LOOP_DURATION_MS, AgentLoopRunner.maxDurationMs(ExecutionOrigin.INTERACTIVE))
+    }
+
+    @Test
     fun `whole loop timeout cancels a stalled provider`() = runTest {
         val registry = ToolRegistryImpl()
         val executor = mockk<ToolCallExecutor>(relaxed = true)

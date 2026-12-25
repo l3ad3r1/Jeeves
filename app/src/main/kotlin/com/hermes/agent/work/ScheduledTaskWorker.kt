@@ -76,15 +76,20 @@ class ScheduledTaskWorker @AssistedInject constructor(
 
         Timber.d("ScheduledTaskWorker: running '$label'")
 
+        // Kept outside the try so a failed check can leave a watch's last finding as it was.
+        val watchTask = Watches.isWatch(prompt)
+        var baseline: String? = null
+
         return try {
             // A watch checks against what the previous run found and stays quiet when nothing
             // changed; any other routine runs its prompt as written.
-            val isWatch = Watches.isWatch(prompt)
+            val isWatch = watchTask
             val previousFinding = if (isWatch) {
                 cronRepository.observe().first().firstOrNull { it.id == taskId }?.lastResult
             } else {
                 null
             }
+            baseline = previousFinding
             val runPrompt = if (isWatch) Watches.runPrompt(prompt, previousFinding) else prompt
 
             // Create a throw-away conversation for this run.
@@ -128,7 +133,14 @@ class ScheduledTaskWorker @AssistedInject constructor(
             throw e
         } catch (e: Exception) {
             Timber.e(e, "ScheduledTaskWorker failed for task $taskId")
-            cronRepository.recordRun(taskId, "Error: ${e.message}")
+            // A watch compares each check with the last finding. An error text saved in its place
+            // would be compared next time (a false alert, or a real change missed), so a failed
+            // check leaves the finding as it was.
+            if (watchTask && baseline != null) {
+                cronRepository.recordRun(taskId, baseline!!)
+            } else {
+                cronRepository.recordRun(taskId, "Error: ${e.message}")
+            }
             // No retry: a retry re-runs the whole agent turn (cost, side effects, another
             // conversation) within the period, and most failures repeat anyway. The next
             // scheduled run is the retry.

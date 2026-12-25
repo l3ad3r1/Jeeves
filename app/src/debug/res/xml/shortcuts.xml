@@ -38,16 +38,4 @@
             android:targetPackage="com.jeeves.app.debug"
             android:targetClass="com.hermes.agent.MainActivity" />
     </shortcut>
-
-    <shortcut
-        android:shortcutId="shortcut_briefing"
-        android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_briefing_short"
-        android:shortcutLongLabel="@string/shortcut_briefing_long">
-        <intent
-            android:action="com.hermes.agent.action.PLAY_BRIEFING"
-            android:targetPackage="com.jeeves.app.debug"
-            android:targetClass="com.hermes.agent.MainActivity" />
-    </shortcut>
 </shortcuts>
