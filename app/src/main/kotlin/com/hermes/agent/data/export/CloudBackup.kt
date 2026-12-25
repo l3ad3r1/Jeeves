@@ -320,7 +320,13 @@ class CloudBackupWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val password = store.password() ?: return Result.failure()
+        val password = store.password() ?: run {
+            // A saved password the Keystore cannot open (a restored backup, a reinstall): say so, so
+            // the screen does not keep showing the last good backup.
+            store.lastAt = System.currentTimeMillis()
+            store.lastResult = "Failed: the saved backup password cannot be read. Enter it again in Settings."
+            return Result.failure()
+        }
         // A failed run is recorded by the service; the next daily run tries again.
         return if (service.upload(password).isSuccess) Result.success() else Result.failure()
     }

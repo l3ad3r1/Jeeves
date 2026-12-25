@@ -83,7 +83,14 @@ object FullBackupFormat {
     /** Preference files that belong to Android or a library rather than to Hermes. */
     private val PREFS_SKIPPED_PREFIXES = listOf("androidx.", "com.google", "WebView", "android.app", "full_backup", "auto_backup")
 
-    fun isHermesPrefs(name: String): Boolean = PREFS_SKIPPED_PREFIXES.none { name.startsWith(it) }
+    /**
+     * Preference files sealed with a Keystore key that never leaves the phone. Restored onto a new
+     * phone or after a reinstall they cannot be opened, so they stay out of the backup.
+     */
+    val PREFS_KEYSTORE_BOUND = setOf("secure_gist_notes_prefs", "cloud_backup", "repair_reports")
+
+    fun isHermesPrefs(name: String): Boolean =
+        name !in PREFS_KEYSTORE_BOUND && PREFS_SKIPPED_PREFIXES.none { name.startsWith(it) }
 
     /** Files inside the Tailscale node's directory that are logs or scratch, not identity. */
     fun isTailnetNoise(relative: String): Boolean =

@@ -17,6 +17,7 @@ import com.hermes.agent.domain.repository.ConversationRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import timber.log.Timber
+import java.time.Duration
 
 /**
  * Executes a single [com.hermes.agent.domain.model.ScheduledTask] via the
@@ -47,6 +48,20 @@ class ScheduledTaskWorker @AssistedInject constructor(
     }
 
     override suspend fun doWork(): Result {
+        val result = runTask()
+        // Whatever happened, the next run goes back to the routine's own clock time.
+        inputData.getString(KEY_TASK_CRON)?.let { cron ->
+            NextRunAligner.nextCronAt(cron)?.let { next ->
+                NextRunAligner.align<ScheduledTaskWorker>(
+                    applicationContext, id, inputData,
+                    Duration.ofMinutes(CronTiming.periodMinutes(cron)), next,
+                )
+            }
+        }
+        return result
+    }
+
+    private suspend fun runTask(): Result {
         val taskId     = inputData.getString(KEY_TASK_ID)     ?: return Result.failure()
         val prompt     = inputData.getString(KEY_TASK_PROMPT)  ?: return Result.failure()
         val label      = inputData.getString(KEY_TASK_LABEL)   ?: "Scheduled task"
